@@ -231,14 +231,17 @@ jobs:
           HOME: /tmp/nested-podman
         run: |
           set -euo pipefail
-          mkdir -p "$HOME/.config/containers"
+          mkdir -p "$HOME/.config/containers" "$HOME/empty-proc" "$HOME/empty-pts" "$HOME/empty-cgroup"
           printf '[containers]\ndefault_sysctls = []\n' > "$HOME/.config/containers/containers.conf"
           export CONTAINERS_CONF_OVERRIDE="$HOME/.config/containers/containers.conf"
           image='ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b'
           podman --storage-driver=vfs pull "$image"
           podman --storage-driver=vfs run --rm --cgroups=disabled --network none \
-            --uidmap=0:0:65536 --gidmap=0:0:65536 --pid=private "$image" \
-            sh -c 'test "$$" -eq 1 && test "$(cat /proc/1/comm)" = sh && test "$(ls /sys/class/net)" = lo'
+            --uidmap=0:0:65536 --gidmap=0:0:65536 --pid=private \
+            --mount "type=bind,source=$HOME/empty-proc,destination=/proc,ro" \
+            --mount "type=bind,source=$HOME/empty-pts,destination=/dev/pts,ro" \
+            --mount "type=bind,source=$HOME/empty-cgroup,destination=/sys/fs/cgroup,ro" "$image" \
+            sh -c 'test "$$" -eq 1 && test -z "$(ls -A /proc)" && test -z "$(ls -A /dev/pts)" && test -z "$(ls -A /sys/fs/cgroup)" && test "$(ls /sys/class/net)" = lo'
 
   image-probe:
     if: inputs.probe == 'image'

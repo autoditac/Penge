@@ -19,6 +19,7 @@ The separate `migration-probe` input runs the Alembic upgrade/downgrade
 round-trip against a disposable PostgreSQL service on the same test runner.
 The `image-probe` input builds the WebUI and API Containerfiles with nested
 Podman without publishing them, and checks that the API image imports.
+It disables intermediate layer caching to limit VFS disk usage.
 The `pytest-probe` input runs the full Python CI suite against a disposable
 PostgreSQL service with the OCR system dependencies installed.
 It forwards a loopback port to the service so the destructive test database

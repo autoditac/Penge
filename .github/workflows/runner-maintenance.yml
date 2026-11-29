@@ -244,7 +244,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$HOME"
-          podman --storage-driver=vfs build --isolation=chroot --network=host \
+          podman --storage-driver=vfs build --layers=false --isolation=chroot --network=host \
             -f "apps/${APP}/Containerfile" -t "localhost/penge-probe:${APP}" .
       - name: Test API image imports
         if: matrix.app == 'api'

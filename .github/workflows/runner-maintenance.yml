@@ -241,6 +241,8 @@ jobs:
         env:
           HOME: /tmp/nested-podman
         run: |
+          mkdir -p "$HOME/.config/containers"
+          printf '[containers]\ndefault_sysctls = []\n' > "$HOME/.config/containers/containers.conf"
           podman --storage-driver=vfs run --rm --cgroups=disabled --network none localhost/penge-probe:api \
             python -c "import penge.api.app; print('api import OK')"
 

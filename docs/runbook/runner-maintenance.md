@@ -21,6 +21,9 @@ round-trip against a disposable PostgreSQL service on the same test runner.
 The `image` choice builds the WebUI and API Containerfiles with nested
 Podman without publishing them, and checks that the API image imports.
 It disables intermediate layer caching to limit VFS disk usage.
+The nested API smoke container uses `--network none` and disables default
+sysctls in its disposable Podman configuration because the parent container's
+kernel sysctl mounts are read-only.
 The `pytest` choice runs the full Python CI suite against a disposable
 PostgreSQL service with the OCR system dependencies installed.
 It forwards a loopback port to the service so the destructive test database

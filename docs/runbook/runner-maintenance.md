@@ -36,6 +36,8 @@ The PR title, dependency review, release-please, YAML and Markdown lint,
 secret scan, bootstrap, WebUI, MCP, MCP evals, chat, chat migrations, pytest,
 Alembic round-trip, documentation and source SBOM jobs are adapted to the
 pinned Podman job image; the remaining workflows still need migration.
+The disabled ECB ingestion job also uses this image, but an operational
+database is not configured and the runner's LAN restrictions remain in force.
 
 ## The failure mode
 

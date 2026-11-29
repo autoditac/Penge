@@ -1,0 +1,49 @@
+[Unit]
+Description=Penge rootless GitHub Actions runner
+RequiresMountsFor=/srv/penge-runner
+BindsTo=penge-runner-bpf.service
+After=network-online.target penge-runner-bpf.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ghrunner
+Group=ghrunner
+WorkingDirectory=/srv/penge-runner/home/actions-runner-2.338.2
+Environment=HOME=/srv/penge-runner/home
+Environment=XDG_RUNTIME_DIR=/run/penge-runner-probe
+Environment=TMPDIR=/tmp
+Environment=ACTIONS_RUNNER_REQUIRE_JOB_CONTAINER=true
+Environment=ACTIONS_RUNNER_CONTAINER_HOOKS=/usr/local/lib/penge-runner/hook.js
+RuntimeDirectory=penge-runner-probe
+RuntimeDirectoryMode=0700
+Delegate=yes
+CPUQuota=100%
+MemoryMax=3G
+TasksMax=512
+IOWeight=10
+LimitCORE=0
+LogRateLimitIntervalSec=30s
+LogRateLimitBurst=1000
+ProtectSystem=strict
+ProtectHome=yes
+ProtectProc=invisible
+InaccessiblePaths=/data /mnt /root /var/lib/containers/storage /run/user
+ReadWritePaths=/srv/penge-runner
+TemporaryFileSystem=/run/systemd:ro
+BindReadOnlyPaths=/run/systemd/resolve
+BindPaths=/srv/penge-runner/tmp:/tmp /srv/penge-runner/tmp:/var/tmp
+IPAddressDeny=0.0.0.0/8 10.0.0.0/8 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16
+IPAddressDeny=::1/128 fc00::/7 fe80::/10
+IPAddressAllow=@DNS_ROUTER_IPV4@/32
+IPAddressAllow=127.0.0.0/8
+IPEgressFilterPath=/sys/fs/bpf/penge_runner_dns
+IPIngressFilterPath=/sys/fs/bpf/penge_runner_loopback_ingress
+ExecStartPre=+/usr/bin/python3 /usr/local/lib/penge-runner/check-dns-filter.py
+ExecStart=/usr/bin/bash /srv/penge-runner/home/actions-runner-2.338.2/run.sh
+Restart=on-failure
+RestartSec=15s
+TimeoutStopSec=45s
+
+[Install]
+WantedBy=multi-user.target

@@ -72,6 +72,9 @@ sudo systemctl enable --now penge-podman-workspace-gc.timer
 
 The runner's BPF loader, startup guard and filter sources are tracked under
 `deploy/runner/`.
+The runner unit is a site-specific `.service.in` template: its DNS router
+placeholder and the router address compiled into the egress filter must match.
+The pinned runner installation path is also specific to the current host.
 The egress filter must be compiled with `PENGE_DNS_ROUTER_IPV4` set to the
 site's DNS router address as a hexadecimal integer in host byte order.
 The address is deliberately not stored in the repository.

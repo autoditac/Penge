@@ -17,6 +17,7 @@
 name: dbt
 
 on:
+  workflow_call:
   pull_request:
     paths:
       - dbt/**
@@ -34,7 +35,9 @@ on:
       - pyproject.toml
       - uv.lock
       - scripts/ci-package-setup.sh
+      - scripts/ci-postgres-forward.sh
       - tests/scripts/test_ci_package_setup.py
+      - tests/scripts/test_ci_postgres_forward.py
       - .github/workflows/dbt.yml
   push:
     branches: [main]
@@ -54,21 +57,28 @@ on:
       - pyproject.toml
       - uv.lock
       - scripts/ci-package-setup.sh
+      - scripts/ci-postgres-forward.sh
       - tests/scripts/test_ci_package_setup.py
+      - tests/scripts/test_ci_postgres_forward.py
       - .github/workflows/dbt.yml
 
 permissions:
   contents: read
 
 concurrency:
-  group: dbt-${{ github.ref }}
+  group: dbt-${{ github.event_name == 'workflow_dispatch' && 'probe' || 'ci' }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build:
     name: dbt build (smoke)
-    runs-on: [self-hosted, linux, x64, penge]
-    timeout-minutes: 30
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && fromJSON('["penge-nas-podman-test"]') || fromJSON('["self-hosted","linux","x64","penge"]') }}
+    timeout-minutes: 120
+    container:
+      image: ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
+    defaults:
+      run:
+        shell: bash
     services:
       postgres:
         # postgres:17-alpine — same digest pinned in compose.yaml.
@@ -77,27 +87,26 @@ jobs:
           POSTGRES_USER: penge
           POSTGRES_PASSWORD: penge
           POSTGRES_DB: penge_household_test
-        # Ephemeral host port, not a fixed `5432:5432`. Three runners share
-        # this host, so a fixed mapping makes two concurrent jobs collide and
-        # the loser fails with "Docker start fail with exit code 1" (#304).
-        ports:
-          - 5432/tcp
-        # `--tmpfs` over the data dir stops postgres' `VOLUME` directive from
-        # creating an anonymous volume that outlives the job (#289), and keeps
-        # the test database in RAM.
-        options: >-
-          --health-cmd "pg_isready -U penge -d penge_household_test"
-          --health-interval 5s
-          --health-timeout 3s
-          --health-retries 10
-          --tmpfs /var/lib/postgresql/data:rw,noexec,nosuid,size=1g
+        # The runner hook waits for readiness and uses a restricted tmpfs for
+        # the data directory; no host port or persistent volume is needed.
     env:
-      PGHOST: localhost
+      PGHOST: 127.0.0.1
+      PGPORT: "15432"
       PGUSER: penge
       PGPASSWORD: penge
       PGDATABASE: penge_household_test
       PGSSLMODE: disable
+      DATABASE_URL: postgresql+psycopg://penge:penge@127.0.0.1:15432/penge_household_test
+      PENGE_TEST_DATABASE_URL: postgresql+psycopg://penge:penge@127.0.0.1:15432/penge_household_test
+      PENGE_ALLOW_DESTRUCTIVE_TEST_DB: "1"
     steps:
+      - name: Install Git and database forwarder
+        run: |
+          set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates socat
+
       - name: Isolate mutable dependency caches
         run: |
           set -euo pipefail
@@ -106,33 +115,9 @@ jobs:
             echo "PLAYWRIGHT_BROWSERS_PATH=${RUNNER_TEMP}/playwright-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${GITHUB_JOB}"
           } >> "$GITHUB_ENV"
 
-      - name: Resolve the Postgres host port
-        # `job.services` is only readable inside steps, never in a job-level
-        # `env:` block -- putting it there makes the whole workflow fail to
-        # parse. Publish it once here so every later step sees it.
-        env:
-          RESOLVED_PORT: ${{ job.services.postgres.ports['5432'] }}
-        run: |
-          set -euo pipefail
-          {
-            echo "PGPORT=${RESOLVED_PORT}"
-            echo "DATABASE_URL=postgresql+psycopg://penge:penge@localhost:${RESOLVED_PORT}/penge"
-            echo "PENGE_TEST_DATABASE_URL=postgresql+psycopg://penge:penge@localhost:${RESOLVED_PORT}/penge"
-          } >> "$GITHUB_ENV"
-
-      - name: Select the disposable household test database
-        env:
-          RESOLVED_PORT: ${{ job.services.postgres.ports['5432'] }}
-        run: |
-          set -euo pipefail
-          {
-            echo "DATABASE_URL=postgresql+psycopg://${PGUSER}:${PGPASSWORD}@localhost:${RESOLVED_PORT}/penge_household_test"
-            echo "PENGE_TEST_DATABASE_URL=postgresql+psycopg://${PGUSER}:${PGPASSWORD}@localhost:${RESOLVED_PORT}/penge_household_test"
-            echo "PENGE_ALLOW_DESTRUCTIVE_TEST_DB=1"
-            echo "PGDATABASE=penge_household_test"
-          } >> "$GITHUB_ENV"
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Forward local test database port
+        run: bash scripts/ci-postgres-forward.sh 15432 postgres 5432
       - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
         with:
           just-version: "1.51.0"
@@ -185,6 +170,7 @@ jobs:
             penge-1) slot=1 ;;
             penge-2) slot=2 ;;
             penge-3) slot=3 ;;
+            penge-nas-podman-test) slot=1 ;;
             *) echo "No browser port allocation for runner: $RUNNER_NAME" >&2; exit 1 ;;
           esac
           {

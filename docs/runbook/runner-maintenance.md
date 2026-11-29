@@ -22,6 +22,8 @@ The `pytest-probe` input runs the full Python CI suite against a disposable
 PostgreSQL service with the OCR system dependencies installed.
 It forwards a loopback port to the service so the destructive test database
 guard remains enforced.
+The `dbt-probe` input invokes the adapted dbt and household CI workflow on the
+test runner, including browser acceptance tests.
 The test runner is not yet a replacement for the production runners.
 The YAML lint, WebUI and Alembic round-trip jobs are adapted to the pinned
 Podman job image; the remaining workflows still need migration.

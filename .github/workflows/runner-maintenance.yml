@@ -34,6 +34,10 @@ on:
         description: "Run the full Python CI test suite with PostgreSQL"
         type: boolean
         default: false
+      dbt-probe:
+        description: "Run the dbt and household CI workflow on the test runner"
+        type: boolean
+        default: false
       dry-run:
         description: "Report what would be removed without removing it"
         type: boolean
@@ -62,14 +66,14 @@ permissions:
 # `docker prune` calls race each other into spurious "no such image" errors.
 concurrency:
   group: >-
-    ${{ inputs.image-probe && 'runner-image-probe' || inputs.pytest-probe && 'runner-pytest-probe' ||
+    ${{ inputs.image-probe && 'runner-image-probe' || inputs.dbt-probe && 'runner-dbt-probe' || inputs.pytest-probe && 'runner-pytest-probe' ||
         inputs.migration-probe && 'runner-migration-probe' || inputs.podman-probe && 'runner-podman-probe' ||
         'runner-maintenance' }}
   cancel-in-progress: false
 
 jobs:
   podman-probe:
-    if: inputs.podman-probe && !inputs.migration-probe && !inputs.image-probe && !inputs.pytest-probe
+    if: inputs.podman-probe && !inputs.migration-probe && !inputs.image-probe && !inputs.pytest-probe && !inputs.dbt-probe
     runs-on: [penge-nas-podman-test]
     timeout-minutes: 60
     container:
@@ -150,7 +154,7 @@ jobs:
           pnpm --filter @penge/chat lint
 
   migration-probe:
-    if: inputs.migration-probe && !inputs.image-probe && !inputs.pytest-probe
+    if: inputs.migration-probe && !inputs.image-probe && !inputs.pytest-probe && !inputs.dbt-probe
     runs-on: [penge-nas-podman-test]
     timeout-minutes: 30
     container:
@@ -222,7 +226,7 @@ jobs:
             python -c "import penge.api.app; print('api import OK')"
 
   pytest-probe:
-    if: inputs.pytest-probe && !inputs.image-probe
+    if: inputs.pytest-probe && !inputs.image-probe && !inputs.dbt-probe
     runs-on: [penge-nas-podman-test]
     timeout-minutes: 90
     container:
@@ -250,19 +254,7 @@ jobs:
           apt-get install -y --no-install-recommends \
             tesseract-ocr tesseract-ocr-dan tesseract-ocr-deu poppler-utils socat
       - name: Forward local test database port
-        run: |
-          set -euo pipefail
-          socat TCP-LISTEN:15432,bind=127.0.0.1,reuseaddr,fork TCP:postgres:5432 \
-            > /tmp/penge-postgres-forward.log 2>&1 &
-          for attempt in {1..10}; do
-            if (echo > /dev/tcp/127.0.0.1/15432) 2>/dev/null; then
-              exit 0
-            fi
-            sleep 1
-          done
-          cat /tmp/penge-postgres-forward.log >&2
-          echo "PostgreSQL loopback forwarder did not start" >&2
-          exit 1
+        run: bash scripts/ci-postgres-forward.sh 15432 postgres 5432
       - name: Install test dependencies
         run: uv sync --group dev --group db --group http --group web --group manual --group enablebanking --group parsers --group ocr --group vault --group report --group api --frozen
       - name: Run tests
@@ -275,9 +267,13 @@ jobs:
           --group enablebanking --group parsers --group ocr --group vault --group report
           --group api pytest -v --durations=20
 
+  dbt-probe:
+    if: inputs.dbt-probe && !inputs.image-probe
+    uses: ./.github/workflows/dbt.yml
+
   docker-gc:
     name: Docker garbage collection
-    if: ${{ !inputs.podman-probe && !inputs.migration-probe && !inputs.image-probe && !inputs.pytest-probe }}
+    if: ${{ !inputs.podman-probe && !inputs.migration-probe && !inputs.image-probe && !inputs.pytest-probe && !inputs.dbt-probe }}
     runs-on: [self-hosted, linux, x64, penge]
     timeout-minutes: 30
     steps:

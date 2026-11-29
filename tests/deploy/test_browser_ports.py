@@ -12,8 +12,17 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 
 
-@pytest.mark.parametrize("runner", ["penge-1", "penge-2", "penge-3", "unknown"])
-def test_workflow_browser_port_allocation(runner: str, tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("runner", "slot"),
+    [
+        ("penge-1", 1),
+        ("penge-2", 2),
+        ("penge-3", 3),
+        ("penge-nas-podman-test", 1),
+        ("unknown", None),
+    ],
+)
+def test_workflow_browser_port_allocation(runner: str, slot: int | None, tmp_path: Path) -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/dbt.yml").read_text())
     steps = workflow["jobs"]["build"]["steps"]
     allocation = next(
@@ -29,13 +38,12 @@ def test_workflow_browser_port_allocation(runner: str, tmp_path: Path) -> None:
         text=True,
         check=False,
     )
-    if runner == "unknown":
+    if slot is None:
         assert result.returncode != 0
         assert "No browser port allocation" in result.stderr
         assert not env_file.exists()
     else:
         assert result.returncode == 0, result.stderr
-        slot = int(runner[-1])
         assert env_file.read_text().splitlines() == [
             f"PENGE_E2E_API_PORT={18000 + slot}",
             f"PENGE_E2E_WEB_PORT={15000 + slot}",

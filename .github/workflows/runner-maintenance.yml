@@ -221,8 +221,8 @@ jobs:
           export DEBIAN_FRONTEND=noninteractive
           apt-get update
           apt-get install -y --no-install-recommends podman ca-certificates uidmap git
-          printf 'root:1:65535\ncontainers:1:65535\n' > /etc/subuid
-          printf 'root:1:65535\ncontainers:1:65535\n' > /etc/subgid
+          printf 'root:1:65535\n' > /etc/subuid
+          printf 'root:1:65535\n' > /etc/subgid
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -237,7 +237,7 @@ jobs:
           image='ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b'
           podman --storage-driver=vfs pull "$image"
           podman --storage-driver=vfs run --rm --cgroups=disabled --network none \
-            --userns=auto --pid=private "$image" \
+            --uidmap=0:0:65536 --gidmap=0:0:65536 --pid=private "$image" \
             sh -c 'test "$$" -eq 1 && test "$(cat /proc/1/comm)" = sh && test "$(ls /sys/class/net)" = lo'
 
   image-probe:

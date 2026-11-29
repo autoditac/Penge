@@ -108,10 +108,16 @@ are recorded in ADR-0036.
   cannot overwrite a newer unlink result. Unlink requests cannot overlap, and
   a successful unlink is followed by a status refresh. User cancellation stops
   local updates immediately and calls `POST <base>/v1/chat/stop` only after a
-  server session ID is observed. The stream stays open until confirmation or a
+  server session ID is observed and no terminal event has arrived.
+  Stop after a terminal event closes locally without contacting the removed
+  server session or publishing an unverified completion.
+  A strict `{ "status": "cancelling" }` response is required for acknowledgement.
+  The stream stays open until confirmation or a
   15-second deadline, avoiding a race with server disconnect cleanup; an
   unconfirmed stop is identified as a cancellation failure, not a stream
   protocol error.
+  Browser journeys explicitly clear `VITE_PENGE_CHAT_BASE_URL` in the E2E server
+  environment so local chat configuration cannot activate the live adapter.
   Missing configuration keeps the production route disabled, exposes no
   simulated OAuth success, and permits no model fallback.
   Exact-model errors refresh server-derived availability before another request

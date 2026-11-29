@@ -8,6 +8,7 @@ afterEach(() => {
 async function config(apiPort?: string, webPort?: string) {
   vi.stubEnv("PENGE_E2E_API_PORT", apiPort);
   vi.stubEnv("PENGE_E2E_WEB_PORT", webPort);
+  vi.stubEnv("VITE_PENGE_CHAT_BASE_URL", "/configured-chat/");
   return (await import("../playwright.config")).default;
 }
 
@@ -33,7 +34,11 @@ test.each([
       command: `pnpm exec vite build --mode e2e && pnpm exec vite preview --host 127.0.0.1 --port ${webPort} --strictPort`,
       url: origins.webUrl,
       reuseExistingServer: false,
-      env: { VITE_PENGE_DEMO: "false", VITE_PENGE_API_URL: origins.apiUrl },
+      env: {
+        VITE_PENGE_DEMO: "false",
+        VITE_PENGE_API_URL: origins.apiUrl,
+        VITE_PENGE_CHAT_BASE_URL: "",
+      },
     }),
   ]);
 });

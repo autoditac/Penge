@@ -29,7 +29,11 @@ export default defineConfig({
       command: `pnpm exec vite build --mode e2e && pnpm exec vite preview --host 127.0.0.1 --port ${webPort} --strictPort`,
       url: webUrl,
       reuseExistingServer: false,
-      env: { VITE_PENGE_DEMO: "false", VITE_PENGE_API_URL: apiUrl },
+      env: {
+        VITE_PENGE_DEMO: "false",
+        VITE_PENGE_API_URL: apiUrl,
+        VITE_PENGE_CHAT_BASE_URL: "",
+      },
     },
   ],
 });

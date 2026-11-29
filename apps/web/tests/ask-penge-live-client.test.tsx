@@ -295,13 +295,9 @@ describe("Ask Penge live client", () => {
     }
   });
 
-  it("keeps the stream open while stop is awaiting confirmation after a terminal event", async () => {
+  it("closes locally without posting stop after a terminal event while EOF is delayed", async () => {
     vi.useFakeTimers();
     try {
-      let resolveStop!: (response: Response) => void;
-      const pendingStop = new Promise<Response>((resolve) => {
-        resolveStop = resolve;
-      });
       const completion = JSON.stringify({
         version: "1.0",
         sessionId: "live-session",
@@ -314,18 +310,15 @@ describe("Ask Penge live client", () => {
         finishReason: "completed",
         assumptions: [],
       });
-      const fetchMock = vi
-        .fn()
-        .mockResolvedValueOnce(
-          new Response(
-            new ReadableStream<Uint8Array>({
-              start(controller) {
-                controller.enqueue(new TextEncoder().encode(`data: ${completion}\n\n`));
-              },
-            }),
-          ),
-        )
-        .mockReturnValueOnce(pendingStop);
+      const fetchMock = vi.fn().mockResolvedValueOnce(
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode(`data: ${completion}\n\n`));
+            },
+          }),
+        ),
+      );
       const session = createAskChatClient(baseUrl, fetchMock, currentLocation).transport.start({
         question: "Synthetic question",
       });
@@ -333,14 +326,11 @@ describe("Ask Penge live client", () => {
       session.subscribe(listener);
       await vi.advanceTimersByTimeAsync(10_000);
 
-      const stop = session.stop();
+      await expect(session.stop()).resolves.toBeUndefined();
       const streamSignal = fetchMock.mock.calls[0]?.[1]?.signal;
       await vi.advanceTimersByTimeAsync(5_000);
-      expect(streamSignal?.aborted).toBe(false);
+      expect(fetchMock).toHaveBeenCalledOnce();
       expect(listener).not.toHaveBeenCalled();
-
-      resolveStop(jsonResponse({ status: "stopped" }));
-      await stop;
       expect(streamSignal?.aborted).toBe(true);
     } finally {
       vi.useRealTimers();
@@ -587,6 +577,30 @@ describe("Ask Penge live client", () => {
       method: "POST",
       body: JSON.stringify({ sessionId: "header-session" }),
     });
+  });
+
+  it.each([
+    ["HTML fallback", "<html>Not an acknowledgement</html>"],
+    ["unrelated JSON", JSON.stringify({ status: "unlinked" })],
+    ["missing status", JSON.stringify({})],
+    ["unexpected fields", JSON.stringify({ status: "cancelling", extra: true })],
+  ])("rejects a successful Stop response containing %s", async (_label, body) => {
+    const fetchMock = vi
+      .fn<FetchLike>()
+      .mockResolvedValueOnce(
+        new Response(new ReadableStream<Uint8Array>({}), {
+          headers: { "X-Penge-Chat-Session-Id": "invalid-stop-session" },
+        }),
+      )
+      .mockResolvedValueOnce(new Response(body, { status: 200 }));
+    const session = createAskChatClient(baseUrl, fetchMock, currentLocation).transport.start({
+      question: "Synthetic question",
+    });
+    session.subscribe(() => undefined);
+    await Promise.resolve();
+
+    await expect(session.stop()).rejects.toBeInstanceOf(Error);
+    expect(fetchMock.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
   });
 
   it("suppresses further events and keeps the stream open until stop is confirmed", async () => {

@@ -14,6 +14,12 @@ test.beforeEach(async ({ page }) => {
 test("fails closed without overflow and preserves the responsive workbench", async ({
   page,
 }, testInfo) => {
+  const chatRequests: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname.includes("/v1/auth/status")) {
+      chatRequests.push(request.url());
+    }
+  });
   await page.goto("/ask");
 
   await expect(page.getByRole("heading", { name: "Ask Penge" })).toBeVisible();
@@ -41,6 +47,7 @@ test("fails closed without overflow and preserves the responsive workbench", asy
     () => document.documentElement.scrollWidth > window.innerWidth + 1,
   );
   expect(hasHorizontalOverflow).toBe(false);
+  expect(chatRequests).toEqual([]);
 });
 
 test("does not simulate GitHub linkage or a synthetic financial answer", async ({ page }) => {

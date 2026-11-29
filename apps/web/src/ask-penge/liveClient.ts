@@ -37,6 +37,7 @@ export const askAuthStatusSchema = z
   .strict();
 
 const unlinkResponseSchema = z.object({ status: z.literal("unlinked") }).strict();
+const stopResponseSchema = z.object({ status: z.literal("cancelling") }).strict();
 
 export type AskAuthStatus = z.infer<typeof askAuthStatusSchema>;
 export type FetchLike = typeof fetch;
@@ -376,7 +377,7 @@ function createFetchAskTransport(baseUrl: URL, fetchFn: FetchLike): AskTransport
         stop: async () => {
           userStopped = true;
           clearTerminalCloseTimer();
-          if (sessionId === null) {
+          if (sessionId === null || pendingTerminal !== null) {
             close();
             return;
           }
@@ -401,6 +402,7 @@ function createFetchAskTransport(baseUrl: URL, fetchFn: FetchLike): AskTransport
                 response,
               );
             }
+            stopResponseSchema.parse(await response.json());
           } finally {
             clearTimeout(timeout);
             close();

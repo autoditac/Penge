@@ -95,6 +95,18 @@ jobs:
           corepack enable
           corepack prepare pnpm@11.0.9 --activate
           pnpm --version
+      - name: Install workspace dependencies
+        shell: bash
+        run: pnpm install --frozen-lockfile
+      - name: Exercise WebUI CI
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm --filter @penge/web generate:api
+          git diff --exit-code apps/web/src/api/schema.d.ts
+          pnpm --filter @penge/web build
+          pnpm --filter @penge/web test --maxWorkers=2 --testTimeout=60000
+          pnpm --filter @penge/web lint
 
   docker-gc:
     name: Docker garbage collection

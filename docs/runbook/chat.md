@@ -1,10 +1,10 @@
 # Chat architecture proof and production gate
 
 Issue #345 supplies a synthetic architecture proof, not a live chat service.
-Production remains disabled because the currently authenticated user's
-`listModels()` response did not contain the exact `hydrafusion` ID and the
-transaction-level tools require owner acceptance of the proposed ADR-0005
-amendment from #390.
+Production remains disabled: no actor's entitlement to or execution of the
+exact `hydrafusion` model has been verified.
+Exposing the transaction-level tools also requires owner acceptance of the
+proposed ADR-0005 amendment from #390.
 
 ## Validate the synthetic proof
 

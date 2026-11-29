@@ -9,7 +9,7 @@ import yaml
 ROOT = Path(__file__).parents[2]
 
 
-def test_nested_runtime_probe_checks_empty_proc_and_network(tmp_path: Path) -> None:
+def test_nested_runtime_probe_checks_private_namespaces(tmp_path: Path) -> None:
     config = yaml.safe_load((ROOT / ".github/workflows/runner-maintenance.yml").read_text())
     step = next(
         item
@@ -23,14 +23,8 @@ def test_nested_runtime_probe_checks_empty_proc_and_network(tmp_path: Path) -> N
         'if [[ " $* " == *" run "* ]]; then\n'
         '  [[ " $* " == *" --network none "* ]]\n'
         '  [[ " $* " == *" --cgroups=disabled "* ]]\n'
-        '  [[ " $* " == *"destination=/proc,ro"* ]]\n'
-        '  [[ " $* " == *"destination=/dev/pts,ro"* ]]\n'
-        '  [[ " $* " == *"source=$HOME/empty-cgroup,destination=/sys/fs/cgroup,ro"* ]]\n'
-        '  [[ -d "$HOME/empty-proc" && -z "$(ls -A "$HOME/empty-proc")" ]]\n'
-        '  [[ -d "$HOME/empty-pts" && -z "$(ls -A "$HOME/empty-pts")" ]]\n'
-        '  [[ -d "$HOME/empty-cgroup" && -z "$(ls -A "$HOME/empty-cgroup")" ]]\n'
-        '  [[ " $* " == *"ls -A /sys/fs/cgroup"* ]]\n'
-        '  [[ " $* " == *"ls -A /proc"* && " $* " == *"ls /sys/class/net"* ]]\n'
+        '  [[ " $* " == *" --userns=auto "* && " $* " == *" --pid=private "* ]]\n'
+        '  [[ " $* " == *"cat /proc/1/comm"* && " $* " == *"ls /sys/class/net"* ]]\n'
         '  grep -qx "default_sysctls = \\[\\]" "$CONTAINERS_CONF_OVERRIDE"\n'
         '  echo checked > "$CHECK_FILE"\n'
         "fi\n"

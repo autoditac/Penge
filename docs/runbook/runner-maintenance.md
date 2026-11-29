@@ -18,8 +18,8 @@ It installs Git before checkout because the minimal Ubuntu image does not
 include it.
 The `migration` choice runs the Alembic upgrade/downgrade
 round-trip against a disposable PostgreSQL service on the same test runner.
-The `runtime` choice tests whether a nested container can run with networking
-disabled and empty, read-only `/proc`, `/dev/pts` and `/sys/fs/cgroup`, without building images.
+The experimental `runtime` choice tests a nested container with networking
+disabled and private user and PID namespaces, without building images.
 The `image` choice builds the WebUI and API Containerfiles with nested
 Podman without publishing them, and checks that the API image imports.
 It disables intermediate layer caching to limit VFS disk usage.

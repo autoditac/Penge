@@ -11,7 +11,7 @@ runs a disposable Ubuntu job and PostgreSQL service on the
 `penge-nas-podman-test` runner instead of running maintenance.
 It checks checkout, service networking, step environment propagation, the
 absence of a Docker socket, the CI YAML lint using `setup-uv`, and the
-Node/Corepack/pnpm toolchain and WebUI build, tests and lint.
+Node/Corepack/pnpm toolchain and WebUI, MCP and chat build, tests and lint.
 It installs Git before checkout because the minimal Ubuntu image does not
 include it.
 The separate `migration-probe` input runs the Alembic upgrade/downgrade

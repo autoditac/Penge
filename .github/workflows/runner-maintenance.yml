@@ -30,6 +30,10 @@ on:
         description: "Build and test the actual application images with nested Podman"
         type: boolean
         default: false
+      pytest-probe:
+        description: "Run the full Python CI test suite with PostgreSQL"
+        type: boolean
+        default: false
       dry-run:
         description: "Report what would be removed without removing it"
         type: boolean
@@ -57,12 +61,15 @@ permissions:
 # Never cancel an in-flight sweep and never run two at once: concurrent
 # `docker prune` calls race each other into spurious "no such image" errors.
 concurrency:
-  group: ${{ inputs.image-probe && 'runner-image-probe' || inputs.migration-probe && 'runner-migration-probe' || inputs.podman-probe && 'runner-podman-probe' || 'runner-maintenance' }}
+  group: >-
+    ${{ inputs.image-probe && 'runner-image-probe' || inputs.pytest-probe && 'runner-pytest-probe' ||
+        inputs.migration-probe && 'runner-migration-probe' || inputs.podman-probe && 'runner-podman-probe' ||
+        'runner-maintenance' }}
   cancel-in-progress: false
 
 jobs:
   podman-probe:
-    if: inputs.podman-probe && !inputs.migration-probe && !inputs.image-probe
+    if: inputs.podman-probe && !inputs.migration-probe && !inputs.image-probe && !inputs.pytest-probe
     runs-on: [penge-nas-podman-test]
     timeout-minutes: 30
     container:
@@ -123,7 +130,7 @@ jobs:
           pnpm --filter @penge/web lint
 
   migration-probe:
-    if: inputs.migration-probe && !inputs.image-probe
+    if: inputs.migration-probe && !inputs.image-probe && !inputs.pytest-probe
     runs-on: [penge-nas-podman-test]
     timeout-minutes: 30
     container:
@@ -194,9 +201,49 @@ jobs:
           podman --storage-driver=vfs run --rm --network none localhost/penge-probe:api \
             python -c "import penge.api.app; print('api import OK')"
 
+  pytest-probe:
+    if: inputs.pytest-probe && !inputs.image-probe
+    runs-on: [penge-nas-podman-test]
+    timeout-minutes: 90
+    container:
+      image: ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
+    defaults:
+      run:
+        shell: bash
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:c7526c0f6c3f30260a563d7bcf8ad778effac59a44f8ffa86678c35418338609
+        env:
+          POSTGRES_USER: penge
+          POSTGRES_PASSWORD: penge
+          POSTGRES_DB: penge_household_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          enable-cache: true
+      - name: Install OCR system dependencies
+        run: |
+          set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            tesseract-ocr tesseract-ocr-dan tesseract-ocr-deu poppler-utils
+      - name: Install test dependencies
+        run: uv sync --group dev --group db --group http --group web --group manual --group enablebanking --group parsers --group ocr --group vault --group report --group api --frozen
+      - name: Run tests
+        env:
+          DATABASE_URL: postgresql+psycopg://penge:penge@postgres:5432/penge_household_test
+          PENGE_TEST_DATABASE_URL: postgresql+psycopg://penge:penge@postgres:5432/penge_household_test
+          PENGE_ALLOW_DESTRUCTIVE_TEST_DB: "1"
+        run: >-
+          time uv run --group dev --group db --group http --group web --group manual
+          --group enablebanking --group parsers --group ocr --group vault --group report
+          --group api pytest -v --durations=20
+
   docker-gc:
     name: Docker garbage collection
-    if: ${{ !inputs.podman-probe && !inputs.migration-probe && !inputs.image-probe }}
+    if: ${{ !inputs.podman-probe && !inputs.migration-probe && !inputs.image-probe && !inputs.pytest-probe }}
     runs-on: [self-hosted, linux, x64, penge]
     timeout-minutes: 30
     steps:

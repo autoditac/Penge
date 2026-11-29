@@ -8,6 +8,7 @@ fi
 
 log="${RUNNER_TEMP:?}/postgres-forward.log"
 check_port() {
+    # shellcheck disable=SC2016 # $1 is expanded by the timeout-controlled child shell.
     timeout 3 bash -c 'echo > "/dev/tcp/127.0.0.1/$1"' _ "$1" 2>/dev/null
 }
 
@@ -25,7 +26,7 @@ fi
 socat "TCP-LISTEN:$1,bind=127.0.0.1,reuseaddr,fork" "TCP:$2:$3" >"$log" 2>&1 &
 forwarder=$!
 
-for attempt in {1..10}; do
+for ((attempt = 1; attempt <= 10; attempt++)); do
     if ! kill -0 "$forwarder" 2>/dev/null; then
         wait "$forwarder" || true
         cat "$log" >&2

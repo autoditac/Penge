@@ -22,7 +22,17 @@ jobs:
   build:
     name: Build (mkdocs --strict)
     runs-on: [self-hosted, linux, x64, penge]
+    container:
+      image: ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
+    defaults:
+      run:
+        shell: bash
     steps:
+      - name: Install Git
+        run: |
+          set -euo pipefail
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
@@ -40,9 +50,19 @@ jobs:
     needs: build
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: [self-hosted, linux, x64, penge]
+    container:
+      image: ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
+    defaults:
+      run:
+        shell: bash
     permissions:
       contents: write  # gh-deploy pushes to the gh-pages branch
     steps:
+      - name: Install Git
+        run: |
+          set -euo pipefail
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0  # gh-deploy needs full history to fast-forward gh-pages

@@ -29,8 +29,8 @@ test runner, including browser acceptance tests.
 The `backup` choice runs the encrypted backup round-trip and shellcheck
 jobs on the test runner.
 The test runner is not yet a replacement for the production runners.
-The YAML lint, WebUI and Alembic round-trip jobs are adapted to the pinned
-Podman job image; the remaining workflows still need migration.
+The YAML lint, WebUI, Alembic round-trip and documentation jobs are adapted
+to the pinned Podman job image; the remaining workflows still need migration.
 
 ## The failure mode
 

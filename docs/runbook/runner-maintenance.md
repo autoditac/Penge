@@ -12,7 +12,7 @@ runs a disposable Ubuntu job and PostgreSQL service on the
 It checks checkout, service networking, step environment propagation, the
 absence of a Docker socket, the CI bootstrap, Markdown and YAML checks, and the
 Node/Corepack/pnpm toolchain, WebUI, MCP and chat build, tests and lint,
-and the strict documentation build.
+MCP golden-question evals, and the strict documentation build.
 It installs Git before checkout because the minimal Ubuntu image does not
 include it.
 The `migration` choice runs the Alembic upgrade/downgrade
@@ -29,9 +29,9 @@ test runner, including browser acceptance tests.
 The `backup` choice runs the encrypted backup round-trip and shellcheck
 jobs on the test runner.
 The test runner is not yet a replacement for the production runners.
-The YAML and Markdown lint, bootstrap, WebUI, MCP, chat, Alembic round-trip
-and documentation jobs are adapted to the pinned Podman job image; the
-remaining workflows still need migration.
+The YAML and Markdown lint, bootstrap, WebUI, MCP, MCP evals, chat, Alembic
+round-trip and documentation jobs are adapted to the pinned Podman job image;
+the remaining workflows still need migration.
 
 ## The failure mode
 

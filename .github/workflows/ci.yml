@@ -32,6 +32,8 @@ jobs:
     name: Conventional Commit PR title
     if: github.event_name == 'pull_request'
     runs-on: [self-hosted, linux, x64, penge]
+    container:
+      image: ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
     permissions:
       pull-requests: read
     steps:
@@ -85,7 +87,17 @@ jobs:
   gitleaks:
     name: Secret scan (gitleaks)
     runs-on: [self-hosted, linux, x64, penge]
+    container:
+      image: ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
+    defaults:
+      run:
+        shell: bash
     steps:
+      - name: Install Git and curl
+        run: |
+          set -euo pipefail
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates curl
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -95,7 +107,7 @@ jobs:
           GITLEAKS_VERSION="8.21.2"
           curl -sSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
             | tar -xz -C /tmp gitleaks
-          sudo install -m 0755 /tmp/gitleaks /usr/local/bin/gitleaks
+          install -m 0755 /tmp/gitleaks /usr/local/bin/gitleaks
           gitleaks version
       - name: Scan
         run: gitleaks detect --no-banner --redact --verbose --source .

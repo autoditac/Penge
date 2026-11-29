@@ -10,7 +10,7 @@ The `smoke` choice for the `probe` input on the manual runner-maintenance workfl
 runs a disposable Ubuntu job and PostgreSQL service on the
 `penge-nas-podman-test` runner instead of running maintenance.
 It checks checkout, service networking, step environment propagation, the
-absence of a Docker socket, the CI bootstrap, Markdown and YAML checks, and the
+absence of a Docker socket, the CI bootstrap, secret scan, Markdown and YAML checks, and the
 Node/Corepack/pnpm toolchain, WebUI, MCP and chat build, tests and lint,
 MCP golden-question evals, the chat database migration, and the strict
 documentation build.
@@ -30,9 +30,10 @@ test runner, including browser acceptance tests.
 The `backup` choice runs the encrypted backup round-trip and shellcheck
 jobs on the test runner.
 The test runner is not yet a replacement for the production runners.
-The YAML and Markdown lint, bootstrap, WebUI, MCP, MCP evals, chat, chat
-migrations, pytest, Alembic round-trip and documentation jobs are adapted to
-the pinned Podman job image; the remaining workflows still need migration.
+The PR title, YAML and Markdown lint, secret scan, bootstrap, WebUI, MCP, MCP
+evals, chat, chat migrations, pytest, Alembic round-trip and documentation jobs
+are adapted to the pinned Podman job image; the remaining workflows still need
+migration.
 
 ## The failure mode
 

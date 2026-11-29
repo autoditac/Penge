@@ -35,8 +35,7 @@ The `publish` choice builds and pushes uniquely tagged images to the separate
 `penge-probe` packages, then uploads and attests image SBOMs and provenance.
 It does not update production image tags.
 The test runner is not yet a replacement for the production runners.
-Its currently installed hook is versioned in
-[`deploy/runner/penge-podman-hook.js`](../../deploy/runner/penge-podman-hook.js).
+Its currently installed hook is versioned in `deploy/runner/penge-podman-hook.js`.
 It is tied to the test host's runner path and supports only the pinned job image
 and one PostgreSQL service; it is not a general-purpose container hook.
 Run `just ci-podman-hook-test` for its focused tests.

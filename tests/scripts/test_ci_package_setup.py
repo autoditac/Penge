@@ -169,6 +169,7 @@ def test_workflow_isolates_caches_before_restore_and_keeps_frozen_installs(tmp_p
         step["run"] for step in steps if step.get("name") == "Install db + dbt + test deps"
     )
     assert "--frozen" in installs
+    assert job["env"]["UV_NO_SYNC"] == "1"
     tooling = next(
         step["run"] for step in steps if step.get("name") == "Install pinned browser test tooling"
     )

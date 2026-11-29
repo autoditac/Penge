@@ -99,6 +99,7 @@ jobs:
       DATABASE_URL: postgresql+psycopg://penge:penge@127.0.0.1:15432/penge_household_test
       PENGE_TEST_DATABASE_URL: postgresql+psycopg://penge:penge@127.0.0.1:15432/penge_household_test
       PENGE_ALLOW_DESTRUCTIVE_TEST_DB: "1"
+      UV_NO_SYNC: "1"
     steps:
       - name: Install Git and database forwarder
         run: |
@@ -130,13 +131,13 @@ jobs:
         run: uv sync --group db --group dbt --group dev --group api --group http --group manual --group parsers --group enablebanking --frozen
 
       - name: alembic upgrade head
-        run: uv run --group db alembic upgrade head
+        run: uv run --no-sync --group db alembic upgrade head
 
       - name: dbt deps
-        run: uv run --group dbt dbt deps --project-dir dbt --profiles-dir dbt
+        run: uv run --no-sync --group dbt dbt deps --project-dir dbt --profiles-dir dbt
 
       - name: Mart regression tests (synthetic data)
-        run: time uv run --group db --group dbt --group dev pytest tests/dbt -vv --durations=20
+        run: time uv run --no-sync --group db --group dbt --group dev pytest tests/dbt -vv --durations=20
 
       - name: Household end-to-end tests (synthetic data)
         run: just household-test
@@ -171,6 +172,7 @@ jobs:
             penge-2) slot=2 ;;
             penge-3) slot=3 ;;
             penge-nas-podman-test) slot=1 ;;
+            penge-nas-podman-2) slot=2 ;;
             *) echo "No browser port allocation for runner: $RUNNER_NAME" >&2; exit 1 ;;
           esac
           {
@@ -194,7 +196,7 @@ jobs:
           retention-days: 3
 
       - name: dbt parse
-        run: uv run --group dbt dbt parse --project-dir dbt --profiles-dir dbt
+        run: uv run --no-sync --group dbt dbt parse --project-dir dbt --profiles-dir dbt
 
       - name: dbt build
-        run: time uv run --group dbt dbt build --project-dir dbt --profiles-dir dbt
+        run: time uv run --no-sync --group dbt dbt build --project-dir dbt --profiles-dir dbt

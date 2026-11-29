@@ -161,7 +161,7 @@ jobs:
           set -euo pipefail
           bash scripts/ci-postgres-forward.sh 15432 postgres 5432
           uv sync --group db --group dev --group http --frozen
-          uv run pytest -q tests/chat/test_chat_migration_roundtrip.py
+          uv run --no-sync pytest -q tests/chat/test_chat_migration_roundtrip.py
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           python-version: "3.12"
@@ -169,8 +169,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          uv sync --only-group docs
-          uv run mkdocs build --strict
+          uv sync --only-group docs --frozen
+          uv run --no-sync mkdocs build --strict
 
   migration-probe:
     if: inputs.probe == 'migration'
@@ -200,9 +200,9 @@ jobs:
       - name: Verify Alembic round trip
         run: |
           set -euo pipefail
-          uv run --group db alembic upgrade head
-          uv run --group db alembic downgrade base
-          uv run --group db alembic upgrade head
+          uv run --no-sync --group db alembic upgrade head
+          uv run --no-sync --group db alembic downgrade base
+          uv run --no-sync --group db alembic upgrade head
 
   image-probe:
     if: inputs.probe == 'image'
@@ -285,7 +285,7 @@ jobs:
           PENGE_ALLOW_DESTRUCTIVE_TEST_DB: "1"
           UV_PYTHON_INSTALL_DIR: ${{ github.workspace }}/.cache/uv-python
         run: >-
-          time uv run --group dev --group db --group http --group web --group manual
+          time uv run --no-sync --group dev --group db --group http --group web --group manual
           --group enablebanking --group parsers --group ocr --group vault --group report
           --group api pytest -v --durations=20 --ignore=tests/deploy/test_runner_workspace_gc.py
       - name: Test workspace cleanup with its required user privileges

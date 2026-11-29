@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[2]
         ("penge-2", 2),
         ("penge-3", 3),
         ("penge-nas-podman-test", 1),
+        ("penge-nas-podman-2", 2),
         ("unknown", None),
     ],
 )

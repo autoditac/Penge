@@ -61,6 +61,7 @@ jobs:
         with:
           path: .
           format: spdx-json
+          syft-version: "1.37.0"
           artifact-name: penge-source-sbom.spdx.json
           output-file: penge-source-sbom.spdx.json
           # Don't auto-attach to the release here; we do it in the next

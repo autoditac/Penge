@@ -75,7 +75,7 @@ jobs:
   podman-probe:
     if: inputs.podman-probe && !inputs.migration-probe && !inputs.image-probe && !inputs.pytest-probe && !inputs.dbt-probe
     runs-on: [penge-nas-podman-test]
-    timeout-minutes: 60
+    timeout-minutes: 90
     container:
       image: ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
     services:
@@ -152,6 +152,15 @@ jobs:
           pnpm --filter @penge/chat test
           pnpm --filter @penge/chat build
           pnpm --filter @penge/chat lint
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          python-version: "3.12"
+      - name: Exercise documentation CI
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv sync --only-group docs
+          uv run mkdocs build --strict
 
   migration-probe:
     if: inputs.migration-probe && !inputs.image-probe && !inputs.pytest-probe && !inputs.dbt-probe

@@ -245,7 +245,14 @@ jobs:
             --mount "type=bind,source=$HOME/empty-proc,destination=/proc,ro" \
             --mount "type=bind,source=$HOME/empty-pts,destination=/dev/pts,ro" \
             --mount "type=bind,source=$HOME/empty-cgroup,destination=/sys/fs/cgroup,ro" "$image" \
-            sh -c 'test "$$" -eq 1 && test -z "$(ls -A /proc)" && test -z "$(ls -A /dev/pts)" && test -z "$(ls -A /sys/fs/cgroup)" && test "$(ls /sys/class/net)" = lo'
+            sh -c '
+              test "$$" -eq 1 || { echo "PID namespace check failed: $$" >&2; exit 1; }
+              for dir in /proc /dev/pts /sys/fs/cgroup; do
+                test -z "$(ls -A "$dir")" || { echo "$dir is not empty" >&2; exit 1; }
+              done
+              interfaces="$(ls /sys/class/net)"
+              test "$interfaces" = lo || { echo "Unexpected network interfaces: $interfaces" >&2; exit 1; }
+            '
 
   image-probe:
     if: inputs.probe == 'image'

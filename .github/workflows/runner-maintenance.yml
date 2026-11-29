@@ -21,7 +21,7 @@ on:
       probe:
         description: "Run a test-runner probe instead of maintenance"
         type: choice
-        options: [none, smoke, migration, image, pytest, dbt, backup]
+        options: [none, smoke, migration, image, pytest, dbt, backup, sbom]
         default: none
       dry-run:
         description: "Report what would be removed without removing it"
@@ -52,6 +52,7 @@ permissions:
 concurrency:
   group: >-
     ${{ inputs.probe == 'image' && 'runner-image-probe' || inputs.probe == 'backup' && 'runner-backup-probe' ||
+        inputs.probe == 'sbom' && 'runner-sbom-probe' ||
         inputs.probe == 'dbt' && 'runner-dbt-probe' || inputs.probe == 'pytest' && 'runner-pytest-probe' ||
         inputs.probe == 'migration' && 'runner-migration-probe' || inputs.probe == 'smoke' && 'runner-podman-probe' ||
         'runner-maintenance' }}
@@ -310,6 +311,32 @@ jobs:
   backup-probe:
     if: inputs.probe == 'backup'
     uses: ./.github/workflows/backup-roundtrip.yml
+
+  sbom-probe:
+    if: inputs.probe == 'sbom'
+    runs-on: [penge-nas-podman-test]
+    timeout-minutes: 30
+    container:
+      image: ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Generate SPDX SBOM (source tree)
+        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        with:
+          path: .
+          format: spdx-json
+          artifact-name: penge-source-sbom-probe.spdx.json
+          output-file: penge-source-sbom.spdx.json
+          upload-release-assets: false
+          upload-artifact: true
+      - name: Attest build provenance for SBOM
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: penge-source-sbom.spdx.json
 
   docker-gc:
     name: Docker garbage collection

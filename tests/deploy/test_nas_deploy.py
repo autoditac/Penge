@@ -108,15 +108,9 @@ def test_runner_maintenance_is_concurrency_safe() -> None:
     concurrency = workflow["concurrency"]
     group = concurrency["group"]
     probe_groups = dict(re.findall(r"inputs\.probe\s*==\s*'([^']+)'\s*&&\s*'([^']+)'", group))
-    assert set(probe_groups) == {
-        "image",
-        "backup",
-        "dbt",
-        "pytest",
-        "migration",
-        "smoke",
-    }
-    assert len(set(probe_groups.values()) | {"runner-maintenance"}) == 7
+    options = workflow[True]["workflow_dispatch"]["inputs"]["probe"]["options"]
+    assert set(probe_groups) == set(options) - {"none"}
+    assert len(set(probe_groups.values()) | {"runner-maintenance"}) == len(options)
     assert group.strip().endswith("'runner-maintenance' }}")
     # Cancelling a sweep mid-prune is how half-removed state accumulates.
     assert concurrency["cancel-in-progress"] is False

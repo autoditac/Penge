@@ -46,7 +46,9 @@ jobs:
   source-sbom:
     name: Source SBOM + provenance
     runs-on: [self-hosted, linux, x64, penge]
-    timeout-minutes: 15
+    timeout-minutes: 30
+    container:
+      image: ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
     permissions:
       contents: write
       id-token: write

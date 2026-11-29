@@ -29,11 +29,13 @@ The `dbt` choice invokes the adapted dbt and household CI workflow on the
 test runner, including browser acceptance tests.
 The `backup` choice runs the encrypted backup round-trip and shellcheck
 jobs on the test runner.
+The `sbom` choice generates and uploads a source SBOM and its provenance
+attestation without publishing a release.
 The test runner is not yet a replacement for the production runners.
 The PR title, YAML and Markdown lint, secret scan, bootstrap, WebUI, MCP, MCP
 evals, chat, chat migrations, pytest, Alembic round-trip and documentation jobs
-are adapted to the pinned Podman job image; the remaining workflows still need
-migration.
+and source SBOM jobs are adapted to the pinned Podman job image; the remaining
+workflows still need migration.
 
 ## The failure mode
 

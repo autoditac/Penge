@@ -100,7 +100,7 @@ runs:
         image: ${{ inputs.image }}@${{ steps.push.outputs.digest }}
         registry-username: ${{ inputs.registry-user }}
         registry-password: ${{ inputs.registry-token }}
-        syft-version: "1.37.0"
+        syft-version: "v1.37.0"
         format: spdx-json
         artifact-name: penge-${{ inputs.app }}-sbom.spdx.json
         output-file: ${{ runner.temp }}/penge-image-sbom.spdx.json

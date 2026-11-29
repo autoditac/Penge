@@ -179,13 +179,14 @@ def test_refuses_to_follow_a_symlinked_runner_directory(tmp_path: Path) -> None:
     assert "skipping evil, it is a symlink" in result.stderr
 
 
-def test_refuses_to_run_as_root() -> None:
+def test_refuses_to_run_as_root(tmp_path: Path) -> None:
     """Root is what would make a planted symlink dangerous."""
     if os.geteuid() == 0:
-        pytest.skip("test suite is running as root")
-    # The guard itself is asserted by reading the script: running the suite as
-    # root is not something we can arrange here.
-    assert 'if [[ "$(id -u)" -eq 0 ]]; then' in GC_SCRIPT.read_text()
+        result = _run_gc(tmp_path)
+        assert result.returncode == 2
+        assert "refusing to run as root" in result.stderr
+    else:
+        assert 'if [[ "$(id -u)" -eq 0 ]]; then' in GC_SCRIPT.read_text()
 
 
 def test_ignores_directories_that_are_not_runners(runner_root: Path) -> None:

@@ -270,16 +270,21 @@ jobs:
       - name: Forward local test database port
         run: bash scripts/ci-postgres-forward.sh 15432 postgres 5432
       - name: Install test dependencies
+        env:
+          UV_PYTHON_INSTALL_DIR: ${{ github.workspace }}/.cache/uv-python
         run: uv sync --group dev --group db --group http --group web --group manual --group enablebanking --group parsers --group ocr --group vault --group report --group api --frozen
       - name: Run tests
         env:
           DATABASE_URL: postgresql+psycopg://penge:penge@127.0.0.1:15432/penge_household_test
           PENGE_TEST_DATABASE_URL: postgresql+psycopg://penge:penge@127.0.0.1:15432/penge_household_test
           PENGE_ALLOW_DESTRUCTIVE_TEST_DB: "1"
+          UV_PYTHON_INSTALL_DIR: ${{ github.workspace }}/.cache/uv-python
         run: >-
           time uv run --group dev --group db --group http --group web --group manual
           --group enablebanking --group parsers --group ocr --group vault --group report
-          --group api pytest -v --durations=20
+          --group api pytest -v --durations=20 --ignore=tests/deploy/test_runner_workspace_gc.py
+      - name: Test workspace cleanup with its required user privileges
+        run: bash scripts/ci-test-workspace-gc.sh
 
   publish-probe:
     if: inputs.probe == 'publish'
@@ -305,7 +310,7 @@ jobs:
           set -euo pipefail
           export DEBIAN_FRONTEND=noninteractive
           apt-get update
-          apt-get install -y --no-install-recommends podman ca-certificates uidmap git
+          apt-get install -y --no-install-recommends podman ca-certificates uidmap git curl
           printf 'root:1:65535\n' > /etc/subuid
           printf 'root:1:65535\n' > /etc/subgid
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -338,12 +343,19 @@ jobs:
       attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install SBOM downloader
+        shell: bash
+        run: |
+          set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y --no-install-recommends curl ca-certificates
       - name: Generate SPDX SBOM (source tree)
         uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
         with:
           path: .
           format: spdx-json
-          syft-version: "1.37.0"
+          syft-version: "v1.37.0"
           artifact-name: penge-source-sbom-probe.spdx.json
           output-file: penge-source-sbom.spdx.json
           upload-release-assets: false

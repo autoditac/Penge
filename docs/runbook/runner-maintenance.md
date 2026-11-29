@@ -95,6 +95,8 @@ and network isolation and startup-guard tests before resuming jobs.
 Nested image import tests use `--cgroups=disabled` because cgroupfs is
 read-only inside the job container; the enclosing runner's resource limits
 still apply.
+The pytest job runs workspace-cleanup tests separately as `nobody`, with a
+root-only check of the cleanup script's refusal to run as root.
 
 The PR title, dependency review, release-please, YAML and Markdown lint,
 secret scan, bootstrap, WebUI, MCP, MCP evals, chat, chat migrations, pytest,

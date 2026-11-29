@@ -56,12 +56,20 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Install SBOM downloader
+        shell: bash
+        run: |
+          set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y --no-install-recommends curl ca-certificates
+
       - name: Generate SPDX SBOM (source tree)
         uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
         with:
           path: .
           format: spdx-json
-          syft-version: "1.37.0"
+          syft-version: "v1.37.0"
           artifact-name: penge-source-sbom.spdx.json
           output-file: penge-source-sbom.spdx.json
           # Don't auto-attach to the release here; we do it in the next

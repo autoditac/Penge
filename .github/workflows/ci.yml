@@ -586,13 +586,18 @@ jobs:
       - name: Forward local test database port
         run: bash scripts/ci-postgres-forward.sh 15432 postgres 5432
       - name: Install dev + db deps
+        env:
+          UV_PYTHON_INSTALL_DIR: ${{ github.workspace }}/.cache/uv-python
         run: uv sync --group dev --group db --group http --group web --group manual --group enablebanking --group parsers --group ocr --group vault --group report --group api --frozen
       - name: Run tests
         env:
           DATABASE_URL: postgresql+psycopg://penge:penge@127.0.0.1:15432/penge_household_test
           PENGE_TEST_DATABASE_URL: postgresql+psycopg://penge:penge@127.0.0.1:15432/penge_household_test
           PENGE_ALLOW_DESTRUCTIVE_TEST_DB: "1"
+          UV_PYTHON_INSTALL_DIR: ${{ github.workspace }}/.cache/uv-python
         run: >-
           time uv run --group dev --group db --group http --group web --group manual
           --group enablebanking --group parsers --group ocr --group vault --group report
-          --group api pytest -v --durations=20
+          --group api pytest -v --durations=20 --ignore=tests/deploy/test_runner_workspace_gc.py
+      - name: Test workspace cleanup with its required user privileges
+        run: bash scripts/ci-test-workspace-gc.sh

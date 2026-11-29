@@ -2,6 +2,7 @@ import re
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).parents[2]
 
@@ -102,12 +103,23 @@ def test_buildkit_cache_cap_uses_a_real_ceiling() -> None:
 
 
 def test_runner_maintenance_is_concurrency_safe() -> None:
-    workflow = (ROOT / ".github/workflows/runner-maintenance.yml").read_text()
-
-    assert "group: runner-maintenance" in workflow
+    content = (ROOT / ".github/workflows/runner-maintenance.yml").read_text()
+    workflow = yaml.safe_load(content)
+    concurrency = workflow["concurrency"]
+    group = concurrency["group"]
+    probe_groups = dict(re.findall(r"inputs\.([\w-]+)\s*&&\s*'([^']+)'", group))
+    assert set(probe_groups) == {
+        "image-probe",
+        "dbt-probe",
+        "pytest-probe",
+        "migration-probe",
+        "podman-probe",
+    }
+    assert len(set(probe_groups.values()) | {"runner-maintenance"}) == 6
+    assert group.strip().endswith("'runner-maintenance' }}")
     # Cancelling a sweep mid-prune is how half-removed state accumulates.
-    assert "cancel-in-progress: false" in workflow
-    assert "./deploy/runner/docker-gc.sh --max-age-hours" in workflow
+    assert concurrency["cancel-in-progress"] is False
+    assert "./deploy/runner/docker-gc.sh --max-age-hours" in content
 
 
 def test_runner_gc_units_are_scheduled_within_the_age_threshold() -> None:

@@ -18,7 +18,7 @@ It installs Git before checkout because the minimal Ubuntu image does not
 include it.
 The `migration` choice runs the Alembic upgrade/downgrade
 round-trip against a disposable PostgreSQL service on the same test runner.
-The experimental `runtime` choice tests a nested container with networking
+The experimental `runtime` choice tests a nested container with `runc`, networking
 disabled, private user and PID namespaces, and empty read-only mounts for
 `/proc`, `/dev/pts` and `/sys/fs/cgroup`, without building images.
 The `image` choice builds the WebUI and API Containerfiles with nested

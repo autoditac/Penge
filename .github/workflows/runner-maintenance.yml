@@ -220,7 +220,7 @@ jobs:
           set -euo pipefail
           export DEBIAN_FRONTEND=noninteractive
           apt-get update
-          apt-get install -y --no-install-recommends podman ca-certificates uidmap git
+          apt-get install -y --no-install-recommends podman runc ca-certificates uidmap git
           printf 'root:1:65535\n' > /etc/subuid
           printf 'root:1:65535\n' > /etc/subgid
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -236,7 +236,7 @@ jobs:
           export CONTAINERS_CONF_OVERRIDE="$HOME/.config/containers/containers.conf"
           image='ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b'
           podman --storage-driver=vfs pull "$image"
-          podman --storage-driver=vfs run --rm --cgroups=disabled --network none \
+          podman --storage-driver=vfs --runtime=runc run --rm --cgroups=disabled --network none \
             --uidmap=0:0:65536 --gidmap=0:0:65536 --pid=private \
             --mount "type=bind,source=$HOME/empty-proc,destination=/proc,ro" \
             --mount "type=bind,source=$HOME/empty-pts,destination=/dev/pts,ro" \

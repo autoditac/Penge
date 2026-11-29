@@ -235,7 +235,12 @@ jobs:
   chat-migrations:
     name: Chat database migration round-trip
     runs-on: [self-hosted, linux, x64, penge]
-    timeout-minutes: 10
+    timeout-minutes: 60
+    container:
+      image: ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
+    defaults:
+      run:
+        shell: bash
     services:
       postgres:
         image: postgres:17-alpine@sha256:c7526c0f6c3f30260a563d7bcf8ad778effac59a44f8ffa86678c35418338609
@@ -243,16 +248,17 @@ jobs:
           POSTGRES_USER: penge
           POSTGRES_PASSWORD: penge
           POSTGRES_DB: postgres
-        ports:
-          - 5432/tcp
-        options: >-
-          --health-cmd "pg_isready -U penge"
-          --health-interval 5s
-          --health-timeout 3s
-          --health-retries 10
-          --tmpfs /var/lib/postgresql/data:rw,noexec,nosuid,size=1g
+        # The runner hook waits for readiness and uses a restricted tmpfs for
+        # the data directory; no host port or persistent volume is needed.
     steps:
+      - name: Install Git and database forwarder
+        run: |
+          set -euo pipefail
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates socat
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Forward local test database port
+        run: bash scripts/ci-postgres-forward.sh 15432 postgres 5432
       - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
         with:
           enable-cache: true
@@ -271,7 +277,7 @@ jobs:
         run: uv sync --group db --group dev --group http --frozen
       - name: Round-trip isolated chat database
         env:
-          PENGE_CHAT_MIGRATION_TEST_ADMIN_URL: postgresql+psycopg://penge:penge@localhost:${{ job.services.postgres.ports['5432'] }}/postgres
+          PENGE_CHAT_MIGRATION_TEST_ADMIN_URL: postgresql+psycopg://penge:penge@127.0.0.1:15432/postgres
         run: uv run pytest -q tests/chat/test_chat_migration_roundtrip.py
 
   container-images:

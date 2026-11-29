@@ -26,6 +26,10 @@ on:
         description: "Run the isolated Podman Alembic round-trip test"
         type: boolean
         default: false
+      image-probe:
+        description: "Build and test the actual application images with nested Podman"
+        type: boolean
+        default: false
       dry-run:
         description: "Report what would be removed without removing it"
         type: boolean
@@ -53,12 +57,12 @@ permissions:
 # Never cancel an in-flight sweep and never run two at once: concurrent
 # `docker prune` calls race each other into spurious "no such image" errors.
 concurrency:
-  group: ${{ (inputs.podman-probe || inputs.migration-probe) && 'runner-maintenance-podman-probe' || 'runner-maintenance' }}
+  group: ${{ (inputs.podman-probe || inputs.migration-probe || inputs.image-probe) && 'runner-maintenance-podman-probe' || 'runner-maintenance' }}
   cancel-in-progress: false
 
 jobs:
   podman-probe:
-    if: inputs.podman-probe && !inputs.migration-probe
+    if: inputs.podman-probe && !inputs.migration-probe && !inputs.image-probe
     runs-on: [penge-nas-podman-test]
     timeout-minutes: 30
     container:
@@ -119,7 +123,7 @@ jobs:
           pnpm --filter @penge/web lint
 
   migration-probe:
-    if: inputs.migration-probe
+    if: inputs.migration-probe && !inputs.image-probe
     runs-on: [penge-nas-podman-test]
     timeout-minutes: 30
     container:
@@ -150,9 +154,49 @@ jobs:
           uv run --group db alembic downgrade base
           uv run --group db alembic upgrade head
 
+  image-probe:
+    if: inputs.image-probe
+    runs-on: [penge-nas-podman-test]
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [web, api]
+    container:
+      image: ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install build tools
+        run: |
+          set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y --no-install-recommends podman ca-certificates uidmap git
+          printf 'root:1:65535\n' > /etc/subuid
+          printf 'root:1:65535\n' > /etc/subgid
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build application image
+        env:
+          APP: ${{ matrix.app }}
+          HOME: /tmp/nested-podman
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME"
+          podman --storage-driver=vfs build --isolation=chroot --network=host \
+            -f "apps/${APP}/Containerfile" -t "localhost/penge-probe:${APP}" .
+      - name: Test API image imports
+        if: matrix.app == 'api'
+        env:
+          HOME: /tmp/nested-podman
+        run: |
+          podman --storage-driver=vfs run --rm --network none localhost/penge-probe:api \
+            python -c "import penge.api.app; print('api import OK')"
+
   docker-gc:
     name: Docker garbage collection
-    if: ${{ !inputs.podman-probe && !inputs.migration-probe }}
+    if: ${{ !inputs.podman-probe && !inputs.migration-probe && !inputs.image-probe }}
     runs-on: [self-hosted, linux, x64, penge]
     timeout-minutes: 30
     steps:

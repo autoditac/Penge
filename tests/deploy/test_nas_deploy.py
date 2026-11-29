@@ -21,7 +21,7 @@ def test_nested_runtime_probe_checks_private_namespaces(tmp_path: Path) -> None:
         "#!/usr/bin/env bash\n"
         "set -eu\n"
         'if [[ " $* " == *" run "* ]]; then\n'
-        '  [[ " $* " == *" --runtime=runc "* ]]\n'
+        '  [[ " $* " == *" --runtime=/usr/local/bin/crun "* ]]\n'
         '  [[ " $* " == *" --network none "* ]]\n'
         '  [[ " $* " == *" --cgroups=disabled "* ]]\n'
         '  [[ " $* " == *" --uidmap=0:0:65536 "* && " $* " == *" --gidmap=0:0:65536 "* ]]\n'

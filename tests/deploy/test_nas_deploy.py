@@ -30,7 +30,8 @@ def test_nested_api_import_runs_without_writable_cgroupfs(
         '  [[ " $* " == *" --cgroups=disabled "* ]] || exit 126\n'
         '  [[ " $* " == *" --network none "* ]] || exit 1\n'
         '  [[ " $* " == *" import penge.api.app; "* ]] || exit 1\n'
-        '  grep -qx "default_sysctls = \\[\\]" "$HOME/.config/containers/containers.conf"\n'
+        '  [[ "$CONTAINERS_CONF_OVERRIDE" == "$HOME/.config/containers/containers.conf" ]]\n'
+        '  grep -qx "default_sysctls = \\[\\]" "$CONTAINERS_CONF_OVERRIDE"\n'
         '  echo checked > "$CHECK_FILE"\n'
         "fi\n"
     )

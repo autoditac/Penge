@@ -43,7 +43,8 @@ runs:
         if [[ "$APP" == api ]]; then
           mkdir -p "$HOME/.config/containers"
           printf '[containers]\ndefault_sysctls = []\n' > "$HOME/.config/containers/containers.conf"
-          podman --storage-driver=vfs run --rm --cgroups=disabled --network none "localhost/penge-publish:${APP}" \
+          CONTAINERS_CONF_OVERRIDE="$HOME/.config/containers/containers.conf" \
+            podman --storage-driver=vfs run --rm --cgroups=disabled --network none "localhost/penge-publish:${APP}" \
             python -c "import penge.api.app; print('api import OK')"
         fi
 

@@ -177,12 +177,15 @@ def test_workflow_isolates_caches_before_restore_and_keeps_frozen_installs(tmp_p
     assert "--with-deps" not in tooling
 
 
-def test_ocr_installer_uses_same_lock_and_propagates_apt_errors() -> None:
+def test_ocr_installer_is_isolated_and_browser_installer_uses_lock() -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
-    steps = workflow["jobs"]["pytest"]["steps"]
+    job = workflow["jobs"]["pytest"]
+    assert job["container"]["image"].startswith("ubuntu:24.04@sha256:")
+    steps = job["steps"]
     installer = next(step["run"] for step in steps if "Install OCR" in step.get("name", ""))
-    assert "bash scripts/ci-package-setup.sh bash -euo pipefail -c" in installer
-    assert "sudo apt-get update" in installer
+    assert "set -euo pipefail" in installer
+    assert "apt-get update" in installer
+    assert "sudo " not in installer
     assert "tesseract-ocr tesseract-ocr-dan tesseract-ocr-deu poppler-utils" in installer
     justfile = (ROOT / "Justfile").read_text()
     assert (
@@ -192,13 +195,10 @@ def test_ocr_installer_uses_same_lock_and_propagates_apt_errors() -> None:
 
 
 def test_all_repository_apt_steps_coordinate_on_the_host_lock() -> None:
-    installers = []
     for path in (ROOT / ".github/workflows").glob("*.yml"):
         workflow = yaml.safe_load(path.read_text())
         for job in workflow["jobs"].values():
             for step in job.get("steps", []):
                 command = step.get("run", "")
                 if "sudo apt-get" in command:
-                    installers.append((path.name, step.get("name")))
                     assert "bash scripts/ci-package-setup.sh bash -euo pipefail -c" in command
-    assert len(installers) == 1

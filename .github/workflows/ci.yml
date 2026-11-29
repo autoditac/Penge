@@ -531,7 +531,12 @@ jobs:
   pytest:
     name: pytest
     runs-on: [self-hosted, linux, x64, penge]
-    timeout-minutes: 30
+    timeout-minutes: 90
+    container:
+      image: ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
+    defaults:
+      run:
+        shell: bash
     services:
       postgres:
         # postgres:17-alpine — same digest pinned in compose.yaml.
@@ -540,17 +545,8 @@ jobs:
           POSTGRES_USER: penge
           POSTGRES_PASSWORD: penge
           POSTGRES_DB: penge_household_test
-        ports:
-          - 5432/tcp
-        # `--tmpfs` over the data dir stops postgres' `VOLUME` directive from
-        # creating an anonymous volume that outlives the job (#289), and keeps
-        # the test database in RAM.
-        options: >-
-          --health-cmd "pg_isready -U penge"
-          --health-interval 5s
-          --health-timeout 3s
-          --health-retries 10
-          --tmpfs /var/lib/postgresql/data:rw,noexec,nosuid,size=1g
+        # The runner hook waits for readiness and uses a restricted tmpfs for
+        # the data directory; no host port or persistent volume is needed.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
@@ -562,17 +558,19 @@ jobs:
         # install the binaries here so the OCR tests can rasterise
         # fixtures and run Tesseract in CI.
         run: |
-          bash scripts/ci-package-setup.sh bash -euo pipefail -c '
-            sudo apt-get update
-            sudo apt-get install -y --no-install-recommends \
-              tesseract-ocr tesseract-ocr-dan tesseract-ocr-deu poppler-utils
-          '
+          set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            tesseract-ocr tesseract-ocr-dan tesseract-ocr-deu poppler-utils socat
+      - name: Forward local test database port
+        run: bash scripts/ci-postgres-forward.sh 15432 postgres 5432
       - name: Install dev + db deps
         run: uv sync --group dev --group db --group http --group web --group manual --group enablebanking --group parsers --group ocr --group vault --group report --group api --frozen
       - name: Run tests
         env:
-          DATABASE_URL: postgresql+psycopg://penge:penge@localhost:${{ job.services.postgres.ports['5432'] }}/penge_household_test
-          PENGE_TEST_DATABASE_URL: postgresql+psycopg://penge:penge@localhost:${{ job.services.postgres.ports['5432'] }}/penge_household_test
+          DATABASE_URL: postgresql+psycopg://penge:penge@127.0.0.1:15432/penge_household_test
+          PENGE_TEST_DATABASE_URL: postgresql+psycopg://penge:penge@127.0.0.1:15432/penge_household_test
           PENGE_ALLOW_DESTRUCTIVE_TEST_DB: "1"
         run: >-
           time uv run --group dev --group db --group http --group web --group manual

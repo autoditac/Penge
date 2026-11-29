@@ -29,9 +29,9 @@ test runner, including browser acceptance tests.
 The `backup` choice runs the encrypted backup round-trip and shellcheck
 jobs on the test runner.
 The test runner is not yet a replacement for the production runners.
-The YAML and Markdown lint, bootstrap, WebUI, MCP, MCP evals, chat, Alembic
-round-trip and documentation jobs are adapted to the pinned Podman job image;
-the remaining workflows still need migration.
+The YAML and Markdown lint, bootstrap, WebUI, MCP, MCP evals, chat, pytest,
+Alembic round-trip and documentation jobs are adapted to the pinned Podman job
+image; the remaining workflows still need migration.
 
 ## The failure mode
 
@@ -170,10 +170,12 @@ Frozen uv/pnpm installs and the workspace's prohibited koffi build remain unchan
 
 `just ci-browser-deps` serializes Playwright's system-package installation using
 `scripts/ci-package-setup.sh` and `flock` on `$HOME/.cache/penge-ci/package-setup.lock`.
-The main CI workflow's OCR apt setup and the backup workflow's PostgreSQL/age and
-ShellCheck apt setup use the same helper and lock.
-All three runner instances use the same host user and home, so the lock is
-deliberately outside their distinct temporary/workspace directories.
+On the previous VM, jobs that installed system packages on the shared host
+used the same helper and lock.
+The Podman pytest and backup jobs instead install packages in their own
+disposable job containers.
+On the shared VM, the lock is deliberately outside the three instances'
+distinct temporary/workspace directories.
 Lock acquisition fails explicitly after 300 seconds.
 Uncoordinated host apt activity can still contend: only explicit apt lock errors
 are retried, at most three attempts with ten seconds between attempts.

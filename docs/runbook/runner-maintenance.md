@@ -4,6 +4,15 @@ Operational procedures for the self-hosted GitHub Actions runner that builds
 Penge's container images. Its root filesystem is ~29 GB, which is enough for CI only
 if Docker's growth is actively bounded.
 
+## Podman runner smoke test
+
+The optional `podman-probe` input on the manual runner-maintenance workflow
+runs a disposable Ubuntu job and PostgreSQL service on the
+`penge-nas-podman-test` runner instead of running maintenance.
+It checks checkout, service networking, step environment propagation and the
+absence of a Docker socket.
+The test runner is not yet a replacement for the production runners.
+
 ## The failure mode
 
 CI builds images with `docker/setup-buildx-action`. The action starts a

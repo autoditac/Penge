@@ -42,6 +42,9 @@ lint:
 ci-setup-test:
     uv run --group dev pytest tests/scripts/test_ci_package_setup.py -q
 
+ci-podman-hook-test:
+    node --test deploy/runner/penge-podman-hook.test.js
+
 ci-browser-deps:
     bash scripts/ci-package-setup.sh pnpm --filter @penge/web exec playwright install-deps chromium
 

@@ -57,7 +57,7 @@ permissions:
 # Never cancel an in-flight sweep and never run two at once: concurrent
 # `docker prune` calls race each other into spurious "no such image" errors.
 concurrency:
-  group: ${{ (inputs.podman-probe || inputs.migration-probe || inputs.image-probe) && 'runner-maintenance-podman-probe' || 'runner-maintenance' }}
+  group: ${{ inputs.image-probe && 'runner-image-probe' || inputs.migration-probe && 'runner-migration-probe' || inputs.podman-probe && 'runner-podman-probe' || 'runner-maintenance' }}
   cancel-in-progress: false
 
 jobs:

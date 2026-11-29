@@ -21,6 +21,8 @@ round-trip against a disposable PostgreSQL service on the same test runner.
 The experimental `runtime` choice tests a nested container with pinned `crun`, networking
 disabled, private user and PID namespaces, and empty read-only mounts for
 `/proc`, `/dev/pts` and `/sys/fs/cgroup`, without building images.
+Its `--uts=host` shares the enclosing disposable job container's UTS namespace,
+not the NAS host's namespace.
 The `image` choice builds the WebUI and API Containerfiles with nested
 Podman without publishing them, and checks that the API image imports.
 It disables intermediate layer caching to limit VFS disk usage.

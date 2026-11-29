@@ -241,7 +241,7 @@ jobs:
           image='ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b'
           podman --storage-driver=vfs pull "$image"
           podman --storage-driver=vfs --runtime=/usr/local/bin/crun run --rm --cgroups=disabled --network none \
-            --uidmap=0:0:65536 --gidmap=0:0:65536 --pid=private \
+            --uidmap=0:0:65536 --gidmap=0:0:65536 --pid=private --uts=host \
             --mount "type=bind,source=$HOME/empty-proc,destination=/proc,ro" \
             --mount "type=bind,source=$HOME/empty-pts,destination=/dev/pts,ro" \
             --mount "type=bind,source=$HOME/empty-cgroup,destination=/sys/fs/cgroup,ro" "$image" \

@@ -25,7 +25,7 @@ def test_nested_runtime_probe_checks_private_namespaces(tmp_path: Path) -> None:
         '  [[ " $* " == *" --network none "* ]]\n'
         '  [[ " $* " == *" --cgroups=disabled "* ]]\n'
         '  [[ " $* " == *" --uidmap=0:0:65536 "* && " $* " == *" --gidmap=0:0:65536 "* ]]\n'
-        '  [[ " $* " == *" --pid=private "* ]]\n'
+        '  [[ " $* " == *" --pid=private "* && " $* " == *" --uts=host "* ]]\n'
         '  [[ " $* " == *"source=$HOME/empty-proc,destination=/proc,ro"* ]]\n'
         '  [[ " $* " == *"source=$HOME/empty-pts,destination=/dev/pts,ro"* ]]\n'
         '  [[ " $* " == *"source=$HOME/empty-cgroup,destination=/sys/fs/cgroup,ro"* ]]\n'

@@ -41,7 +41,7 @@ runs:
         podman --storage-driver=vfs build --layers=false --isolation=chroot --network=host \
           -f "apps/${APP}/Containerfile" -t "localhost/penge-publish:${APP}" .
         if [[ "$APP" == api ]]; then
-          podman --storage-driver=vfs run --rm --network none "localhost/penge-publish:${APP}" \
+          podman --storage-driver=vfs run --rm --cgroups=disabled --network none "localhost/penge-publish:${APP}" \
             python -c "import penge.api.app; print('api import OK')"
         fi
 

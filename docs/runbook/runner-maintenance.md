@@ -92,6 +92,9 @@ The running service checks both pinned program IDs and systemd's ingress and
 egress filters before starting.
 Changes to the filters or units require an idle runner, SELinux relabelling,
 and network isolation and startup-guard tests before resuming jobs.
+Nested image import tests use `--cgroups=disabled` because cgroupfs is
+read-only inside the job container; the enclosing runner's resource limits
+still apply.
 
 The PR title, dependency review, release-please, YAML and Markdown lint,
 secret scan, bootstrap, WebUI, MCP, MCP evals, chat, chat migrations, pytest,

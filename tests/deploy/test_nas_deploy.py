@@ -10,6 +10,46 @@ ROOT = Path(__file__).parents[2]
 
 
 @pytest.mark.parametrize(
+    ("path", "step_name", "job"),
+    [
+        (".github/actions/podman-publish/action.yml", "Build image", None),
+        (".github/workflows/runner-maintenance.yml", "Test API image imports", "image-probe"),
+    ],
+)
+def test_nested_api_import_runs_without_writable_cgroupfs(
+    tmp_path: Path, path: str, step_name: str, job: str | None
+) -> None:
+    config = yaml.safe_load((ROOT / path).read_text())
+    steps = config["runs"]["steps"] if job is None else config["jobs"][job]["steps"]
+    step = next(item for item in steps if item.get("name") == step_name)
+    binary = tmp_path / "podman"
+    binary.write_text(
+        "#!/usr/bin/env bash\n"
+        "set -eu\n"
+        'if [[ " $* " == *" run "* ]]; then\n'
+        '  [[ " $* " == *" --cgroups=disabled "* ]] || exit 126\n'
+        '  [[ " $* " == *" --network none "* ]] || exit 1\n'
+        '  [[ " $* " == *" import penge.api.app; "* ]] || exit 1\n'
+        '  echo checked > "$CHECK_FILE"\n'
+        "fi\n"
+    )
+    binary.chmod(0o755)
+    check_file = tmp_path / "checked"
+    env = dict(
+        os.environ,
+        PATH=f"{tmp_path}:{os.environ['PATH']}",
+        HOME=str(tmp_path / "home"),
+        APP="api",
+        CHECK_FILE=str(check_file),
+    )
+    result = subprocess.run(  # noqa: S603 - script is the repository's own workflow action
+        ["/bin/bash", "-c", step["run"]], env=env, text=True, capture_output=True, check=False
+    )
+    assert result.returncode == 0, result.stderr
+    assert check_file.read_text().strip() == "checked"
+
+
+@pytest.mark.parametrize(
     ("tags", "mismatch", "expected_status", "expected_pushes"),
     [
         ("main\nabc123", False, 0, 2),

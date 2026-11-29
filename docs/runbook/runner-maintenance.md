@@ -40,6 +40,13 @@ Its currently installed hook is versioned in
 It is tied to the test host's runner path and supports only the pinned job image
 and one PostgreSQL service; it is not a general-purpose container hook.
 Run `just ci-podman-hook-test` for its focused tests.
+The host runs the existing unprivileged workspace cleanup through
+`penge-podman-workspace-gc.timer`, using the Podman runner's own root.
+The hook removes its labelled stale job containers and networks when a job
+starts; nested builds and their credentials live inside the disposable job
+container.
+The 48-GiB runner filesystem bounds the impact of its storage use, but is not
+a substitute for monitoring free space.
 The PR title, dependency review, release-please, YAML and Markdown lint,
 secret scan, bootstrap, WebUI, MCP, MCP evals, chat, chat migrations, pytest,
 Alembic round-trip, documentation and source SBOM jobs are adapted to the

@@ -1,0 +1,11 @@
+[Unit]
+Description=Schedule Penge Podman runner workspace garbage collection
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=30min
+Persistent=true
+Unit=penge-podman-workspace-gc.service
+
+[Install]
+WantedBy=timers.target

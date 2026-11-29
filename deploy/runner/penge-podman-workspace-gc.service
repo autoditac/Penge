@@ -1,0 +1,13 @@
+[Unit]
+Description=Penge Podman runner workspace garbage collection
+RequiresMountsFor=/srv/penge-runner
+
+[Service]
+Type=oneshot
+User=ghrunner
+Group=ghrunner
+Environment=PENGE_GC_RUNNER_ROOT=/srv/penge-runner/home
+ExecStart=/usr/local/bin/penge-workspace-gc --update-age-hours 24 --diag-retention-days 7
+TimeoutStartSec=20min
+Nice=10
+IOSchedulingClass=idle

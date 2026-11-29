@@ -23,6 +23,8 @@ disabled, private user and PID namespaces, and empty read-only mounts for
 `/proc`, `/dev/pts` and `/sys/fs/cgroup`, without building images.
 Its `--uts=host` shares the enclosing disposable job container's UTS namespace,
 not the NAS host's namespace.
+It checks network interfaces through the kernel rather than `/sys/class/net`,
+which can expose the enclosing job's interfaces through a sysfs fallback.
 The `image` choice builds the WebUI and API Containerfiles with nested
 Podman without publishing them, and checks that the API image imports.
 It disables intermediate layer caching to limit VFS disk usage.

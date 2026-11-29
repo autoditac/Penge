@@ -32,8 +32,8 @@ def test_nested_runtime_probe_checks_private_namespaces(tmp_path: Path) -> None:
         '  [[ -d "$HOME/empty-proc" && -z "$(ls -A "$HOME/empty-proc")" ]]\n'
         '  [[ -d "$HOME/empty-pts" && -z "$(ls -A "$HOME/empty-pts")" ]]\n'
         '  [[ -d "$HOME/empty-cgroup" && -z "$(ls -A "$HOME/empty-cgroup")" ]]\n'
-        '  [[ " $* " == *"for dir in /proc /dev/pts /sys/fs/cgroup"* ]]\n'
-        '  [[ " $* " == *"ls /sys/class/net"* ]]\n'
+        '  [[ " $* " == *"os.getpid() == 1"* && " $* " == *"os.listdir(directory)"* ]]\n'
+        '  [[ " $* " == *"socket.if_nameindex()"* ]]\n'
         '  grep -qx "default_sysctls = \\[\\]" "$CONTAINERS_CONF_OVERRIDE"\n'
         '  echo checked > "$CHECK_FILE"\n'
         "fi\n"

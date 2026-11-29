@@ -1,10 +1,71 @@
+import os
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
 import yaml
 
 ROOT = Path(__file__).parents[2]
+
+
+@pytest.mark.parametrize(
+    ("tags", "mismatch", "expected_status", "expected_pushes"),
+    [
+        ("main\nabc123", False, 0, 2),
+        ("main\ninvalid/tag", False, 1, 0),
+        ("", False, 1, 0),
+        ("main\nabc123", True, 1, 2),
+    ],
+)
+def test_podman_publish_validates_tags_and_pushed_digests(
+    tmp_path: Path, tags: str, mismatch: bool, expected_status: int, expected_pushes: int
+) -> None:
+    action = yaml.safe_load((ROOT / ".github/actions/podman-publish/action.yml").read_text())
+    push = next(step for step in action["runs"]["steps"] if step.get("id") == "push")
+    binary = tmp_path / "podman"
+    binary.write_text(
+        "#!/usr/bin/env bash\n"
+        "set -eu\n"
+        'case " $* " in\n'
+        '  *" login "*) cat >/dev/null; echo \'{"auths":{}}\' > "$AUTH_FILE" ;;\n'
+        '  *" push "*)\n'
+        '    echo push >> "$LOG_FILE"\n'
+        '    if [[ "$MISMATCH" == 1 && "$(wc -l < "$LOG_FILE")" == 2 ]]; then\n'
+        "      printf 'sha256:%064d\\n' 2 > \"$RUNNER_TEMP/pushed-digest\"\n"
+        "    else\n"
+        "      printf 'sha256:%064d\\n' 1 > \"$RUNNER_TEMP/pushed-digest\"\n"
+        "    fi ;;\n"
+        "  *) exit 99 ;;\n"
+        "esac\n"
+    )
+    binary.chmod(0o755)
+    log = tmp_path / "pushes"
+    output = tmp_path / "output"
+    env = dict(
+        os.environ,
+        PATH=f"{tmp_path}:{os.environ['PATH']}",
+        APP="api",
+        IMAGE="ghcr.io/example/probe",
+        TAGS=tags,
+        REGISTRY_USER="example",
+        REGISTRY_TOKEN=str(tmp_path),
+        AUTH_FILE=str(tmp_path / "auth.json"),
+        ATTEST_HOME=str(tmp_path / "attest"),
+        RUNNER_TEMP=str(tmp_path),
+        GITHUB_OUTPUT=str(output),
+        LOG_FILE=str(log),
+        MISMATCH="1" if mismatch else "0",
+    )
+    result = subprocess.run(  # noqa: S603 - script is the repository's own workflow action
+        ["/bin/bash", "-c", push["run"]], env=env, text=True, capture_output=True, check=False
+    )
+    assert result.returncode == expected_status, result.stderr
+    assert (len(log.read_text().splitlines()) if log.exists() else 0) == expected_pushes
+    if expected_status == 0:
+        assert output.read_text() == f"digest=sha256:{1:064d}\n"
+    else:
+        assert not output.exists()
 
 
 def test_every_buildx_setup_has_an_explicit_unique_builder_name() -> None:

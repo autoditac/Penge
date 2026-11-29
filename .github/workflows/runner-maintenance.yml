@@ -21,7 +21,7 @@ on:
       probe:
         description: "Run a test-runner probe instead of maintenance"
         type: choice
-        options: [none, smoke, migration, image, pytest, dbt, backup, sbom]
+        options: [none, smoke, migration, image, publish, pytest, dbt, backup, sbom]
         default: none
       dry-run:
         description: "Report what would be removed without removing it"
@@ -51,7 +51,8 @@ permissions:
 # `docker prune` calls race each other into spurious "no such image" errors.
 concurrency:
   group: >-
-    ${{ inputs.probe == 'image' && 'runner-image-probe' || inputs.probe == 'backup' && 'runner-backup-probe' ||
+    ${{ inputs.probe == 'image' && 'runner-image-probe' || inputs.probe == 'publish' && 'runner-publish-probe' ||
+        inputs.probe == 'backup' && 'runner-backup-probe' ||
         inputs.probe == 'sbom' && 'runner-sbom-probe' ||
         inputs.probe == 'dbt' && 'runner-dbt-probe' || inputs.probe == 'pytest' && 'runner-pytest-probe' ||
         inputs.probe == 'migration' && 'runner-migration-probe' || inputs.probe == 'smoke' && 'runner-podman-probe' ||
@@ -303,6 +304,43 @@ jobs:
           time uv run --group dev --group db --group http --group web --group manual
           --group enablebanking --group parsers --group ocr --group vault --group report
           --group api pytest -v --durations=20
+
+  publish-probe:
+    if: inputs.probe == 'publish'
+    runs-on: [penge-nas-podman-test]
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [web, api]
+    container:
+      image: ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
+    defaults:
+      run:
+        shell: bash
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Install build tools
+        run: |
+          set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y --no-install-recommends podman ca-certificates uidmap git
+          printf 'root:1:65535\n' > /etc/subuid
+          printf 'root:1:65535\n' > /etc/subgid
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build, push and attest probe image
+        uses: ./.github/actions/podman-publish
+        with:
+          app: ${{ matrix.app }}
+          image: ghcr.io/${{ github.repository_owner }}/penge-probe/${{ matrix.app }}
+          tags: probe-${{ github.run_id }}-${{ github.run_attempt }}
+          registry-user: ${{ github.actor }}
+          registry-token: ${{ secrets.GITHUB_TOKEN }}
 
   dbt-probe:
     if: inputs.probe == 'dbt'

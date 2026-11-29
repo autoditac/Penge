@@ -1,0 +1,127 @@
+name: Publish a Podman image with attestations
+description: Build an image, push its tags, and attest its SBOM and provenance.
+
+inputs:
+  app:
+    description: Application name
+    required: true
+  image:
+    description: Fully qualified GHCR image name without a tag
+    required: true
+  tags:
+    description: Newline-separated image tags
+    required: true
+  registry-user:
+    description: Registry username
+    required: true
+  registry-token:
+    description: Registry token
+    required: true
+
+outputs:
+  digest:
+    description: Digest shared by every pushed tag
+    value: ${{ steps.push.outputs.digest }}
+
+runs:
+  using: composite
+  steps:
+    - name: Build image
+      shell: bash
+      env:
+        APP: ${{ inputs.app }}
+        HOME: /tmp/nested-podman
+      run: |
+        set -euo pipefail
+        case "$APP" in
+          api|web) ;;
+          *) echo "Unsupported application: $APP" >&2; exit 1 ;;
+        esac
+        mkdir -p "$HOME"
+        podman --storage-driver=vfs build --layers=false --isolation=chroot --network=host \
+          -f "apps/${APP}/Containerfile" -t "localhost/penge-publish:${APP}" .
+        if [[ "$APP" == api ]]; then
+          podman --storage-driver=vfs run --rm --network none "localhost/penge-publish:${APP}" \
+            python -c "import penge.api.app; print('api import OK')"
+        fi
+
+    - name: Login and push image
+      id: push
+      shell: bash
+      env:
+        APP: ${{ inputs.app }}
+        IMAGE: ${{ inputs.image }}
+        TAGS: ${{ inputs.tags }}
+        REGISTRY_USER: ${{ inputs.registry-user }}
+        REGISTRY_TOKEN: ${{ inputs.registry-token }}
+        HOME: /tmp/nested-podman
+        AUTH_FILE: /tmp/nested-podman/auth.json
+        ATTEST_HOME: /tmp/nested-podman/attest-home
+      run: |
+        set -euo pipefail
+        image_tags=()
+        while IFS= read -r tag || [[ -n "$tag" ]]; do
+          [[ -z "$tag" ]] && continue
+          if [[ ! "$tag" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]]; then
+            echo "Invalid image tag: $tag" >&2
+            exit 1
+          fi
+          image_tags+=("$tag")
+        done <<< "$TAGS"
+        if [[ ${#image_tags[@]} -eq 0 ]]; then
+          echo "At least one image tag is required" >&2
+          exit 1
+        fi
+        printf '%s' "$REGISTRY_TOKEN" | podman --storage-driver=vfs login \
+          --authfile "$AUTH_FILE" --username "$REGISTRY_USER" --password-stdin ghcr.io
+        install -d -m 0700 "$ATTEST_HOME/.docker"
+        install -m 0600 "$AUTH_FILE" "$ATTEST_HOME/.docker/config.json"
+        expected=
+        for tag in "${image_tags[@]}"; do
+          podman --storage-driver=vfs push --authfile "$AUTH_FILE" \
+            --digestfile "$RUNNER_TEMP/pushed-digest" \
+            "localhost/penge-publish:${APP}" "${IMAGE}:${tag}"
+          digest="$(< "$RUNNER_TEMP/pushed-digest")"
+          if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "Invalid pushed image digest" >&2
+            exit 1
+          fi
+          if [[ -n "$expected" && "$digest" != "$expected" ]]; then
+            echo "Pushed image tags have different digests" >&2
+            exit 1
+          fi
+          expected="$digest"
+        done
+        echo "digest=$expected" >> "$GITHUB_OUTPUT"
+
+    - name: Generate image SBOM
+      uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+      with:
+        image: ${{ inputs.image }}@${{ steps.push.outputs.digest }}
+        registry-username: ${{ inputs.registry-user }}
+        registry-password: ${{ inputs.registry-token }}
+        syft-version: "1.37.0"
+        format: spdx-json
+        artifact-name: penge-${{ inputs.app }}-sbom.spdx.json
+        output-file: ${{ runner.temp }}/penge-image-sbom.spdx.json
+        upload-release-assets: false
+        upload-artifact: true
+
+    - name: Attest image SBOM
+      uses: actions/attest-sbom@4651f806c01d8637787e274ac3bdf724ef169f34 # v3.0.0
+      env:
+        HOME: /tmp/nested-podman/attest-home
+      with:
+        subject-name: ${{ inputs.image }}
+        subject-digest: ${{ steps.push.outputs.digest }}
+        sbom-path: ${{ runner.temp }}/penge-image-sbom.spdx.json
+        push-to-registry: true
+
+    - name: Attest image provenance
+      uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      env:
+        HOME: /tmp/nested-podman/attest-home
+      with:
+        subject-name: ${{ inputs.image }}
+        subject-digest: ${{ steps.push.outputs.digest }}
+        push-to-registry: true

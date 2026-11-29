@@ -31,6 +31,9 @@ The `backup` choice runs the encrypted backup round-trip and shellcheck
 jobs on the test runner.
 The `sbom` choice generates and uploads a source SBOM and its provenance
 attestation without publishing a release.
+The `publish` choice builds and pushes uniquely tagged images to the separate
+`penge-probe` packages, then uploads and attests image SBOMs and provenance.
+It does not update production image tags.
 The test runner is not yet a replacement for the production runners.
 The PR title, dependency review, release-please, YAML and Markdown lint,
 secret scan, bootstrap, WebUI, MCP, MCP evals, chat, chat migrations, pytest,

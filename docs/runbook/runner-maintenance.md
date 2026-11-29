@@ -19,7 +19,7 @@ round-trip against a disposable PostgreSQL service on the same test runner.
 The `image-probe` input builds the WebUI and API Containerfiles with nested
 Podman without publishing them, and checks that the API image imports.
 The test runner is not yet a replacement for the production runners.
-The YAML lint and WebUI jobs are the first CI jobs adapted to the pinned
+The YAML lint, WebUI and Alembic round-trip jobs are adapted to the pinned
 Podman job image; the remaining workflows still need migration.
 
 ## The failure mode

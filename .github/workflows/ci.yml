@@ -465,7 +465,12 @@ jobs:
   alembic-roundtrip:
     name: Alembic round-trip
     runs-on: [self-hosted, linux, x64, penge]
-    timeout-minutes: 10
+    timeout-minutes: 30
+    container:
+      image: ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
+    defaults:
+      run:
+        shell: bash
     services:
       postgres:
         # postgres:17-alpine — same digest pinned in compose.yaml.
@@ -474,17 +479,8 @@ jobs:
           POSTGRES_USER: penge
           POSTGRES_PASSWORD: penge
           POSTGRES_DB: penge_household_test
-        ports:
-          - 5432/tcp
-        # `--tmpfs` over the data dir stops postgres' `VOLUME` directive from
-        # creating an anonymous volume that outlives the job (#289), and keeps
-        # the test database in RAM.
-        options: >-
-          --health-cmd "pg_isready -U penge"
-          --health-interval 5s
-          --health-timeout 3s
-          --health-retries 10
-          --tmpfs /var/lib/postgresql/data:rw,noexec,nosuid,size=1g
+        # The runner hook waits for readiness and uses a restricted tmpfs for
+        # the data directory; no host port or persistent volume is needed.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
@@ -494,15 +490,15 @@ jobs:
         run: uv sync --group db --frozen
       - name: alembic upgrade head
         env:
-          DATABASE_URL: postgresql+psycopg://penge:penge@localhost:${{ job.services.postgres.ports['5432'] }}/penge_household_test
+          DATABASE_URL: postgresql+psycopg://penge:penge@postgres:5432/penge_household_test
         run: uv run --group db alembic upgrade head
       - name: alembic downgrade base
         env:
-          DATABASE_URL: postgresql+psycopg://penge:penge@localhost:${{ job.services.postgres.ports['5432'] }}/penge_household_test
+          DATABASE_URL: postgresql+psycopg://penge:penge@postgres:5432/penge_household_test
         run: uv run --group db alembic downgrade base
       - name: alembic upgrade head (idempotency check)
         env:
-          DATABASE_URL: postgresql+psycopg://penge:penge@localhost:${{ job.services.postgres.ports['5432'] }}/penge_household_test
+          DATABASE_URL: postgresql+psycopg://penge:penge@postgres:5432/penge_household_test
         run: uv run --group db alembic upgrade head
 
   pytest:

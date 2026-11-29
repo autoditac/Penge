@@ -15,6 +15,8 @@ Node/Corepack/pnpm toolchain and WebUI build, tests and lint.
 It installs Git before checkout because the minimal Ubuntu image does not
 include it.
 The test runner is not yet a replacement for the production runners.
+The YAML lint and WebUI jobs are the first CI jobs adapted to the pinned
+Podman job image; the remaining workflows still need migration.
 
 ## The failure mode
 

@@ -12,6 +12,8 @@ runs a disposable Ubuntu job and PostgreSQL service on the
 It checks checkout, service networking, step environment propagation, the
 absence of a Docker socket, the CI YAML lint using `setup-uv`, and the
 Node/Corepack/pnpm toolchain and WebUI build, tests and lint.
+It installs Git before checkout because the minimal Ubuntu image does not
+include it.
 The test runner is not yet a replacement for the production runners.
 
 ## The failure mode

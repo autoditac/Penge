@@ -58,6 +58,18 @@ sudo systemctl start penge-podman-workspace-gc.service
 journalctl -u penge-podman-workspace-gc.service -n 50
 ```
 
+Install or update the Podman workspace timer from a reviewed checkout:
+
+```bash
+sudo install -m 0755 deploy/runner/workspace-gc.sh /usr/local/bin/penge-workspace-gc
+sudo install -m 0644 deploy/runner/penge-podman-workspace-gc.service /etc/systemd/system/
+sudo install -m 0644 deploy/runner/penge-podman-workspace-gc.timer /etc/systemd/system/
+sudo restorecon /usr/local/bin/penge-workspace-gc /etc/systemd/system/penge-podman-workspace-gc.{service,timer}
+sudo systemd-analyze verify /etc/systemd/system/penge-podman-workspace-gc.{service,timer}
+sudo systemctl daemon-reload
+sudo systemctl enable --now penge-podman-workspace-gc.timer
+```
+
 The PR title, dependency review, release-please, YAML and Markdown lint,
 secret scan, bootstrap, WebUI, MCP, MCP evals, chat, chat migrations, pytest,
 Alembic round-trip, documentation and source SBOM jobs are adapted to the

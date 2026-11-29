@@ -10,7 +10,7 @@ The optional `podman-probe` input on the manual runner-maintenance workflow
 runs a disposable Ubuntu job and PostgreSQL service on the
 `penge-nas-podman-test` runner instead of running maintenance.
 It checks checkout, service networking, step environment propagation, the
-absence of a Docker socket, the CI YAML lint using `setup-uv`, and the
+absence of a Docker socket, the CI bootstrap, Markdown and YAML checks, and the
 Node/Corepack/pnpm toolchain, WebUI, MCP and chat build, tests and lint,
 and the strict documentation build.
 It installs Git before checkout because the minimal Ubuntu image does not

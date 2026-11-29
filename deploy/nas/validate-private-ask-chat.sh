@@ -355,6 +355,19 @@ unique_secret_target_count="$(
 )"
 [[ $unique_secret_target_count -eq ${#runtime_secret_targets[@]} ]] \
   || fail "every runtime credential must use a distinct mounted file"
+for environment_name in \
+  PENGE_CHAT_MCP_WORKING_DIRECTORY \
+  PENGE_CHAT_MCP_DUCKDB_PATH \
+  PENGE_CHAT_MCP_VAULT_ROOT \
+  PENGE_CHAT_MCP_LOG_DIR \
+  PENGE_CHAT_COPILOT_BASE_DIRECTORY; do
+  [[ $(grep -c "^$environment_name=" "$contract_env_template") -eq 1 ]] \
+    || fail "$environment_name assignment must appear exactly once"
+  runtime_path="$(sed -n "s/^$environment_name=//p" "$contract_env_template")"
+  [[ $runtime_path =~ ^/[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$ ]] \
+    && [[ /$runtime_path/ != *'/../'* && /$runtime_path/ != *'/./'* ]] \
+    || fail "$environment_name must be a normalized absolute container path"
+done
 public_api_base="$(
   sed -n 's/^PENGE_CHAT_PUBLIC_API_BASE=//p' "$contract_env_template"
 )"

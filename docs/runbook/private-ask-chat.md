@@ -47,6 +47,8 @@ The #345 architecture contract fixes these requirements:
 
 The stable model assignment is tracked in `deploy/nas/private-ask-chat.contract.env.in`.
 Unknown environment names remain tokens instead of guessed defaults.
+The backend's required runtime paths (`PENGE_CHAT_MCP_WORKING_DIRECTORY`, `PENGE_CHAT_MCP_DUCKDB_PATH`, `PENGE_CHAT_MCP_VAULT_ROOT`, `PENGE_CHAT_MCP_LOG_DIR`, `PENGE_CHAT_COPILOT_BASE_DIRECTORY`) are assigned with unresolved container-path tokens.
+`--ready` requires each to be a normalized absolute container path; the reviewer must confirm the read-only image layout and that any writable log or Copilot directory is ephemeral, mounted by the approved Quadlet, and holds no transcripts.
 The rootless service also requires `%h/.config/penge/private-ask-chat.approval.manifest`.
 Do not create that manifest until the [pre-deployment artifact approval](#pre-deployment-artifact-approval) evidence is complete and an identified reviewer records an approving GitHub review.
 The reviewer must sign the complete manifest; record [post-deployment live acceptance](#post-deployment-live-acceptance) separately after installation.

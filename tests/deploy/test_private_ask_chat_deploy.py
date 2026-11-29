@@ -48,6 +48,11 @@ CONTRACT_REPLACEMENTS = {
     "@@IDENTITY_PEPPER_SECRET_TARGET@@": "/run/secrets/identity-pepper",
     "@@PROXY_SECRET_TARGET@@": "/run/secrets/proxy-secret",
     "@@TRUSTED_PROXY_ISSUER@@": "penge-oauth2-proxy",
+    "@@MCP_WORKING_DIRECTORY_CONTAINER_PATH@@": "/app",
+    "@@MCP_DUCKDB_CONTAINER_PATH@@": "/app/mcp/penge.duckdb",
+    "@@MCP_VAULT_ROOT_CONTAINER_PATH@@": "/app/mcp/vault",
+    "@@MCP_LOG_DIR_CONTAINER_PATH@@": "/run/penge-chat/mcp-log",
+    "@@COPILOT_BASE_DIRECTORY_CONTAINER_PATH@@": "/run/penge-chat/copilot",
 }
 
 
@@ -1022,6 +1027,110 @@ def test_ready_validator_rejects_unsafe_resolved_security_assignment(
 
     assert unsafe.returncode != 0
     assert "resolved security assignments violate" in unsafe.stderr
+
+
+def _backend_required_environment_names() -> set[str]:
+    config = (ROOT / "apps" / "chat" / "src" / "config.ts").read_text()
+    names = set(re.findall(r'\brequired\(env, "([A-Z0-9_]+)"\)', config))
+    names |= {
+        f"{name}_FILE"
+        for name in re.findall(r'\bsecretFile(?:Path)?\(env, "([A-Z0-9_]+)"\)', config)
+    }
+    if "keyringFile(env)" in config:
+        names.add("PENGE_CHAT_TOKEN_KEYRING_FILE")
+    return names
+
+
+@pytest.mark.skipif(not CHAT_APP_PRESENT, reason="backend contract is not present")
+def test_contract_environment_assigns_every_backend_required_setting() -> None:
+    required = _backend_required_environment_names()
+    assigned = {
+        line.split("=", 1)[0]
+        for line in _read("private-ask-chat.contract.env.in").splitlines()
+        if re.fullmatch(r"[A-Z][A-Z0-9_]*=.*", line)
+    }
+
+    assert "PENGE_CHAT_MCP_WORKING_DIRECTORY" in required
+    assert "PENGE_CHAT_COPILOT_BASE_DIRECTORY" in required
+    assert required - assigned == set()
+
+
+@pytest.mark.parametrize(
+    ("name", "unsafe_value"),
+    [
+        ("PENGE_CHAT_MCP_LOG_DIR", "relative/log"),
+        ("PENGE_CHAT_COPILOT_BASE_DIRECTORY", "/run/penge-chat/../srv/copilot"),
+        ("PENGE_CHAT_MCP_VAULT_ROOT", "/app/mcp/vault/"),
+    ],
+)
+def test_ready_validator_rejects_unsafe_backend_runtime_path(
+    tmp_path: Path, name: str, unsafe_value: str
+) -> None:
+    validator, env = _ready_validator_fixture(tmp_path)
+    contract = validator.parent / "private-ask-chat.contract.env.in"
+    contract.write_text(re.sub(rf"(?m)^{name}=.*$", f"{name}={unsafe_value}", contract.read_text()))
+
+    unsafe = subprocess.run(  # noqa: S603  # Temporary validator copy under test.
+        [validator, "--ready"],
+        capture_output=True,
+        check=False,
+        env=env,
+        text=True,
+    )
+
+    assert unsafe.returncode != 0
+    assert f"{name} must be a normalized absolute container path" in unsafe.stderr
+
+
+TSX = ROOT / "apps" / "chat" / "node_modules" / ".bin" / "tsx"
+
+
+@pytest.mark.skipif(not TSX.exists(), reason="chat backend dependencies are not installed")
+def test_resolved_contract_environment_passes_backend_config_loader(tmp_path: Path) -> None:
+    secret_values = {
+        "/run/secrets/chat-database-url": (
+            "postgresql://penge_chat_oauth:synthetic@127.0.0.1:5432/penge_chat_oauth"
+        ),
+        "/run/secrets/finance-mcp-database-url": (
+            "postgresql://penge_mcp:synthetic@127.0.0.1:5432/penge_test"
+        ),
+        "/run/secrets/github-client-secret": "synthetic-github-client-secret",
+        "/run/secrets/token-keyring": ('{"currentKeyId":"v1","keys":{"v1":"' + "A" * 43 + '="}}'),
+        "/run/secrets/identity-pepper": "p" * 32,
+        "/run/secrets/proxy-secret": "s" * 32,
+    }
+    contract = _resolved_contract_environment()
+    for target, value in secret_values.items():
+        local = tmp_path / Path(target).name
+        local.write_text(value)
+        local.chmod(0o600)
+        contract = contract.replace(target, str(local))
+    runtime_env = {
+        key: value
+        for key, value in (
+            line.split("=", 1)
+            for line in contract.splitlines()
+            if line and not line.startswith("#")
+        )
+    }
+    script = tmp_path / "load-config.ts"
+    script.write_text(
+        f'import {{ loadConfig }} from "{ROOT / "apps" / "chat" / "src" / "config.ts"}";\n'
+        "loadConfig(process.env);\n"
+        'process.stdout.write("config-ok\\n");\n'
+    )
+
+    loaded = subprocess.run(  # noqa: S603  # Pinned workspace tsx on a synthetic environment.
+        [TSX, script],
+        capture_output=True,
+        check=False,
+        cwd=ROOT / "apps" / "chat",
+        env={"PATH": os.environ["PATH"], **runtime_env},
+        text=True,
+    )
+
+    assert loaded.returncode == 0, loaded.stderr
+    assert loaded.stdout == "config-ok\n"
 
 
 def test_ready_validator_parses_effective_sdk_dependency_and_instructions(

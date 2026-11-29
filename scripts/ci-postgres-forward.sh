@@ -7,9 +7,19 @@ if [[ $# -ne 3 ]]; then
 fi
 
 log="${RUNNER_TEMP:?}/postgres-forward.log"
-if (echo > "/dev/tcp/127.0.0.1/$1") 2>/dev/null; then
+check_port() {
+    timeout 3 bash -c 'echo > "/dev/tcp/127.0.0.1/$1"' _ "$1" 2>/dev/null
+}
+
+if check_port "$1"; then
     echo "PostgreSQL loopback port $1 is already in use" >&2
     exit 1
+else
+    status=$?
+    if [[ "$status" -eq 124 ]]; then
+        echo "PostgreSQL loopback port check timed out" >&2
+        exit 1
+    fi
 fi
 
 socat "TCP-LISTEN:$1,bind=127.0.0.1,reuseaddr,fork" "TCP:$2:$3" >"$log" 2>&1 &
@@ -22,7 +32,7 @@ for attempt in {1..10}; do
         echo "PostgreSQL loopback forwarder exited" >&2
         exit 1
     fi
-    if (echo > "/dev/tcp/127.0.0.1/$1") 2>/dev/null; then
+    if check_port "$1"; then
         echo "$forwarder"
         exit 0
     fi

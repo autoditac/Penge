@@ -18,26 +18,11 @@ on:
     - cron: "40 3 * * *"
   workflow_dispatch:
     inputs:
-      podman-probe:
-        description: "Run the isolated Podman runner smoke test instead of maintenance"
-        type: boolean
-        default: false
-      migration-probe:
-        description: "Run the isolated Podman Alembic round-trip test"
-        type: boolean
-        default: false
-      image-probe:
-        description: "Build and test the actual application images with nested Podman"
-        type: boolean
-        default: false
-      pytest-probe:
-        description: "Run the full Python CI test suite with PostgreSQL"
-        type: boolean
-        default: false
-      dbt-probe:
-        description: "Run the dbt and household CI workflow on the test runner"
-        type: boolean
-        default: false
+      probe:
+        description: "Run a test-runner probe instead of maintenance"
+        type: choice
+        options: [none, smoke, migration, image, pytest, dbt, backup]
+        default: none
       dry-run:
         description: "Report what would be removed without removing it"
         type: boolean
@@ -66,14 +51,15 @@ permissions:
 # `docker prune` calls race each other into spurious "no such image" errors.
 concurrency:
   group: >-
-    ${{ inputs.image-probe && 'runner-image-probe' || inputs.dbt-probe && 'runner-dbt-probe' || inputs.pytest-probe && 'runner-pytest-probe' ||
-        inputs.migration-probe && 'runner-migration-probe' || inputs.podman-probe && 'runner-podman-probe' ||
+    ${{ inputs.probe == 'image' && 'runner-image-probe' || inputs.probe == 'backup' && 'runner-backup-probe' ||
+        inputs.probe == 'dbt' && 'runner-dbt-probe' || inputs.probe == 'pytest' && 'runner-pytest-probe' ||
+        inputs.probe == 'migration' && 'runner-migration-probe' || inputs.probe == 'smoke' && 'runner-podman-probe' ||
         'runner-maintenance' }}
   cancel-in-progress: false
 
 jobs:
   podman-probe:
-    if: inputs.podman-probe && !inputs.migration-probe && !inputs.image-probe && !inputs.pytest-probe && !inputs.dbt-probe
+    if: inputs.probe == 'smoke'
     runs-on: [penge-nas-podman-test]
     timeout-minutes: 90
     container:
@@ -183,7 +169,7 @@ jobs:
           uv run mkdocs build --strict
 
   migration-probe:
-    if: inputs.migration-probe && !inputs.image-probe && !inputs.pytest-probe && !inputs.dbt-probe
+    if: inputs.probe == 'migration'
     runs-on: [penge-nas-podman-test]
     timeout-minutes: 30
     container:
@@ -215,7 +201,7 @@ jobs:
           uv run --group db alembic upgrade head
 
   image-probe:
-    if: inputs.image-probe
+    if: inputs.probe == 'image'
     runs-on: [penge-nas-podman-test]
     timeout-minutes: 90
     strategy:
@@ -255,7 +241,7 @@ jobs:
             python -c "import penge.api.app; print('api import OK')"
 
   pytest-probe:
-    if: inputs.pytest-probe && !inputs.image-probe && !inputs.dbt-probe
+    if: inputs.probe == 'pytest'
     runs-on: [penge-nas-podman-test]
     timeout-minutes: 90
     container:
@@ -297,12 +283,16 @@ jobs:
           --group api pytest -v --durations=20
 
   dbt-probe:
-    if: inputs.dbt-probe && !inputs.image-probe
+    if: inputs.probe == 'dbt'
     uses: ./.github/workflows/dbt.yml
+
+  backup-probe:
+    if: inputs.probe == 'backup'
+    uses: ./.github/workflows/backup-roundtrip.yml
 
   docker-gc:
     name: Docker garbage collection
-    if: ${{ !inputs.podman-probe && !inputs.migration-probe && !inputs.image-probe && !inputs.pytest-probe && !inputs.dbt-probe }}
+    if: ${{ !inputs.probe || inputs.probe == 'none' }}
     runs-on: [self-hosted, linux, x64, penge]
     timeout-minutes: 30
     steps:

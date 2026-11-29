@@ -6,7 +6,7 @@ if Docker's growth is actively bounded.
 
 ## Podman runner smoke test
 
-The optional `podman-probe` input on the manual runner-maintenance workflow
+The `smoke` choice for the `probe` input on the manual runner-maintenance workflow
 runs a disposable Ubuntu job and PostgreSQL service on the
 `penge-nas-podman-test` runner instead of running maintenance.
 It checks checkout, service networking, step environment propagation, the
@@ -15,17 +15,19 @@ Node/Corepack/pnpm toolchain, WebUI, MCP and chat build, tests and lint,
 and the strict documentation build.
 It installs Git before checkout because the minimal Ubuntu image does not
 include it.
-The separate `migration-probe` input runs the Alembic upgrade/downgrade
+The `migration` choice runs the Alembic upgrade/downgrade
 round-trip against a disposable PostgreSQL service on the same test runner.
-The `image-probe` input builds the WebUI and API Containerfiles with nested
+The `image` choice builds the WebUI and API Containerfiles with nested
 Podman without publishing them, and checks that the API image imports.
 It disables intermediate layer caching to limit VFS disk usage.
-The `pytest-probe` input runs the full Python CI suite against a disposable
+The `pytest` choice runs the full Python CI suite against a disposable
 PostgreSQL service with the OCR system dependencies installed.
 It forwards a loopback port to the service so the destructive test database
 guard remains enforced.
-The `dbt-probe` input invokes the adapted dbt and household CI workflow on the
+The `dbt` choice invokes the adapted dbt and household CI workflow on the
 test runner, including browser acceptance tests.
+The `backup` choice runs the encrypted backup round-trip and shellcheck
+jobs on the test runner.
 The test runner is not yet a replacement for the production runners.
 The YAML lint, WebUI and Alembic round-trip jobs are adapted to the pinned
 Podman job image; the remaining workflows still need migration.

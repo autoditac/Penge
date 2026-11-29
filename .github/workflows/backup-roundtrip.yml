@@ -14,6 +14,7 @@
 name: backup-roundtrip
 
 on:
+  workflow_call:
   pull_request:
     paths:
       - scripts/**
@@ -30,14 +31,19 @@ permissions:
   contents: read
 
 concurrency:
-  group: backup-roundtrip-${{ github.ref }}
+  group: backup-roundtrip-${{ github.event_name == 'workflow_dispatch' && 'probe' || 'ci' }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   roundtrip:
     name: encrypt → decrypt → restore
-    runs-on: [self-hosted, linux, x64, penge]
-    timeout-minutes: 10
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && fromJSON('["penge-nas-podman-test"]') || fromJSON('["self-hosted","linux","x64","penge"]') }}
+    timeout-minutes: 45
+    container:
+      image: ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
+    defaults:
+      run:
+        shell: bash
     services:
       postgres:
         # postgres:17-alpine — same digest pinned in compose.yaml.
@@ -46,36 +52,13 @@ jobs:
           POSTGRES_USER: penge
           POSTGRES_PASSWORD: penge
           POSTGRES_DB: penge
-        # Ephemeral host port, not a fixed `5432:5432`. Three runners share
-        # this host, so a fixed mapping makes two concurrent jobs collide and
-        # the loser fails with "Docker start fail with exit code 1" (#304).
-        ports:
-          - 5432/tcp
-        # `--tmpfs` over the data dir stops postgres' `VOLUME` directive from
-        # creating an anonymous volume that outlives the job (#289), and keeps
-        # the test database in RAM.
-        options: >-
-          --health-cmd "pg_isready -U penge"
-          --health-interval 5s
-          --health-timeout 3s
-          --health-retries 10
-          --tmpfs /var/lib/postgresql/data:rw,noexec,nosuid,size=1g
+        # The runner hook waits for readiness and uses a restricted tmpfs for
+        # the data directory; no host port or persistent volume is needed.
     env:
       PENGE_BACKUP_ROOT: ${{ github.workspace }}/_backups
+      PGPORT: "5432"
+      DATABASE_URL: postgresql://penge:penge@postgres:5432/penge
     steps:
-      - name: Resolve the Postgres host port
-        # `job.services` is only readable inside steps, never in a job-level
-        # `env:` block -- putting it there makes the whole workflow fail to
-        # parse. Publish it once here so every later step sees it.
-        env:
-          RESOLVED_PORT: ${{ job.services.postgres.ports['5432'] }}
-        run: |
-          set -euo pipefail
-          {
-            echo "PGPORT=${RESOLVED_PORT}"
-            echo "DATABASE_URL=postgresql://penge:penge@localhost:${RESOLVED_PORT}/penge"
-          } >> "$GITHUB_ENV"
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install age, postgresql-client-17, duckdb
@@ -86,25 +69,26 @@ jobs:
           # the signing key's fingerprint before trusting it — the same
           # fingerprint PGDG has published since 2008
           # (https://www.postgresql.org/download/linux/ubuntu/).
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl gnupg
           PGDG_KEY_FPR="B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8"
-          sudo install -d /usr/share/postgresql-common/pgdg
-          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+          install -d /usr/share/postgresql-common/pgdg
+          curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
             https://www.postgresql.org/media/keys/ACCC4CF8.asc
           actual="$(gpg --show-keys --with-colons --with-fingerprint \
                     /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
                     | awk -F: '/^fpr:/ {print $10; exit}')"
           if [[ "${actual}" != "${PGDG_KEY_FPR}" ]]; then
             echo "::error::PGDG signing-key fingerprint mismatch: got ${actual}, expected ${PGDG_KEY_FPR}"
-            sudo rm -f /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+            rm -f /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
             exit 1
           fi
           CODENAME="$(. /etc/os-release && echo "${VERSION_CODENAME}")"
           echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${CODENAME}-pgdg main" \
-            | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
-          bash scripts/ci-package-setup.sh bash -euo pipefail -c '
-            sudo apt-get update
-            sudo apt-get install -y --no-install-recommends age postgresql-client-17 unzip
-          '
+            | tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          apt-get update
+          apt-get install -y --no-install-recommends age postgresql-client-17 unzip
           # DuckDB CLI is not packaged in apt; pull the pinned release.
           DUCKDB_VERSION="1.1.3"
           DUCKDB_SHA256="efd0fccdb1a28d9ec7a6ebfcde59900068b8ba43a846c9b553c0fd2bbe4acf43"
@@ -112,7 +96,7 @@ jobs:
             "https://github.com/duckdb/duckdb/releases/download/v${DUCKDB_VERSION}/duckdb_cli-linux-amd64.zip"
           echo "${DUCKDB_SHA256}  duckdb.zip" | sha256sum -c -
           unzip -q duckdb.zip -d _duckdb
-          sudo install -m 0755 _duckdb/duckdb /usr/local/bin/duckdb
+          install -m 0755 _duckdb/duckdb /usr/local/bin/duckdb
           rm -rf duckdb.zip _duckdb
           age --version
           # Place pg17 binaries ahead of the apt-installed v16 stubs.
@@ -260,15 +244,20 @@ jobs:
 
   shellcheck:
     name: shellcheck scripts/
-    runs-on: [self-hosted, linux, x64, penge]
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && fromJSON('["penge-nas-podman-test"]') || fromJSON('["self-hosted","linux","x64","penge"]') }}
+    timeout-minutes: 30
+    container:
+      image: ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install shellcheck
         run: |
-          bash scripts/ci-package-setup.sh bash -euo pipefail -c '
-            sudo apt-get update
-            sudo apt-get install -y --no-install-recommends shellcheck
-          '
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y --no-install-recommends shellcheck
       # `-x` follows `source` directives so lib_backup.sh symbols are
       # resolved when scanning the wrapper scripts. SC2155 (declare-and-
       # assign) is silenced because it fires on the idiomatic

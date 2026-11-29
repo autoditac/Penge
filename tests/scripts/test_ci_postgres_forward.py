@@ -55,6 +55,26 @@ def test_forwarder_requires_arguments() -> None:
     assert "Usage:" in result.stderr
 
 
+def test_forwarder_reports_blocked_loopback(tmp_path: Path) -> None:
+    timeout = tmp_path / "timeout"
+    timeout.write_text("#!/bin/sh\nexit 124\n")
+    timeout.chmod(0o755)
+    result = subprocess.run(
+        ["bash", str(SCRIPT), "15432", "postgres", "5432"],
+        env={
+            **os.environ,
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "RUNNER_TEMP": str(tmp_path),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=15,
+    )
+    assert result.returncode != 0
+    assert "loopback port check timed out" in result.stderr
+
+
 @pytest.mark.skipif(shutil.which("socat") is None, reason="socat is not installed")
 def test_forwarder_rejects_an_occupied_port(tmp_path: Path) -> None:
     with socket.socket() as listener:

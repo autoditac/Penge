@@ -201,4 +201,4 @@ def test_all_repository_apt_steps_coordinate_on_the_host_lock() -> None:
                 if "sudo apt-get" in command:
                     installers.append((path.name, step.get("name")))
                     assert "bash scripts/ci-package-setup.sh bash -euo pipefail -c" in command
-    assert len(installers) == 3
+    assert len(installers) == 1

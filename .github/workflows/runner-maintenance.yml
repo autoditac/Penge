@@ -231,14 +231,15 @@ jobs:
           HOME: /tmp/nested-podman
         run: |
           set -euo pipefail
-          mkdir -p "$HOME/.config/containers" "$HOME/empty-proc"
+          mkdir -p "$HOME/.config/containers" "$HOME/empty-proc" "$HOME/empty-pts"
           printf '[containers]\ndefault_sysctls = []\n' > "$HOME/.config/containers/containers.conf"
           export CONTAINERS_CONF_OVERRIDE="$HOME/.config/containers/containers.conf"
           image='ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b'
           podman --storage-driver=vfs pull "$image"
           podman --storage-driver=vfs run --rm --cgroups=disabled --network none \
-            --mount "type=bind,source=$HOME/empty-proc,destination=/proc,ro" "$image" \
-            sh -c 'test -z "$(ls -A /proc)" && test "$(ls /sys/class/net)" = lo'
+            --mount "type=bind,source=$HOME/empty-proc,destination=/proc,ro" \
+            --mount "type=bind,source=$HOME/empty-pts,destination=/dev/pts,ro" "$image" \
+            sh -c 'test -z "$(ls -A /proc)" && test -z "$(ls -A /dev/pts)" && test "$(ls /sys/class/net)" = lo'
 
   image-probe:
     if: inputs.probe == 'image'

@@ -22,6 +22,10 @@ on:
         description: "Run the isolated Podman runner smoke test instead of maintenance"
         type: boolean
         default: false
+      migration-probe:
+        description: "Run the isolated Podman Alembic round-trip test"
+        type: boolean
+        default: false
       dry-run:
         description: "Report what would be removed without removing it"
         type: boolean
@@ -49,12 +53,12 @@ permissions:
 # Never cancel an in-flight sweep and never run two at once: concurrent
 # `docker prune` calls race each other into spurious "no such image" errors.
 concurrency:
-  group: ${{ inputs.podman-probe && 'runner-maintenance-podman-probe' || 'runner-maintenance' }}
+  group: ${{ (inputs.podman-probe || inputs.migration-probe) && 'runner-maintenance-podman-probe' || 'runner-maintenance' }}
   cancel-in-progress: false
 
 jobs:
   podman-probe:
-    if: inputs.podman-probe
+    if: inputs.podman-probe && !inputs.migration-probe
     runs-on: [penge-nas-podman-test]
     timeout-minutes: 30
     container:
@@ -114,9 +118,41 @@ jobs:
           pnpm --filter @penge/web test --maxWorkers=2 --testTimeout=60000
           pnpm --filter @penge/web lint
 
+  migration-probe:
+    if: inputs.migration-probe
+    runs-on: [penge-nas-podman-test]
+    timeout-minutes: 30
+    container:
+      image: ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
+    defaults:
+      run:
+        shell: bash
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:c7526c0f6c3f30260a563d7bcf8ad778effac59a44f8ffa86678c35418338609
+        env:
+          POSTGRES_USER: penge
+          POSTGRES_PASSWORD: penge
+          POSTGRES_DB: penge_household_test
+    env:
+      DATABASE_URL: postgresql+psycopg://penge:penge@postgres:5432/penge_household_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          enable-cache: true
+      - name: Install database dependencies
+        run: uv sync --group db --frozen
+      - name: Verify Alembic round trip
+        run: |
+          set -euo pipefail
+          uv run --group db alembic upgrade head
+          uv run --group db alembic downgrade base
+          uv run --group db alembic upgrade head
+
   docker-gc:
     name: Docker garbage collection
-    if: ${{ !inputs.podman-probe }}
+    if: ${{ !inputs.podman-probe && !inputs.migration-probe }}
     runs-on: [self-hosted, linux, x64, penge]
     timeout-minutes: 30
     steps:

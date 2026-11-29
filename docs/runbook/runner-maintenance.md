@@ -47,6 +47,17 @@ starts; nested builds and their credentials live inside the disposable job
 container.
 The 48-GiB runner filesystem bounds the impact of its storage use, but is not
 a substitute for monitoring free space.
+The former Actions-triggered Docker sweep is retired for this runner: it has
+no Docker daemon or host engine socket.
+The workflow now runs probes only; manual workspace cleanup requires host
+access and runs as the runner user:
+
+```bash
+sudo -u ghrunner /usr/local/bin/penge-workspace-gc --root /srv/penge-runner/home --dry-run
+sudo systemctl start penge-podman-workspace-gc.service
+journalctl -u penge-podman-workspace-gc.service -n 50
+```
+
 The PR title, dependency review, release-please, YAML and Markdown lint,
 secret scan, bootstrap, WebUI, MCP, MCP evals, chat, chat migrations, pytest,
 Alembic round-trip, documentation and source SBOM jobs are adapted to the
@@ -54,7 +65,7 @@ pinned Podman job image; the remaining workflows still need migration.
 The disabled ECB ingestion job also uses this image, but an operational
 database is not configured and the runner's LAN restrictions remain in force.
 
-## The failure mode
+## Previous Docker VM: the failure mode
 
 CI builds images with `docker/setup-buildx-action`. The action starts a
 BuildKit container named `buildx_buildkit_<builder>0`, backed by a **named**
@@ -87,7 +98,7 @@ recovered only 1.58 GB until the containers themselves were removed.
 | BuildKit GC | `buildkitd-config-inline` | Caps a single builder's cache at 2 GB via `maxUsedSpace` (the `keepBytes`/`reservedSpace` field is a *floor*, not a ceiling, and bounds nothing). |
 | Runner workspace sweep | `penge-workspace-gc.timer` | Daily, **unprivileged** (`User=ghrunner`). Reclaims the runner's *own* leftovers: the `_work/_update` self-upgrade payload and `_diag` logs past retention. Docker was only half the problem. |
 | Host sweep | `penge-docker-gc.timer` | Hourly, **independent of GitHub Actions**, reclaims anything older than 2 h. This is the layer that still works when the runner is wedged. |
-| Manual sweep | `runner-maintenance.yml` | Daily belt-and-braces run plus a dry-runnable `workflow_dispatch` lever. |
+| Manual sweep | Host shell | Run the old Docker cleanup script directly when maintaining the VM. |
 
 ### Docker is only half of it
 
@@ -209,7 +220,7 @@ Run `just ci-setup-test` for synthetic cache-wiring, concurrency, timeout and
 error-propagation regressions; these tests never invoke apt or change the host.
 This setup is independent of browser port allocation and does not permit server reuse.
 
-## Installing the host units
+## Installing the previous VM's host units
 
 Requires root on the runner VM. Run from a checkout of `main`:
 
@@ -231,7 +242,7 @@ Verify:
 ```bash
 systemctl list-timers 'penge-*-gc.timer'
 sudo /usr/local/bin/penge-docker-gc --dry-run      # report only, removes nothing
-sudo /usr/local/bin/penge-workspace-gc --dry-run
+sudo -u ghrunner /usr/local/bin/penge-workspace-gc --dry-run
 sudo systemctl start penge-docker-gc.service       # one sweep now
 sudo systemctl start penge-workspace-gc.service
 journalctl -u penge-docker-gc.service -u penge-workspace-gc.service -n 50
@@ -240,7 +251,7 @@ journalctl -u penge-docker-gc.service -u penge-workspace-gc.service -n 50
 Re-run the `install` commands after changing the script or units in the repo;
 they are tracked here, not edited in place on the host.
 
-## Manual recovery (disk already full)
+## Previous Docker VM: manual recovery (disk already full)
 
 1. Confirm the diagnosis — look for `buildx_buildkit_*` containers that no
    running job explains:
@@ -264,8 +275,8 @@ they are tracked here, not edited in place on the host.
    ```bash
    sudo /usr/local/bin/penge-docker-gc --dry-run
    sudo /usr/local/bin/penge-docker-gc
-   sudo /usr/local/bin/penge-workspace-gc --dry-run
-   sudo /usr/local/bin/penge-workspace-gc
+   sudo -u ghrunner /usr/local/bin/penge-workspace-gc --dry-run
+   sudo -u ghrunner /usr/local/bin/penge-workspace-gc
    ```
 
    If the disk is so full that Docker itself misbehaves, lower the threshold
@@ -282,10 +293,6 @@ they are tracked here, not edited in place on the host.
    sudo systemctl restart actions.runner.*.service
    gh run rerun <run-id> --repo autoditac/Penge
    ```
-
-Without shell access, `Actions -> runner-maintenance -> Run workflow` performs
-the same sweep (tick **dry-run** first). It needs a *working* runner, which is
-why the systemd timer — not this workflow — is the authoritative schedule.
 
 ## What never to do here
 

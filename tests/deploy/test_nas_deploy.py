@@ -170,12 +170,11 @@ def test_runner_maintenance_is_concurrency_safe() -> None:
     group = concurrency["group"]
     probe_groups = dict(re.findall(r"inputs\.probe\s*==\s*'([^']+)'\s*&&\s*'([^']+)'", group))
     options = workflow[True]["workflow_dispatch"]["inputs"]["probe"]["options"]
-    assert set(probe_groups) == set(options) - {"none"}
-    assert len(set(probe_groups.values()) | {"runner-maintenance"}) == len(options)
+    assert set(probe_groups) == set(options)
+    assert len(set(probe_groups.values()) | {"runner-maintenance"}) == len(options) + 1
     assert group.strip().endswith("'runner-maintenance' }}")
-    # Cancelling a sweep mid-prune is how half-removed state accumulates.
     assert concurrency["cancel-in-progress"] is False
-    assert "./deploy/runner/docker-gc.sh --max-age-hours" in content
+    assert "docker-gc" not in workflow["jobs"]
 
 
 def test_runner_gc_units_are_scheduled_within_the_age_threshold() -> None:

@@ -1,0 +1,15 @@
+[Unit]
+Description=Load network filters for Penge runner
+Before=penge-runner.service
+RequiresMountsFor=/sys/fs/bpf
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+SELinuxContext=system_u:system_r:init_t:s0
+ExecStartPre=/usr/local/lib/penge-runner/mount-bpf.sh
+ExecStartPre=/usr/bin/test ! -e /sys/fs/bpf/penge_runner_dns
+ExecStartPre=/usr/bin/test ! -e /sys/fs/bpf/penge_runner_loopback_ingress
+ExecStart=/usr/sbin/bpftool prog load /usr/local/lib/penge-runner/dns-filter.o /sys/fs/bpf/penge_runner_dns
+ExecStart=/usr/sbin/bpftool prog load /usr/local/lib/penge-runner/loopback-ingress.o /sys/fs/bpf/penge_runner_loopback_ingress
+ExecStopPost=/usr/bin/rm -f /sys/fs/bpf/penge_runner_dns /sys/fs/bpf/penge_runner_loopback_ingress

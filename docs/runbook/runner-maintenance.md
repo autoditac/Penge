@@ -70,6 +70,26 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now penge-podman-workspace-gc.timer
 ```
 
+The runner's BPF loader, startup guard and filter sources are tracked under
+`deploy/runner/`.
+The egress filter must be compiled with `PENGE_DNS_ROUTER_IPV4` set to the
+site's DNS router address as a hexadecimal integer in host byte order.
+The address is deliberately not stored in the repository.
+For example, `203.0.113.53` corresponds to `0xcb007135`:
+
+```bash
+clang -target bpf -O2 -DPENGE_DNS_ROUTER_IPV4=0xcb007135 \
+  -c deploy/runner/penge-runner-dns-filter.c -o dns-filter.o
+clang -target bpf -O2 -c deploy/runner/penge-runner-loopback-ingress.c \
+  -o loopback-ingress.o
+```
+
+Use the real site address, not the documentation example.
+The running service checks both pinned program IDs and systemd's ingress and
+egress filters before starting.
+Changes to the filters or units require an idle runner, SELinux relabelling,
+and network isolation and startup-guard tests before resuming jobs.
+
 The PR title, dependency review, release-please, YAML and Markdown lint,
 secret scan, bootstrap, WebUI, MCP, MCP evals, chat, chat migrations, pytest,
 Alembic round-trip, documentation and source SBOM jobs are adapted to the

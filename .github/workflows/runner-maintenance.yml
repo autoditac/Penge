@@ -127,8 +127,13 @@ jobs:
           pnpm --filter @penge/web build
           pnpm --filter @penge/web test --maxWorkers=2 --testTimeout=60000
           pnpm --filter @penge/web lint
+      - name: Install Python integration dependencies
+        shell: bash
+        run: uv sync --group sim --frozen
       - name: Exercise MCP CI
         shell: bash
+        env:
+          UV_NO_SYNC: "1"
         run: |
           set -euo pipefail
           pnpm --filter @penge/mcp build

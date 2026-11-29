@@ -194,6 +194,27 @@ def test_ocr_installer_is_isolated_and_browser_installer_uses_lock() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("path", "job", "test_step"),
+    [
+        (".github/workflows/ci.yml", "mcp", "Test MCP server"),
+        (".github/workflows/runner-maintenance.yml", "podman-probe", "Exercise MCP CI"),
+    ],
+)
+def test_mcp_python_integration_uses_frozen_dependencies(
+    path: str, job: str, test_step: str
+) -> None:
+    workflow = yaml.safe_load((ROOT / path).read_text())
+    steps = workflow["jobs"][job]["steps"]
+    install = next(
+        step for step in steps if step.get("name") == "Install Python integration dependencies"
+    )
+    test = next(step for step in steps if step.get("name") == test_step)
+    assert steps.index(install) < steps.index(test)
+    assert install["run"] == "uv sync --group sim --frozen"
+    assert test["env"]["UV_NO_SYNC"] == "1"
+
+
 def test_all_repository_apt_steps_coordinate_on_the_host_lock() -> None:
     for path in (ROOT / ".github/workflows").glob("*.yml"):
         workflow = yaml.safe_load(path.read_text())

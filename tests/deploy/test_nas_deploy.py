@@ -9,6 +9,42 @@ import yaml
 ROOT = Path(__file__).parents[2]
 
 
+def test_nested_runtime_probe_checks_empty_proc_and_network(tmp_path: Path) -> None:
+    config = yaml.safe_load((ROOT / ".github/workflows/runner-maintenance.yml").read_text())
+    step = next(
+        item
+        for item in config["jobs"]["runtime-probe"]["steps"]
+        if item.get("name") == "Verify isolated nested runtime"
+    )
+    binary = tmp_path / "podman"
+    binary.write_text(
+        "#!/usr/bin/env bash\n"
+        "set -eu\n"
+        'if [[ " $* " == *" run "* ]]; then\n'
+        '  [[ " $* " == *" --network none "* ]]\n'
+        '  [[ " $* " == *" --cgroups=disabled "* ]]\n'
+        '  [[ " $* " == *"destination=/proc,ro"* ]]\n'
+        '  [[ -d "$HOME/empty-proc" && -z "$(ls -A "$HOME/empty-proc")" ]]\n'
+        '  [[ " $* " == *"ls -A /proc"* && " $* " == *"ls /sys/class/net"* ]]\n'
+        '  grep -qx "default_sysctls = \\[\\]" "$CONTAINERS_CONF_OVERRIDE"\n'
+        '  echo checked > "$CHECK_FILE"\n'
+        "fi\n"
+    )
+    binary.chmod(0o755)
+    check_file = tmp_path / "checked"
+    env = dict(
+        os.environ,
+        PATH=f"{tmp_path}:{os.environ['PATH']}",
+        HOME=str(tmp_path / "home"),
+        CHECK_FILE=str(check_file),
+    )
+    result = subprocess.run(  # noqa: S603 - script is the repository's own workflow action
+        ["/bin/bash", "-c", step["run"]], env=env, text=True, capture_output=True, check=False
+    )
+    assert result.returncode == 0, result.stderr
+    assert check_file.read_text().strip() == "checked"
+
+
 @pytest.mark.parametrize(
     ("path", "step_name", "job"),
     [

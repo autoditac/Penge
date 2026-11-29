@@ -14,7 +14,7 @@ on:
       probe:
         description: "Test-runner probe to execute"
         type: choice
-        options: [smoke, migration, image, publish, pytest, dbt, backup, sbom]
+        options: [smoke, migration, image, runtime, publish, pytest, dbt, backup, sbom]
         default: smoke
 
 permissions:
@@ -24,7 +24,8 @@ permissions:
 # a pending run of another.
 concurrency:
   group: >-
-    ${{ inputs.probe == 'image' && 'runner-image-probe' || inputs.probe == 'publish' && 'runner-publish-probe' ||
+    ${{ inputs.probe == 'image' && 'runner-image-probe' || inputs.probe == 'runtime' && 'runner-runtime-probe' ||
+        inputs.probe == 'publish' && 'runner-publish-probe' ||
         inputs.probe == 'backup' && 'runner-backup-probe' ||
         inputs.probe == 'sbom' && 'runner-sbom-probe' ||
         inputs.probe == 'dbt' && 'runner-dbt-probe' || inputs.probe == 'pytest' && 'runner-pytest-probe' ||
@@ -203,6 +204,38 @@ jobs:
           uv run --no-sync --group db alembic upgrade head
           uv run --no-sync --group db alembic downgrade base
           uv run --no-sync --group db alembic upgrade head
+
+  runtime-probe:
+    if: inputs.probe == 'runtime'
+    runs-on: [penge-nas-podman-test]
+    timeout-minutes: 45
+    container:
+      image: ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install nested Podman
+        run: |
+          set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y --no-install-recommends podman ca-certificates uidmap
+          printf 'root:1:65535\n' > /etc/subuid
+          printf 'root:1:65535\n' > /etc/subgid
+      - name: Verify isolated nested runtime
+        env:
+          HOME: /tmp/nested-podman
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.config/containers" "$HOME/empty-proc"
+          printf '[containers]\ndefault_sysctls = []\n' > "$HOME/.config/containers/containers.conf"
+          export CONTAINERS_CONF_OVERRIDE="$HOME/.config/containers/containers.conf"
+          image='ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b'
+          podman --storage-driver=vfs pull "$image"
+          podman --storage-driver=vfs run --rm --cgroups=disabled --network none \
+            --mount "type=bind,source=$HOME/empty-proc,destination=/proc,ro" "$image" \
+            sh -c 'test -z "$(ls -A /proc)" && test "$(ls /sys/class/net)" = lo'
 
   image-probe:
     if: inputs.probe == 'image'

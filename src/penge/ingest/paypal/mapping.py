@@ -7,6 +7,7 @@ cashflow on their own.
 
 from __future__ import annotations
 
+import hashlib
 import re
 import uuid
 from datetime import UTC, date, datetime
@@ -69,7 +70,8 @@ def _source_account_id(account: AccountResource) -> str:
         raise ValueError("PayPal account has no stable primary identification_hash")
     source_account_id = f"DE:{identification_hash}"
     if len(source_account_id) > _MAX_SOURCE_ACCOUNT_ID_LENGTH:
-        raise ValueError("PayPal account identification_hash exceeds the supported length")
+        digest = hashlib.sha256(source_account_id.encode("utf-8")).hexdigest()
+        return f"DE-sha256:{digest}"
     return source_account_id
 
 

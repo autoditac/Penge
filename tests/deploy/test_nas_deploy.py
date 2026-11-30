@@ -6,6 +6,33 @@ import pytest
 ROOT = Path(__file__).parents[2]
 
 
+def test_ci_workflows_use_github_hosted_runners() -> None:
+    workflows = ROOT / ".github/workflows"
+    host_only = {"ecb-fx.yml", "runner-maintenance.yml"}
+
+    for path in workflows.glob("*.yml"):
+        if path.name in host_only:
+            continue
+        runners = re.findall(r"^    runs-on:\s*(.+)$", path.read_text(), re.MULTILINE)
+        assert runners, f"{path}: no job runners found"
+        assert all(runner == "ubuntu-24.04" for runner in runners), path
+
+
+def test_host_maintenance_does_not_run_on_nas_or_on_a_schedule() -> None:
+    workflow = (ROOT / ".github/workflows/runner-maintenance.yml").read_text()
+
+    assert "runs-on: [self-hosted, linux, x64, penge, ubuntu-vm]" in workflow
+    assert "workflow_dispatch:" in workflow
+    assert "schedule:" not in workflow
+
+
+def test_ecb_import_keeps_private_database_access_on_self_hosted_runner() -> None:
+    workflow = (ROOT / ".github/workflows/ecb-fx.yml").read_text()
+
+    assert "runs-on: [self-hosted, linux, x64, penge]" in workflow
+    assert "DATABASE_URL: ${{ secrets.DATABASE_URL }}" in workflow
+
+
 def test_every_buildx_setup_has_an_explicit_unique_builder_name() -> None:
     """Teardown must not depend on a generated name or a step output.
 
@@ -79,9 +106,7 @@ def test_teardown_never_prunes_beyond_its_own_job() -> None:
 def test_ci_images_are_run_scoped_and_removed() -> None:
     """A shared `:ci` tag leaks the superseded image on every run."""
     ci = (ROOT / ".github/workflows/ci.yml").read_text()
-    tag = (
-        "CI_IMAGE_TAG: penge/${{ matrix.app }}:ci-" "${{ github.run_id }}-${{ github.run_attempt }}"
-    )
+    tag = "CI_IMAGE_TAG: penge/${{ matrix.app }}:ci-${{ github.run_id }}-${{ github.run_attempt }}"
 
     assert ci.count(tag) == 1
     assert "tags: penge/${{ matrix.app }}:ci\n" not in ci

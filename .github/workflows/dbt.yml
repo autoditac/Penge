@@ -67,7 +67,7 @@ concurrency:
 jobs:
   build:
     name: dbt build (smoke)
-    runs-on: [self-hosted, linux, x64, penge]
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     services:
       postgres:
@@ -77,9 +77,7 @@ jobs:
           POSTGRES_USER: penge
           POSTGRES_PASSWORD: penge
           POSTGRES_DB: penge_household_test
-        # Ephemeral host port, not a fixed `5432:5432`. Three runners share
-        # this host, so a fixed mapping makes two concurrent jobs collide and
-        # the loser fails with "Docker start fail with exit code 1" (#304).
+        # Ephemeral host port, also safe if jobs share a host (#304).
         ports:
           - 5432/tcp
         # `--tmpfs` over the data dir stops postgres' `VOLUME` directive from
@@ -176,20 +174,13 @@ jobs:
           PENGE_MCP_REPORT_PG_TEST: "1"
         run: just household-mcp-postgres-test
 
-      - name: Isolate browser ports by runner
-        # Each runner executes one job at a time, but all three share a host.
-        # Reserve disjoint ports below the ephemeral Postgres port range.
+      - name: Set browser ports
+        # GitHub-hosted jobs run on separate VMs.
         run: |
           set -euo pipefail
-          case "$RUNNER_NAME" in
-            penge-1) slot=1 ;;
-            penge-2) slot=2 ;;
-            penge-3) slot=3 ;;
-            *) echo "No browser port allocation for runner: $RUNNER_NAME" >&2; exit 1 ;;
-          esac
           {
-            echo "PENGE_E2E_API_PORT=$((18000 + slot))"
-            echo "PENGE_E2E_WEB_PORT=$((15000 + slot))"
+            echo "PENGE_E2E_API_PORT=18001"
+            echo "PENGE_E2E_WEB_PORT=15001"
           } >> "$GITHUB_ENV"
 
       - name: Household desktop and mobile real-API browser acceptance

@@ -36,7 +36,7 @@ concurrency:
 jobs:
   roundtrip:
     name: encrypt → decrypt → restore
-    runs-on: [self-hosted, linux, x64, penge]
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     services:
       postgres:
@@ -46,9 +46,7 @@ jobs:
           POSTGRES_USER: penge
           POSTGRES_PASSWORD: penge
           POSTGRES_DB: penge
-        # Ephemeral host port, not a fixed `5432:5432`. Three runners share
-        # this host, so a fixed mapping makes two concurrent jobs collide and
-        # the loser fails with "Docker start fail with exit code 1" (#304).
+        # Ephemeral host port, also safe if jobs share a host (#304).
         ports:
           - 5432/tcp
         # `--tmpfs` over the data dir stops postgres' `VOLUME` directive from
@@ -260,7 +258,7 @@ jobs:
 
   shellcheck:
     name: shellcheck scripts/
-    runs-on: [self-hosted, linux, x64, penge]
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install shellcheck

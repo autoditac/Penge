@@ -12,13 +12,12 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 
 
-@pytest.mark.parametrize("runner", ["penge-1", "penge-2", "penge-3", "unknown"])
+@pytest.mark.parametrize("runner", ["GitHub Actions 1000004487", "another-hosted-runner"])
 def test_workflow_browser_port_allocation(runner: str, tmp_path: Path) -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/dbt.yml").read_text())
+    assert workflow["jobs"]["build"]["runs-on"] == "ubuntu-24.04"
     steps = workflow["jobs"]["build"]["steps"]
-    allocation = next(
-        step for step in steps if step.get("name") == "Isolate browser ports by runner"
-    )
+    allocation = next(step for step in steps if step.get("name") == "Set browser ports")
     acceptance = next(step for step in steps if step.get("run") == "just household-browser-test")
     assert steps.index(allocation) < steps.index(acceptance)
     env_file = tmp_path / "github-env"
@@ -29,17 +28,11 @@ def test_workflow_browser_port_allocation(runner: str, tmp_path: Path) -> None:
         text=True,
         check=False,
     )
-    if runner == "unknown":
-        assert result.returncode != 0
-        assert "No browser port allocation" in result.stderr
-        assert not env_file.exists()
-    else:
-        assert result.returncode == 0, result.stderr
-        slot = int(runner[-1])
-        assert env_file.read_text().splitlines() == [
-            f"PENGE_E2E_API_PORT={18000 + slot}",
-            f"PENGE_E2E_WEB_PORT={15000 + slot}",
-        ]
+    assert result.returncode == 0, result.stderr
+    assert env_file.read_text().splitlines() == [
+        "PENGE_E2E_API_PORT=18001",
+        "PENGE_E2E_WEB_PORT=15001",
+    ]
 
 
 @pytest.mark.parametrize("port", [None, "18002"])

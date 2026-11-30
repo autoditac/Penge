@@ -1218,6 +1218,22 @@ def test_ready_validator_rejects_missing_sdk_lock_entries(
     assert "does not freeze the apps/chat Copilot SDK dependency" in stale_lock.stderr
 
 
+def test_ready_validator_rejects_importer_lookalike_in_snapshots(tmp_path: Path) -> None:
+    validator, env = _ready_validator_fixture(tmp_path)
+    lockfile = validator.parents[2] / "pnpm-lock.yaml"
+    lockfile.write_text(
+        lockfile.read_text().replace(
+            "importers:\n  apps/chat:",
+            "importers:\n  .: {}\nsnapshots:\n  apps/chat:",
+        )
+    )
+    rejected = subprocess.run(  # noqa: S603  # Temporary validator copy under test.
+        [validator, "--ready"], capture_output=True, check=False, env=env, text=True
+    )
+    assert rejected.returncode != 0
+    assert "pnpm lockfile has no apps/chat importer" in rejected.stderr
+
+
 def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 

@@ -548,10 +548,18 @@ try:
 except ValueError as error:
     raise SystemExit("pnpm lockfile has no importers section") from error
 
-app_index = next(
+importers_end = next(
     (
         index
         for index in range(importers_index + 1, len(lines))
+        if lines[index] and not lines[index].startswith(" ")
+    ),
+    len(lines),
+)
+app_index = next(
+    (
+        index
+        for index in range(importers_index + 1, importers_end)
         if lines[index] == "  apps/chat:"
     ),
     None,
@@ -562,11 +570,11 @@ if app_index is None:
 app_end = next(
     (
         index
-        for index in range(app_index + 1, len(lines))
+        for index in range(app_index + 1, importers_end)
         if lines[index]
         and not lines[index].startswith("    ")
     ),
-    len(lines),
+    importers_end,
 )
 app_block = "\n".join(lines[app_index + 1 : app_end])
 dependency = re.search(

@@ -153,6 +153,31 @@ are recorded in ADR-0036.
   stable session/event IDs, and no events after a terminal completion/error;
   contract adaptation remains isolated in `src/ask-penge/contract.ts`.
 
+### Manual screen-reader check for streamed answers
+
+Answer text is buffered for 120 ms; each flush replaces the single node in the
+visually hidden polite `role="log"` "Answer updates" region with only the new
+text. Browser journeys prove each segment is added exactly once and in order;
+they cannot prove that a screen reader *speaks* every replaced node. Record that
+separately with a human listener, using synthetic data only:
+
+1. Run `just web-ui-ask-harness` (optional port argument; default `5175`).
+   It builds the e2e-only harness in demo mode, calls no API or chat backend,
+   and serves it on loopback without deploying.
+2. Open `http://127.0.0.1:5175/ask/e2e?stream=rapid` with a screen reader
+   running, for example Orca with Firefox or Chromium on Linux, NVDA with
+   Firefox or Chrome on Windows, or VoiceOver with Safari on macOS.
+3. Tab to **Ask**, press Enter, and do not move focus while the stream runs.
+   The harness sends twelve numbered deltas, `Segment 1 of 12.` to
+   `Segment 12 of 12.`, every 40 ms, so roughly three segments share each
+   120 ms announcement.
+4. Pass if every number from 1 to 12 is heard once, in order, with no
+   repetition of earlier answer text and no transcript re-read. Note any
+   skipped or repeated numbers, delayed or batched speech, and interruptions.
+5. Record the screen reader, browser, OS, versions, and result in the PR.
+   Without the `stream=rapid` query, the harness plays the default synthetic
+   evidence stream.
+
 ## Design system (ADR-0045)
 
 Since the Nordnet-inspired redesign (issue #271) the WebUI is built on

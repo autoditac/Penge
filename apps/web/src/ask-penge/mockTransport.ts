@@ -111,8 +111,47 @@ export const defaultAskStream: ReadonlyArray<AskStreamEvent> = [
   },
 ] as const satisfies ReadonlyArray<AskStreamEvent>;
 
+export const RAPID_ANSWER_CHUNK_COUNT = 12;
+export const RAPID_ANSWER_INTERVAL_MS = 40;
+
+/** Numbered synthetic deltas arriving faster than the UI's 120 ms announcement buffer.
+ *
+ * Each segment names its position so a screen-reader listener can detect dropped,
+ * repeated, or reordered announcements without any household data.
+ */
+export const rapidAnswerStream: ReadonlyArray<AskStreamEvent> = [
+  ...Array.from({ length: RAPID_ANSWER_CHUNK_COUNT }, (_, index): AskStreamEvent => ({
+    version: ASK_STREAM_PROTOCOL_VERSION,
+    sessionId: syntheticSessionId,
+    sequence: index,
+    type: "text",
+    id: `rapid-text-${index + 1}`,
+    stream: "answer",
+    delta: `Segment ${index + 1} of ${RAPID_ANSWER_CHUNK_COUNT}. `,
+    source: "assistant",
+  })),
+  {
+    version: ASK_STREAM_PROTOCOL_VERSION,
+    sessionId: syntheticSessionId,
+    sequence: RAPID_ANSWER_CHUNK_COUNT,
+    type: "completion",
+    id: "rapid-complete",
+    summary: "Synthetic rapid stream finished.",
+    coverage: "full",
+    freshness: "fresh",
+    finishReason: "completed",
+    assumptions: ["Synthetic announcement check only; no household data is used."],
+  },
+];
+
+export type MockAskTransportOptions = {
+  /** Delay between consecutive synthetic events. */
+  intervalMs?: number;
+};
+
 export function createMockAskTransport(
   events: ReadonlyArray<AskStreamEvent> = defaultAskStream,
+  { intervalMs = 260 }: MockAskTransportOptions = {},
 ): AskTransport {
   return {
     start(request: AskRequest): AskTransportSession {
@@ -137,7 +176,7 @@ export function createMockAskTransport(
         }
 
         if (index < events.length) {
-          timer = setTimeout(emitNext, 260);
+          timer = setTimeout(emitNext, intervalMs);
         }
       };
 

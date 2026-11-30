@@ -165,3 +165,37 @@ test("keeps long synthetic evidence labels and status pills within their cards",
     true,
   );
 });
+
+test("announces rapid synthetic chunks once each through replaced live-log nodes", async ({
+  page,
+}) => {
+  await page.goto("/ask/e2e?stream=rapid");
+  const log = page.getByRole("log", { name: "Answer updates" });
+  await log.evaluate((element) => {
+    const added: string[] = [];
+    (window as unknown as { askAnnouncements: string[] }).askAnnouncements = added;
+    new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          added.push(node.textContent ?? "");
+        }
+      }
+    }).observe(element, { childList: true });
+  });
+
+  const expected = Array.from({ length: 12 }, (_, index) => `Segment ${index + 1} of 12. `).join(
+    "",
+  );
+  const announcements = (): Promise<string[]> =>
+    page.evaluate(() => (window as unknown as { askAnnouncements: string[] }).askAnnouncements);
+
+  await page.getByRole("button", { name: "Ask", exact: true }).click();
+  await expect.poll(async () => (await announcements()).join("")).toBe(expected);
+  await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0);
+
+  expect((await announcements()).length).toBeGreaterThanOrEqual(3);
+  await expect(log.locator(":scope > *")).toHaveCount(1);
+  await expect(page.getByRole("list", { name: "Conversation transcript" })).toContainText(
+    expected.trim(),
+  );
+});

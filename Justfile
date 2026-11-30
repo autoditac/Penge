@@ -292,6 +292,12 @@ web-ui-image:
 web-ui-openapi-client:
     pnpm --filter @penge/web generate:api
 
+# Serve the synthetic-only Ask Penge harness for manual screen-reader checks
+# (open /ask/e2e?stream=rapid); see docs/web/modern-webui.md.
+web-ui-ask-harness port="5175":
+    VITE_PENGE_DEMO=true VITE_PENGE_CHAT_BASE_URL= pnpm --filter @penge/web exec vite build --mode e2e
+    pnpm --filter @penge/web exec vite preview --host 127.0.0.1 --port {{port}} --strictPort
+
 # --- Read API (FastAPI) -------------------------------------------------------
 #
 # Typed read-only HTTP API over the analytics marts (src/penge/api).

@@ -48,3 +48,4 @@ We use the [MADR](https://adr.github.io/madr/) template — see [`adr-template.m
 | [0051](0051-public-merchant-reference-index.md) | Versioned public merchant reference index | Proposed |
 | [0052](0052-household-reporting-projection.md) | Household income and expense reporting projection | Proposed |
 | [0055](0055-isolated-multi-user-chat-runtime.md) | Isolated multi-user chat runtime | Proposed |
+| [0057](0057-github-hosted-ci-runners.md) | GitHub-hosted CI runners | Proposed |

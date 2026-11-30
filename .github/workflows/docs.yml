@@ -21,7 +21,7 @@ concurrency:
 jobs:
   build:
     name: Build (mkdocs --strict)
-    runs-on: [self-hosted, linux, x64, penge]
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -39,7 +39,7 @@ jobs:
     name: Deploy to GitHub Pages
     needs: build
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: [self-hosted, linux, x64, penge]
+    runs-on: ubuntu-24.04
     permissions:
       contents: write  # gh-deploy pushes to the gh-pages branch
     steps:

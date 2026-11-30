@@ -4,8 +4,8 @@
 # docs/runbook/runner-maintenance.md. The authoritative schedule is the
 # `penge-docker-gc.timer` systemd unit on the runner host, which keeps working
 # when the runner itself is wedged (a full disk is exactly when Actions jobs
-# stop running). This workflow adds a daily belt-and-braces sweep plus a
-# manual, dry-runnable lever for operators without shell access to the host.
+# stop running). This workflow is a manual, dry-runnable lever for the legacy
+# Docker VM; it must not run on the rootless Podman NAS runners.
 #
 # All third-party actions are pinned to a full commit SHA, with the
 # human-readable version on a trailing comment.
@@ -13,9 +13,6 @@
 name: runner-maintenance
 
 on:
-  schedule:
-    # 03:40 UTC, outside the nightly dbt/backup windows.
-    - cron: "40 3 * * *"
   workflow_dispatch:
     inputs:
       dry-run:
@@ -51,7 +48,7 @@ concurrency:
 jobs:
   docker-gc:
     name: Docker garbage collection
-    runs-on: [self-hosted, linux, x64, penge]
+    runs-on: [self-hosted, linux, x64, penge, ubuntu-vm]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

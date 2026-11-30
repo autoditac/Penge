@@ -48,6 +48,15 @@ ci-browser-deps:
 test:
     uv run pytest tests/ -q
 
+# Validate the fail-closed private Ask Penge deployment seam.
+# This intentionally does not claim image, NAS, HydraFusion, or two-user
+# readiness while #343-#346 integration and production contracts remain incomplete.
+private-ask-chat-deploy-check:
+    ./deploy/nas/validate-private-ask-chat.sh --seam
+    uv run --group dev pytest \
+        tests/deploy/test_private_ask_chat_deploy.py \
+        tests/deploy/test_nas_deploy.py -q
+
 # Validate the isolated chat package without starting external services.
 chat-check:
     pnpm --filter @penge/chat test
@@ -282,6 +291,12 @@ web-ui-image:
 # Regenerate the typed API client from the committed OpenAPI schema.
 web-ui-openapi-client:
     pnpm --filter @penge/web generate:api
+
+# Serve the synthetic-only Ask Penge harness for manual screen-reader checks
+# (open /ask/e2e?stream=rapid); see docs/web/modern-webui.md.
+web-ui-ask-harness port="5175":
+    VITE_PENGE_DEMO=true VITE_PENGE_CHAT_BASE_URL= pnpm --filter @penge/web exec vite build --mode e2e
+    pnpm --filter @penge/web exec vite preview --host 127.0.0.1 --port {{port}} --strictPort
 
 # --- Read API (FastAPI) -------------------------------------------------------
 #

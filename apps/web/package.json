@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Penge WebUI — reporting-first household finance cockpit.",
   "scripts": {
-    "build": "tsc -p tsconfig.json && vite build",
+    "build": "tsc -p tsconfig.json && vite build && node scripts/assert-production-bundle.mjs",
     "dev": "vite --host 127.0.0.1",
     "generate:api": "openapi-typescript ../../docs/api/openapi.json -o src/api/schema.d.ts && prettier --write src/api/schema.d.ts",
     "lint": "eslint . && prettier --check .",
@@ -25,7 +25,7 @@
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",
-    "@testing-library/jest-dom": "7.0.1",
+    "@testing-library/jest-dom": "8.0.0",
     "@testing-library/react": "16.3.3",
     "@testing-library/user-event": "14.6.10",
     "@types/react": "19.3.0",

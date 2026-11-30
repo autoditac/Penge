@@ -4191,6 +4191,11 @@ Other install failures fail immediately, with the original output and exit statu
 No apt locks are deleted and no package-manager processes are killed.
 Chromium archive installation runs separately, in the job-local browser directory.
 The existing 30-minute job timeout remains the overall execution bound.</p>
+<p>The CI Alembic round-trip job sets <code>SEGMENT_DOWNLOAD_TIMEOUT_MINS=2</code> on setup-uv.
+The bundled <code>@actions/cache</code> otherwise waits ten minutes per stalled archive
+segment, which equals that job's whole budget.
+setup-uv reports an aborted restore as a cache-miss warning,
+and the frozen <code>uv sync</code> then installs from the index as usual.</p>
 <p>Run <code>just ci-setup-test</code> for synthetic cache-wiring, concurrency, timeout and
 error-propagation regressions; these tests never invoke apt or change the host.
 This setup is independent of browser port allocation and does not permit server reuse.</p>

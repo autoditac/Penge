@@ -396,7 +396,7 @@ contain live-service acceptance evidence.
 - [ ] The household owner accepts the proposed ADR-0005 transaction-tool amendment through repository review, or the transaction-level tools are removed from the chat allowlist.
 - [ ] Human security/privacy review approves the integrated deployment and evidence boundary.
 - [ ] `validate-private-ask-chat.sh --ready` passes.
-- [ ] Chat package and lockfile pin `@github/copilot-sdk` `1.0.16`.
+- [ ] Chat package and lockfile pin `@github/copilot-sdk` `1.0.16`, including the importer and `packages:` resolution entry (a snapshot alone is insufficient).
 - [ ] Chat image CI, SBOM, provenance, vulnerability checks, and exact GHCR digest pass.
 - [ ] Inspection of the approved image digest shows `@github/copilot-sdk` `1.0.16` and its matching Linux native package installed as runtime dependencies.
 - [ ] Source-coverage startup gate includes every source required by #344.

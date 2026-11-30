@@ -583,7 +583,21 @@ if version is None or not re.fullmatch(
 package_entry = re.compile(
     r"^  ['\"]?@github/copilot-sdk@1\.0\.16(?:\([^)]*\))?['\"]?:"
 )
-if not any(package_entry.match(line) for line in lines):
+try:
+    packages_index = lines.index("packages:")
+except ValueError as error:
+    raise SystemExit("pnpm lockfile has no packages section") from error
+packages_end = next(
+    (
+        index
+        for index in range(packages_index + 1, len(lines))
+        if lines[index] and not lines[index].startswith(" ")
+    ),
+    len(lines),
+)
+if not any(
+    package_entry.match(line) for line in lines[packages_index + 1 : packages_end]
+):
     raise SystemExit("pnpm lockfile has no Copilot SDK 1.0.16 package resolution")
 PY
 then

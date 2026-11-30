@@ -1173,10 +1173,21 @@ def test_ready_validator_parses_effective_sdk_dependency_and_instructions(
     assert "does not COPY pnpm-lock.yaml" in commented_packaging.stderr
 
 
-def test_ready_validator_rejects_missing_sdk_lock_entries(tmp_path: Path) -> None:
+@pytest.mark.parametrize("packages_header", [None, "packages: {}", "packages:"])
+def test_ready_validator_rejects_missing_sdk_lock_entries(
+    tmp_path: Path, packages_header: str | None
+) -> None:
     validator, env = _ready_validator_fixture(tmp_path)
     lockfile = validator.parents[2] / "pnpm-lock.yaml"
-    lockfile.write_text("lockfileVersion: '9.0'\nimporters: {}\n")
+    if packages_header is not None:
+        lockfile.write_text(
+            lockfile.read_text().replace(
+                "packages:\n  '@github/copilot-sdk@1.0.16': {}",
+                f"{packages_header}\nsnapshots:\n  '@github/copilot-sdk@1.0.16': {{}}",
+            )
+        )
+    else:
+        lockfile.write_text("lockfileVersion: '9.0'\nimporters: {}\n")
 
     stale_lock = subprocess.run(  # noqa: S603  # Temporary validator copy under test.
         [validator, "--ready"],

@@ -83,6 +83,12 @@ The primary `identification_hash` on `AccountResource` is the account-scoped
 key for detail upserts, prefixed with `DE:` and scoped by provider.
 Enable Banking documents this primary hash for matching accounts across
 sessions, including sessions authorized by different PSUs.
+If the resulting source account ID exceeds the 200-character detail contract,
+Penge uses `DE-sha256:` followed by the SHA-256 digest of the full prefixed
+identifier.
+This keeps repeated consents idempotent without truncating or persisting the
+overlong provider identifier; source IDs within the limit retain their existing
+form.
 The separate `identification_hashes` alternates are not guaranteed unique and
 are never used.
 If a PayPal account does not return the primary hash, sync fails explicitly

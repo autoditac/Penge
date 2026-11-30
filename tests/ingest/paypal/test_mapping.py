@@ -110,6 +110,45 @@ def test_source_identity_survives_account_uid_rotation_between_sessions() -> Non
     assert first["external_id"] == renewed["external_id"]
 
 
+def test_long_primary_hash_uses_stable_bounded_source_identity() -> None:
+    transaction = _transaction()
+    long_hash = "synthetic-" * 30
+    first = payment_detail_from_transaction(
+        transaction,
+        account=AccountResource(uid="session-one", identification_hash=long_hash),
+        connection_id=uuid.UUID("00000000-0000-0000-0000-000000000331"),
+    )
+    renewed = payment_detail_from_transaction(
+        transaction,
+        account=AccountResource(uid="session-two", identification_hash=long_hash),
+        connection_id=uuid.UUID("00000000-0000-0000-0000-000000000332"),
+    )
+    different_account = payment_detail_from_transaction(
+        transaction,
+        account=AccountResource(uid="session-three", identification_hash=f"{long_hash}other"),
+        connection_id=uuid.UUID("00000000-0000-0000-0000-000000000333"),
+    )
+
+    assert len(first["source_account_id"]) <= 200
+    # Legacy IDs for unmodified hashes always start with "DE:".
+    assert not first["source_account_id"].startswith("DE:")
+    assert long_hash not in first["source_account_id"]
+    assert first["source_account_id"] == renewed["source_account_id"]
+    assert first["source_account_id"] != different_account["source_account_id"]
+
+
+def test_source_identity_at_maximum_length_remains_unchanged() -> None:
+    identification_hash = "x" * 197
+    detail = payment_detail_from_transaction(
+        _transaction(),
+        account=AccountResource(uid="session-account", identification_hash=identification_hash),
+        connection_id=None,
+    )
+
+    assert detail["source_account_id"] == f"DE:{identification_hash}"
+    assert len(detail["source_account_id"]) == 200
+
+
 def test_mutable_transaction_id_does_not_change_detail_identity() -> None:
     original = _map(_transaction(transaction_id="mutable-id-1"))
     refreshed = _map(_transaction(transaction_id="mutable-id-2"))

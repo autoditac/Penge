@@ -6,6 +6,33 @@ import pytest
 ROOT = Path(__file__).parents[2]
 
 
+def test_ci_workflows_use_github_hosted_runners() -> None:
+    workflows = ROOT / ".github/workflows"
+    host_only = {"ecb-fx.yml", "runner-maintenance.yml"}
+
+    for path in workflows.glob("*.yml"):
+        if path.name in host_only:
+            continue
+        runners = re.findall(r"^    runs-on:\s*(.+)$", path.read_text(), re.MULTILINE)
+        assert runners, f"{path}: no job runners found"
+        assert all(runner == "ubuntu-24.04" for runner in runners), path
+
+
+def test_host_maintenance_does_not_run_on_nas_or_on_a_schedule() -> None:
+    workflow = (ROOT / ".github/workflows/runner-maintenance.yml").read_text()
+
+    assert "runs-on: [self-hosted, linux, x64, penge, ubuntu-vm]" in workflow
+    assert "workflow_dispatch:" in workflow
+    assert "schedule:" not in workflow
+
+
+def test_ecb_import_keeps_private_database_access_on_self_hosted_runner() -> None:
+    workflow = (ROOT / ".github/workflows/ecb-fx.yml").read_text()
+
+    assert "runs-on: [self-hosted, linux, x64, penge]" in workflow
+    assert "DATABASE_URL: ${{ secrets.DATABASE_URL }}" in workflow
+
+
 def test_every_buildx_setup_has_an_explicit_unique_builder_name() -> None:
     """Teardown must not depend on a generated name or a step output.
 

@@ -104,8 +104,9 @@ and network isolation and startup-guard tests before resuming jobs.
 Nested image import tests use `--cgroups=disabled` because cgroupfs is
 read-only inside the job container; the enclosing runner's resource limits
 still apply.
-The experimental API image probe uses the pinned runtime and isolation checks
-from `scripts/ci-nested-api-import.sh`; it does not expose the job's `/proc`.
+The CI image build and experimental publishing probe use the pinned runtime
+and isolation checks from `scripts/ci-nested-api-import.sh`; they do not
+expose the job's `/proc`.
 The pytest job runs workspace-cleanup tests separately as `nobody`, with a
 root-only check of the cleanup script's refusal to run as root.
 

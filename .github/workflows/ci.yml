@@ -4,8 +4,8 @@
 # version on a trailing comment. Dependabot keeps both in sync (see
 # `.github/dependabot.yml`).
 #
-# `container-images` builds every Containerfile on every PR and push, but
-# never pushes (`push: false`) -- verification only, safe for forked PRs.
+# `container-images` builds every Containerfile on every PR and main push,
+# but never pushes the image -- verification only, safe for forked PRs.
 # `publish-images` re-builds and pushes to GHCR, but only runs on pushes to
 # `main` (never on `pull_request`), so it never runs with a fork's
 # credentials. It waits only on jobs that validate the images' own
@@ -304,80 +304,42 @@ jobs:
   container-images:
     name: Container image build (${{ matrix.app }})
     runs-on: [self-hosted, linux, x64, penge]
-    timeout-minutes: 15
+    timeout-minutes: 90
+    container:
+      image: ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
+    defaults:
+      run:
+        shell: bash
     env:
-      DOCKER_CONFIG: /tmp/penge-docker-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.app }}
-      # Explicit, unique, Penge-namespaced builder name. Uniqueness keeps
-      # concurrent jobs from sharing (and tearing down) each other's
-      # BuildKit container; the `penge-` prefix makes a builder leaked by an
-      # abnormally terminated job attributable, so the scheduled sweep in
-      # `runner-maintenance.yml` can remove it. See docs/runbook/runner-maintenance.md.
-      BUILDX_BUILDER_NAME: penge-ci-build-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.app }}
-      # Run-scoped tag. A shared `:ci` tag is re-pointed by every concurrent
-      # run, so the old image silently becomes an unreferenced layer stack
-      # that nothing ever deletes, and teardown could yank the tag out from
-      # under another run's smoke-test. Scoping the tag per run makes the
-      # image this job's own property, safe to delete unconditionally.
-      CI_IMAGE_TAG: penge/${{ matrix.app }}:ci-${{ github.run_id }}-${{ github.run_attempt }}
+      HOME: /tmp/nested-podman
+      CI_IMAGE_TAG: localhost/penge/${{ matrix.app }}:ci-${{ github.run_id }}-${{ github.run_attempt }}
     strategy:
       fail-fast: false
       matrix:
         app: [web, api]
     steps:
+      - name: Install build tools
+        run: |
+          set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y --no-install-recommends podman ca-certificates uidmap git curl
+          printf 'root:1:65535\n' > /etc/subuid
+          printf 'root:1:65535\n' > /etc/subgid
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Set up Buildx
-        id: buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
-          name: ${{ env.BUILDX_BUILDER_NAME }}
-          buildkitd-config-inline: |
-            [worker.oci]
-              gc = true
-              [[worker.oci.gcpolicy]]
-                all = true
-                # `maxUsedSpace` is the actual ceiling; `keepBytes`/
-                # `reservedSpace` is a floor (space kept from pruning) and
-                # would not bound anything.
-                maxUsedSpace = "2GB"
+          persist-credentials: false
       - name: Build application image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: apps/${{ matrix.app }}/Containerfile
-          push: false
-          # Load the API image into the local daemon so the boot
-          # smoke-test below can run it. Single-platform build, so `load`
-          # is safe. Web needs no boot test, so skip the extra load there.
-          load: ${{ matrix.app == 'api' }}
-          # Build-only verification: BuildKit's default provenance
-          # attestation is wasted work here (nothing is published).
-          provenance: false
-          tags: ${{ env.CI_IMAGE_TAG }}
+        env:
+          APP: ${{ matrix.app }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME"
+          podman --storage-driver=vfs build --layers=false --isolation=chroot --network=host \
+            -f "apps/${APP}/Containerfile" -t "$CI_IMAGE_TAG" .
       - name: Boot smoke-test (api)
         if: matrix.app == 'api'
-        # A successful `docker build` does not prove the app can import:
-        # runtime dependencies missing from the image only surface when the
-        # process starts. Importing the ASGI app exercises the full import
-        # graph (including the connections router -> Enable Banking client)
-        # without needing a database, so a missing runtime dep fails CI
-        # instead of crash-looping in production. Guards #232.
-        run: |
-          docker run --rm "$CI_IMAGE_TAG" \
-            python -c "import penge.api.app; print('api import OK')"
-      - name: Remove Buildx builder and build artefacts
-        # Scoped to this job's own builder and image only -- never a blanket
-        # prune, which would destroy a concurrent job's cache. Keyed on the
-        # env var rather than `steps.buildx.outputs.name` so teardown still
-        # works when the setup step created the builder but failed before
-        # publishing its outputs. Closes #287.
-        if: always()
-        run: |
-          docker buildx rm --force "$BUILDX_BUILDER_NAME" || true
-          # The state volume outlives the container if `buildx rm` could not
-          # reach the builder (e.g. its docker context is already gone).
-          docker rm --force --volumes "buildx_buildkit_${BUILDX_BUILDER_NAME}0" 2>/dev/null || true
-          docker volume rm --force "buildx_buildkit_${BUILDX_BUILDER_NAME}0_state" 2>/dev/null || true
-          docker image rm --force "$CI_IMAGE_TAG" 2>/dev/null || true
+        run: bash scripts/ci-nested-api-import.sh "$CI_IMAGE_TAG"
 
   publish-images:
     name: Publish image (${{ matrix.app }})

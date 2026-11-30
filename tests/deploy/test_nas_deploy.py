@@ -9,6 +9,18 @@ import yaml
 ROOT = Path(__file__).parents[2]
 
 
+def test_ci_image_build_uses_isolated_job_container() -> None:
+    config = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    job = config["jobs"]["container-images"]
+    assert "@sha256:" in job["container"]["image"]
+    assert job["strategy"]["matrix"]["app"] == ["web", "api"]
+    build = next(step for step in job["steps"] if step.get("name") == "Build application image")
+    assert "podman --storage-driver=vfs build" in build["run"]
+    assert "--layers=false" in build["run"]
+    smoke = next(step for step in job["steps"] if step.get("name") == "Boot smoke-test (api)")
+    assert smoke["if"] == "matrix.app == 'api'"
+
+
 def test_nested_runtime_probe_checks_private_namespaces(tmp_path: Path) -> None:
     config = yaml.safe_load((ROOT / ".github/workflows/runner-maintenance.yml").read_text())
     step = next(
@@ -58,6 +70,7 @@ def test_nested_runtime_probe_checks_private_namespaces(tmp_path: Path) -> None:
     [
         (".github/actions/podman-publish/action.yml", "Build image", None),
         (".github/workflows/runner-maintenance.yml", "Test API image imports", "image-probe"),
+        (".github/workflows/ci.yml", "Boot smoke-test (api)", "container-images"),
     ],
 )
 @pytest.mark.parametrize("valid_checksum", [True, False])
@@ -105,6 +118,7 @@ def test_nested_api_import_runs_without_writable_cgroupfs(
         PATH=f"{tmp_path}:{os.environ['PATH']}",
         HOME=str(tmp_path / "home"),
         APP="api",
+        CI_IMAGE_TAG="localhost/penge-test:api",
         CHECK_FILE=str(check_file),
     )
     result = subprocess.run(  # noqa: S603 - script is the repository's own workflow action
@@ -191,8 +205,6 @@ def test_every_buildx_setup_has_an_explicit_unique_builder_name() -> None:
     """
     builder_names = {
         ".github/workflows/ci.yml": [
-            "BUILDX_BUILDER_NAME: penge-ci-build-"
-            "${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.app }}",
             "BUILDX_BUILDER_NAME: penge-ci-publish-"
             "${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.app }}",
         ],
@@ -234,7 +246,7 @@ def test_every_buildx_setup_has_an_explicit_teardown() -> None:
             'docker volume rm --force "buildx_buildkit_${BUILDX_BUILDER_NAME}0_state"'
         )
 
-    assert setup_count == 3
+    assert setup_count == 2
     assert teardown_count == setup_count
     assert volume_teardown_count == setup_count
     # The stale teardown condition silently skipped cleanup whenever the setup
@@ -252,18 +264,14 @@ def test_teardown_never_prunes_beyond_its_own_job() -> None:
         assert "docker volume prune" not in content
 
 
-def test_ci_images_are_run_scoped_and_removed() -> None:
-    """A shared `:ci` tag leaks the superseded image on every run."""
-    ci = (ROOT / ".github/workflows/ci.yml").read_text()
-    tag = (
-        "CI_IMAGE_TAG: penge/${{ matrix.app }}:ci-" "${{ github.run_id }}-${{ github.run_attempt }}"
+def test_ci_images_are_run_scoped_and_inside_the_disposable_job() -> None:
+    config = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    job = config["jobs"]["container-images"]
+    assert job["env"]["CI_IMAGE_TAG"] == (
+        "localhost/penge/${{ matrix.app }}:ci-${{ github.run_id }}-${{ github.run_attempt }}"
     )
-
-    assert ci.count(tag) == 1
-    assert "tags: penge/${{ matrix.app }}:ci\n" not in ci
-    assert ci.count("tags: ${{ env.CI_IMAGE_TAG }}") == 1
-    assert ci.count('docker run --rm "$CI_IMAGE_TAG"') == 1
-    assert ci.count('docker image rm --force "$CI_IMAGE_TAG"') == 1
+    assert Path(job["env"]["HOME"]).name == "nested-podman"
+    assert "@sha256:" in job["container"]["image"]
 
 
 def test_buildkit_cache_cap_uses_a_real_ceiling() -> None:
@@ -310,7 +318,7 @@ def test_image_matrix_jobs_isolate_docker_configuration() -> None:
         "${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.app }}"
     )
 
-    assert ci.count(docker_config) == 2
+    assert ci.count(docker_config) == 1
     assert release.count(docker_config) == 1
     assert ci.count('cp "$DOCKER_CONFIG/config.json" "$ATTEST_HOME/.docker/config.json"') == 1
     assert release.count('cp "$DOCKER_CONFIG/config.json" "$ATTEST_HOME/.docker/config.json"') == 1

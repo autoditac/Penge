@@ -447,6 +447,8 @@ const publicChatErrorSchema = z
   })
   .strict();
 
+const chatRateLimitMessage = "Let any active answers finish, or wait a moment before retrying.";
+
 async function mapChatHttpError(response: Response): Promise<{
   code: AskStreamErrorEvent["code"];
   message: string;
@@ -470,7 +472,7 @@ async function mapChatHttpError(response: Response): Promise<{
   if (publicCode === "rate_limit") {
     return {
       code: publicCode,
-      message: "The Copilot rate limit was reached. Retry after the service recovers.",
+      message: chatRateLimitMessage,
       retryable: true,
     };
   }
@@ -502,7 +504,7 @@ async function mapChatHttpError(response: Response): Promise<{
   if (response.status === 429) {
     return {
       code: "rate_limit",
-      message: "The Copilot rate limit was reached. Retry after the service recovers.",
+      message: chatRateLimitMessage,
       retryable: true,
     };
   }

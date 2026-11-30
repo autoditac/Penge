@@ -430,7 +430,6 @@ describe("Ask Penge live client", () => {
   it.each([
     [401, "auth_expired", false],
     [403, "auth_expired", false],
-    [429, "rate_limit", true],
     [504, "tool_timeout", true],
     [404, "session_interrupted", true],
     [503, "session_interrupted", true],
@@ -443,6 +442,28 @@ describe("Ask Penge live client", () => {
     const event = await new Promise<unknown>((resolve) => session.subscribe(resolve));
 
     expect(event).toMatchObject({ type: "error", code, retryable });
+  });
+
+  it.each([
+    ["a chat concurrency error", { code: "rate_limit", message: "Synthetic server detail" }],
+    ["a bare 429 response", null],
+  ] as const)("gives neutral retry guidance for %s", async (_label, body) => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(
+        body === null ? new Response(null, { status: 429 }) : jsonResponse(body, 429),
+      );
+    const client = createAskChatClient(baseUrl, asFetch(fetchMock), currentLocation);
+    const session = client.transport.start({ question: "Synthetic question" });
+
+    await expect(
+      new Promise<unknown>((resolve) => session.subscribe(resolve)),
+    ).resolves.toMatchObject({
+      type: "error",
+      code: "rate_limit",
+      message: "Let any active answers finish, or wait a moment before retrying.",
+      retryable: true,
+    });
   });
 
   it("maps only an explicit bounded backend code to exact-model unavailability", async () => {

@@ -811,7 +811,7 @@ describe("AskPengePage", () => {
 
   it.each([
     ["auth_expired", "GitHub session expired"],
-    ["rate_limit", "Copilot rate limit reached"],
+    ["rate_limit", "Chat limit reached"],
     ["data_missing", "Required source data is missing"],
     ["missing_fx", "EUR/DKK FX evidence is missing"],
     ["tool_timeout", "Evidence lookup timed out"],

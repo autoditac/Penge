@@ -82,7 +82,7 @@ function streamErrorTitle(error: AskStreamErrorEvent): string {
     case "hydrafusion_unavailable":
       return "Exact Copilot Fusion model is unavailable";
     case "rate_limit":
-      return "Copilot rate limit reached";
+      return "Chat limit reached";
     case "session_interrupted":
       return "Connection interrupted";
     case "data_missing":

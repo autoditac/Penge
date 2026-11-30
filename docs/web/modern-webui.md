@@ -120,6 +120,9 @@ are recorded in ADR-0036.
   environment so local chat configuration cannot activate the live adapter.
   Missing configuration keeps the production route disabled, exposes no
   simulated OAuth success, and permits no model fallback.
+  Chat limits can come from the backend's session capacity or an upstream quota.
+  The alert asks users to let active answers finish or wait before retrying,
+  without assuming a Copilot outage.
   Exact-model errors refresh server-derived availability before another request
   is enabled. If that refresh is rate-limited while a session finishes, asking
   stays disabled and **Retry status** lets the user check again. A rejected
@@ -207,6 +210,16 @@ foundation only; the visual language stays Penge's own.
 The stable boundary is MCP.
 The WebUI can call MCP tools through a backend wrapper, and a future GitHub
 Copilot SDK agent can use those same typed tools for multi-step workflows.
+
+### Chat product truth and feature gate
+
+The [Ask Penge product truth and surface brief](ask-penge-product-brief.md)
+defines the app-scoped behavior and accessibility contract.
+The #345 harness is synthetic. It does not establish whether any particular
+user can run the exact Copilot Fusion model `hydrafusion`.
+Production remains disabled under the [chat acceptance gates](../runbook/chat.md).
+Each household member must use that person's own GitHub/Copilot identity and
+credentials; shared household credentials are unsupported.
 
 Good first AI features:
 

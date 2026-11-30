@@ -466,9 +466,13 @@ Keep the route closed or restore the nginx `404` blocks, including their disable
 Then stop the rootless user service:
 
 ```bash
-systemctl --user disable --now penge-chat.service
+systemctl --user stop penge-chat.service
 journalctl --user -u penge-chat.service --since '30 minutes ago' --no-pager
 ```
+
+Quadlet generates this unit, so `systemctl disable` is not a valid stop mechanism.
+Verify the service and its child listeners have exited; do not remove a pre-existing socket path automatically.
+Any future boot wiring changes belong in the separately reviewed Quadlet template.
 
 Do not paste logs into an issue until they have been checked for private content.
 Preserve only redacted status and correlation metadata needed for diagnosis.

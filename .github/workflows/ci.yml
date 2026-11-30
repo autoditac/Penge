@@ -31,7 +31,7 @@ jobs:
   pr-title:
     name: Conventional Commit PR title
     if: github.event_name == 'pull_request'
-    runs-on: [self-hosted, linux, x64, penge]
+    runs-on: ubuntu-24.04
     permissions:
       pull-requests: read
     steps:
@@ -54,7 +54,7 @@ jobs:
 
   lint-markdown:
     name: Markdown lint
-    runs-on: [self-hosted, linux, x64, penge]
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: DavidAnson/markdownlint-cli2-action@696eb3f2509270d7b882d2aa68347bc676e7af34 # v25.0.0
@@ -66,7 +66,7 @@ jobs:
 
   yaml-lint:
     name: YAML lint
-    runs-on: [self-hosted, linux, x64, penge]
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
@@ -77,7 +77,7 @@ jobs:
 
   gitleaks:
     name: Secret scan (gitleaks)
-    runs-on: [self-hosted, linux, x64, penge]
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -95,7 +95,7 @@ jobs:
 
   bootstrap-smoke:
     name: Bootstrap smoke
-    runs-on: [self-hosted, linux, x64, penge]
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Verify required files
@@ -115,7 +115,7 @@ jobs:
 
   web-ui:
     name: WebUI build, lint, test
-    runs-on: [self-hosted, linux, x64, penge]
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -144,7 +144,7 @@ jobs:
 
   mcp:
     name: MCP build, lint, test
-    runs-on: [self-hosted, linux, x64, penge]
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -168,7 +168,7 @@ jobs:
 
   chat:
     name: Chat build, lint, test
-    runs-on: [self-hosted, linux, x64, penge]
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -192,7 +192,7 @@ jobs:
 
   chat-migrations:
     name: Chat database migration round-trip
-    runs-on: [self-hosted, linux, x64, penge]
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     services:
       postgres:
@@ -234,15 +234,14 @@ jobs:
 
   container-images:
     name: Container image build (${{ matrix.app }})
-    runs-on: [self-hosted, linux, x64, penge]
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
       DOCKER_CONFIG: /tmp/penge-docker-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.app }}
       # Explicit, unique, Penge-namespaced builder name. Uniqueness keeps
       # concurrent jobs from sharing (and tearing down) each other's
-      # BuildKit container; the `penge-` prefix makes a builder leaked by an
-      # abnormally terminated job attributable, so the scheduled sweep in
-      # `runner-maintenance.yml` can remove it. See docs/runbook/runner-maintenance.md.
+      # BuildKit container; the `penge-` prefix makes a leaked builder
+      # attributable if a self-hosted runner is used again.
       BUILDX_BUILDER_NAME: penge-ci-build-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.app }}
       # Run-scoped tag. A shared `:ci` tag is re-pointed by every concurrent
       # run, so the old image silently becomes an unreferenced layer stack
@@ -342,11 +341,10 @@ jobs:
       - container-images
       - alembic-roundtrip
       - pytest
-    runs-on: [self-hosted, linux, x64, penge]
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
-    # Matrix jobs run concurrently under the same OS user on the runner VM.
-    # Isolate Docker credentials so one job's post-action logout cannot remove
-    # another job's GHCR credentials during provenance upload.
+    # Keep Docker credentials isolated per job, including if this workflow is
+    # later run on a shared host.
     env:
       DOCKER_CONFIG: /tmp/penge-docker-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.app }}
       # See the `container-images` job for why the builder is named
@@ -449,7 +447,7 @@ jobs:
 
   alembic-roundtrip:
     name: Alembic round-trip
-    runs-on: [self-hosted, linux, x64, penge]
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     services:
       postgres:
@@ -497,7 +495,7 @@ jobs:
 
   pytest:
     name: pytest
-    runs-on: [self-hosted, linux, x64, penge]
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     services:
       postgres:

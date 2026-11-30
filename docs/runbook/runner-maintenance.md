@@ -1,7 +1,13 @@
 # Runner maintenance (`gh-runner-ubuntu`)
 
-Operational procedures for the self-hosted GitHub Actions runner that builds
-Penge's container images. Its root filesystem is ~29 GB, which is enough for CI only
+CI and release jobs use GitHub-hosted runners.
+This runbook describes the legacy self-hosted Docker VM, not the NAS Podman runners.
+The maintenance workflow is manual-only and targets the `ubuntu-vm` label.
+The ECB import remains self-hosted because its database may be private; do not
+expose the database to GitHub-hosted runners without a separate networking decision.
+
+These are operational procedures for the former self-hosted GitHub Actions
+runner that built Penge's container images. Its root filesystem is ~29 GB, which is enough for CI only
 if Docker's growth is actively bounded.
 
 ## The failure mode
@@ -37,7 +43,7 @@ recovered only 1.58 GB until the containers themselves were removed.
 | BuildKit GC | `buildkitd-config-inline` | Caps a single builder's cache at 2 GB via `maxUsedSpace` (the `keepBytes`/`reservedSpace` field is a *floor*, not a ceiling, and bounds nothing). |
 | Runner workspace sweep | `penge-workspace-gc.timer` | Daily, **unprivileged** (`User=ghrunner`). Reclaims the runner's *own* leftovers: the `_work/_update` self-upgrade payload and `_diag` logs past retention. Docker was only half the problem. |
 | Host sweep | `penge-docker-gc.timer` | Hourly, **independent of GitHub Actions**, reclaims anything older than 2 h. This is the layer that still works when the runner is wedged. |
-| Manual sweep | `runner-maintenance.yml` | Daily belt-and-braces run plus a dry-runnable `workflow_dispatch` lever. |
+| Manual sweep | `runner-maintenance.yml` | Dry-runnable `workflow_dispatch` lever for the legacy Docker VM. |
 
 ### Docker is only half of it
 

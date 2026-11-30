@@ -45,7 +45,7 @@ concurrency:
 jobs:
   source-sbom:
     name: Source SBOM + provenance
-    runs-on: [self-hosted, linux, x64, penge]
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: write
@@ -81,7 +81,7 @@ jobs:
 
   images:
     name: Image build + SBOM + provenance
-    runs-on: [self-hosted, linux, x64, penge]
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       DOCKER_CONFIG: /tmp/penge-docker-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.app }}

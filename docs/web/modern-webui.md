@@ -143,6 +143,9 @@ are recorded in ADR-0036.
   as interrupted.
   Non-success HTTP responses fall back to their status if the bounded error
   body does not finish within three seconds.
+  The chat request waits up to 30 seconds for headers and up to 135 seconds
+  without data before a terminal event.
+  Both timeouts report an interruption with **Reconnect**, not cancellation.
   Synthetic streams are available only through injected transports in tests.
   The fixed #346 protocol requires contiguous per-session sequence numbers,
   stable session/event IDs, and no events after a terminal completion/error;

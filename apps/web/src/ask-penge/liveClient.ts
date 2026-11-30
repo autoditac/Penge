@@ -11,6 +11,9 @@ import type {
 
 const AUTH_REQUEST_TIMEOUT_MS = 15_000;
 const HTTP_ERROR_BODY_TIMEOUT_MS = 3_000;
+const CHAT_START_TIMEOUT_MS = 30_000;
+// Allow the default two-minute backend request budget plus its final delivery window.
+const CHAT_STREAM_IDLE_TIMEOUT_MS = 135_000;
 const STOP_CONFIRMATION_TIMEOUT_MS = 15_000;
 const TERMINAL_CLOSE_TIMEOUT_MS = 15_000;
 
@@ -219,11 +222,19 @@ function createFetchAskTransport(baseUrl: URL, fetchFn: FetchLike): AskTransport
       let terminal = false;
       let pendingTerminal: AskStreamEvent | null = null;
       let terminalCloseTimer: ReturnType<typeof setTimeout> | null = null;
+      let connectionTimer: ReturnType<typeof setTimeout> | null = null;
 
       const clearTerminalCloseTimer = (): void => {
         if (terminalCloseTimer !== null) {
           clearTimeout(terminalCloseTimer);
           terminalCloseTimer = null;
+        }
+      };
+
+      const clearConnectionTimer = (): void => {
+        if (connectionTimer !== null) {
+          clearTimeout(connectionTimer);
+          connectionTimer = null;
         }
       };
 
@@ -263,7 +274,23 @@ function createFetchAskTransport(baseUrl: URL, fetchFn: FetchLike): AskTransport
         }
         closed = true;
         clearTerminalCloseTimer();
+        clearConnectionTimer();
         controller.abort();
+      };
+
+      const armConnectionTimer = (timeoutMs: number, message: string): void => {
+        clearConnectionTimer();
+        connectionTimer = setTimeout(() => {
+          emitClientError("session_interrupted", message, true);
+          close();
+        }, timeoutMs);
+      };
+
+      const waitForStreamData = (): void => {
+        armConnectionTimer(
+          CHAT_STREAM_IDLE_TIMEOUT_MS,
+          "The Ask Penge connection stopped delivering data. Reconnect to try again.",
+        );
       };
 
       const processPayload = (payload: string): boolean => {
@@ -303,6 +330,7 @@ function createFetchAskTransport(baseUrl: URL, fetchFn: FetchLike): AskTransport
 
         sessionId = parsed.data.sessionId;
         if (parsed.data.type === "completion" || parsed.data.type === "error") {
+          clearConnectionTimer();
           pendingTerminal = parsed.data;
           terminalCloseTimer = setTimeout(() => {
             emitClientError(
@@ -320,6 +348,13 @@ function createFetchAskTransport(baseUrl: URL, fetchFn: FetchLike): AskTransport
       };
 
       const start = async (): Promise<void> => {
+        if (closed) {
+          return;
+        }
+        armConnectionTimer(
+          CHAT_START_TIMEOUT_MS,
+          "Ask Penge did not respond in time. Reconnect to try again.",
+        );
         try {
           const response = await fetchFn(endpoint(baseUrl, "v1/chat"), {
             method: "POST",
@@ -331,6 +366,10 @@ function createFetchAskTransport(baseUrl: URL, fetchFn: FetchLike): AskTransport
             body: JSON.stringify(request),
             signal: controller.signal,
           });
+          clearConnectionTimer();
+          if (closed) {
+            return;
+          }
           if (!response.ok) {
             const mapped = await mapChatHttpError(response, controller.signal);
             emitClientError(mapped.code, mapped.message, mapped.retryable);
@@ -352,8 +391,15 @@ function createFetchAskTransport(baseUrl: URL, fetchFn: FetchLike): AskTransport
           const reader = response.body.getReader();
           const decoder = new TextDecoder("utf-8", { fatal: true });
           const parser = new SseDataParser();
+          waitForStreamData();
           while (!closed) {
             const result = await reader.read();
+            if (closed) {
+              return;
+            }
+            if (!result.done && result.value.byteLength > 0 && !userStopped && !pendingTerminal) {
+              waitForStreamData();
+            }
             const payloads = result.done
               ? [...parser.push(decoder.decode()), ...parser.finish()]
               : parser.push(decoder.decode(result.value, { stream: true }));
@@ -379,10 +425,7 @@ function createFetchAskTransport(baseUrl: URL, fetchFn: FetchLike): AskTransport
               true,
             );
           }
-        } catch (error) {
-          if (error instanceof DOMException && error.name === "AbortError") {
-            return;
-          }
+        } catch {
           if (!userStopped && !closed) {
             emitClientError(
               "session_interrupted",
@@ -392,6 +435,7 @@ function createFetchAskTransport(baseUrl: URL, fetchFn: FetchLike): AskTransport
           }
         } finally {
           clearTerminalCloseTimer();
+          clearConnectionTimer();
         }
       };
 
@@ -399,6 +443,7 @@ function createFetchAskTransport(baseUrl: URL, fetchFn: FetchLike): AskTransport
         stop: async () => {
           userStopped = true;
           clearTerminalCloseTimer();
+          clearConnectionTimer();
           if (sessionId === null || pendingTerminal !== null) {
             close();
             return;

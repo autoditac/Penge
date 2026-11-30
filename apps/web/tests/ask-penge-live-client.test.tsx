@@ -581,6 +581,89 @@ describe("Ask Penge live client", () => {
     }
   });
 
+  it("aborts a chat POST that never returns headers and reports interruption once", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchMock = vi.fn<FetchLike>().mockImplementation(
+        (_input, init) =>
+          new Promise<Response>((_resolve, reject) => {
+            const signal = init?.signal;
+            signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+          }),
+      );
+      const client = createAskChatClient(baseUrl, fetchMock, currentLocation);
+      const listener = vi.fn();
+      client.transport.start({ question: "Synthetic question" }).subscribe(listener);
+      const signal = fetchMock.mock.calls[0]?.[1]?.signal;
+
+      await vi.advanceTimersByTimeAsync(29_999);
+      expect(signal?.aborted).toBe(false);
+      expect(listener).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(signal?.aborted).toBe(true);
+      expect(listener).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ type: "error", code: "session_interrupted", retryable: true }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("refreshes the stream deadline on data and interrupts a later idle body", async () => {
+    vi.useFakeTimers();
+    try {
+      const event = {
+        version: "1.0",
+        sessionId: "synthetic-idle",
+        id: "text-0",
+        sequence: 0,
+        type: "text",
+        stream: "answer",
+        source: "assistant",
+        delta: "Synthetic partial answer.",
+      };
+      let sendChunk = (): void => undefined;
+      const fetchMock = vi.fn<FetchLike>().mockImplementation(async (_input, init) => {
+        const signal = init?.signal;
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              sendChunk = () =>
+                controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`));
+              signal?.addEventListener("abort", () => controller.error(signal.reason), {
+                once: true,
+              });
+            },
+          }),
+        );
+      });
+      const client = createAskChatClient(baseUrl, fetchMock, currentLocation);
+      const listener = vi.fn();
+      client.transport.start({ question: "Synthetic question" }).subscribe(listener);
+      const signal = fetchMock.mock.calls[0]?.[1]?.signal;
+
+      await vi.advanceTimersByTimeAsync(134_999);
+      sendChunk();
+      await vi.advanceTimersByTimeAsync(134_999);
+      expect(signal?.aborted).toBe(false);
+      expect(listener).toHaveBeenCalledExactlyOnceWith(event);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(signal?.aborted).toBe(true);
+      expect(listener).toHaveBeenCalledTimes(2);
+      expect(listener).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          type: "error",
+          code: "session_interrupted",
+          sessionId: event.sessionId,
+          sequence: 1,
+          retryable: true,
+        }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("reports disconnects before a terminal event but not local aborts", async () => {
     const fetchMock = vi.fn().mockResolvedValue(streamResponse([]));
     const client = createAskChatClient(baseUrl, asFetch(fetchMock), currentLocation);

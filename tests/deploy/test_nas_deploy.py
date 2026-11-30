@@ -278,6 +278,15 @@ def test_runner_maintenance_is_concurrency_safe() -> None:
     assert "docker-gc" not in workflow["jobs"]
 
 
+def test_second_runner_smoke_uses_the_same_checks() -> None:
+    config = yaml.safe_load((ROOT / ".github/workflows/runner-maintenance.yml").read_text())
+    job = config["jobs"]["podman-probe"]
+    assert "inputs.probe == 'smoke-runner2'" in job["if"]
+    assert "penge-nas-podman-2-staging" in job["runs-on"]
+    assert "penge-nas-podman-test" in job["runs-on"]
+    assert "@sha256:" in job["container"]["image"]
+
+
 def test_runner_gc_units_are_scheduled_within_the_age_threshold() -> None:
     """The host timer must fire far more often than resources can pile up."""
     service = (ROOT / "deploy/runner/penge-docker-gc.service").read_text()

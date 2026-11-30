@@ -14,7 +14,7 @@ on:
       probe:
         description: "Test-runner probe to execute"
         type: choice
-        options: [smoke, migration, image, runtime, publish, pytest, dbt, backup, sbom]
+        options: [smoke, smoke-runner2, migration, image, runtime, publish, pytest, dbt, backup, sbom]
         default: smoke
 
 permissions:
@@ -30,13 +30,14 @@ concurrency:
         inputs.probe == 'sbom' && 'runner-sbom-probe' ||
         inputs.probe == 'dbt' && 'runner-dbt-probe' || inputs.probe == 'pytest' && 'runner-pytest-probe' ||
         inputs.probe == 'migration' && 'runner-migration-probe' || inputs.probe == 'smoke' && 'runner-podman-probe' ||
+        inputs.probe == 'smoke-runner2' && 'runner-podman-runner2-probe' ||
         'runner-maintenance' }}
   cancel-in-progress: false
 
 jobs:
   podman-probe:
-    if: inputs.probe == 'smoke'
-    runs-on: [penge-nas-podman-test]
+    if: inputs.probe == 'smoke' || inputs.probe == 'smoke-runner2'
+    runs-on: ${{ inputs.probe == 'smoke-runner2' && fromJSON('["penge-nas-podman-2-staging"]') || fromJSON('["penge-nas-podman-test"]') }}
     timeout-minutes: 90
     container:
       image: ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b

@@ -16,6 +16,8 @@ MCP golden-question evals, the chat database migration, and the strict
 documentation build.
 It installs Git before checkout because the minimal Ubuntu image does not
 include it.
+The `smoke-runner2` choice runs the same checks on the second NAS runner
+using its `penge-nas-podman-2-staging` label.
 The `migration` choice runs the Alembic upgrade/downgrade
 round-trip against a disposable PostgreSQL service on the same test runner.
 The experimental `runtime` choice tests a nested container with pinned `crun`, networking

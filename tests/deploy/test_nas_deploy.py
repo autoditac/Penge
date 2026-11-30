@@ -267,3 +267,11 @@ def test_web_image_targets_the_production_api_origin() -> None:
 
     assert "ARG VITE_PENGE_API_URL=https://penge.eigmueller.de" in containerfile
     assert "ENV VITE_PENGE_API_URL=${VITE_PENGE_API_URL}" in containerfile
+
+
+def test_private_ask_route_remains_closed_until_contracts_are_resolved() -> None:
+    nginx = (ROOT / "deploy/nas/penge.eigmueller.de.conf").read_text()
+
+    assert "location = /ask" in nginx
+    assert "location ^~ /ask/" in nginx
+    assert "proxy_pass http://127.0.0.1:8123;" not in nginx

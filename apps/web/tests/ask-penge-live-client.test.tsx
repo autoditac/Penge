@@ -104,6 +104,49 @@ describe("Ask Penge live client", () => {
     });
   });
 
+  it.each([
+    ["getStatus", "headers"],
+    ["getStatus", "body"],
+    ["unlinkGitHub", "headers"],
+    ["unlinkGitHub", "body"],
+  ] as const)("bounds %s when response %s stalls", async (operation, stalledAt) => {
+    vi.useFakeTimers();
+    try {
+      const fetchMock = vi.fn<FetchLike>().mockImplementation(async (_input, init) => {
+        const signal = init?.signal;
+        if (stalledAt === "headers") {
+          return new Promise<Response>((_resolve, reject) => {
+            signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+          });
+        }
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode("{"));
+              signal?.addEventListener("abort", () => controller.error(signal.reason), {
+                once: true,
+              });
+            },
+          }),
+          { headers: { "Content-Type": "application/json" } },
+        );
+      });
+      const client = createAskChatClient(baseUrl, fetchMock, currentLocation);
+      const pending = client[operation]();
+      const signal = fetchMock.mock.calls[0]?.[1]?.signal;
+
+      await vi.advanceTimersByTimeAsync(14_999);
+      expect(signal?.aborted).toBe(false);
+      await Promise.all([
+        expect(pending).rejects.toMatchObject({ name: "AbortError" }),
+        vi.advanceTimersByTimeAsync(1),
+      ]);
+      expect(signal?.aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("rejects malformed or expanded status responses", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       jsonResponse({

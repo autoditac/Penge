@@ -106,7 +106,10 @@ are recorded in ADR-0036.
   `DELETE <base>/v1/auth/github`. Bounded questions (maximum 8,000 characters)
   stream from `POST <base>/v1/chat`. Concurrent status refreshes
   cannot overwrite a newer unlink result. Unlink requests cannot overlap, and
-  a successful unlink is followed by a status refresh. User cancellation stops
+  a successful unlink is followed by a status refresh. Status and unlink each
+  have a 15-second deadline that covers the response body. A timeout uses the
+  existing error and retry controls rather than leaving the workbench loading.
+  User cancellation stops
   local updates immediately and calls `POST <base>/v1/chat/stop` only after a
   server session ID is observed and no terminal event has arrived.
   Stop after a terminal event closes locally without contacting the removed

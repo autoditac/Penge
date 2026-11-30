@@ -9,6 +9,7 @@ import type {
   AskTransportSession,
 } from "./contract";
 
+const AUTH_REQUEST_TIMEOUT_MS = 15_000;
 const STOP_CONFIRMATION_TIMEOUT_MS = 15_000;
 const TERMINAL_CLOSE_TIMEOUT_MS = 15_000;
 
@@ -69,30 +70,50 @@ export function createAskChatClient(
   const baseUrl = resolveSameOriginBaseUrl(configuredBaseUrl, currentLocation);
 
   return {
-    getStatus: async () => {
-      const response = await fetchFn(endpoint(baseUrl, "v1/auth/status"), {
-        credentials: "same-origin",
-        headers: { Accept: "application/json" },
-      });
-      if (!response.ok) {
-        throw httpError("auth_status_failed", "Could not load Ask Penge account status.", response);
-      }
-      return askAuthStatusSchema.parse(await response.json());
-    },
+    getStatus: () =>
+      withAuthRequestDeadline(async (signal) => {
+        const response = await fetchFn(endpoint(baseUrl, "v1/auth/status"), {
+          credentials: "same-origin",
+          headers: { Accept: "application/json" },
+          signal,
+        });
+        if (!response.ok) {
+          throw httpError(
+            "auth_status_failed",
+            "Could not load Ask Penge account status.",
+            response,
+          );
+        }
+        return askAuthStatusSchema.parse(await response.json());
+      }),
     githubStartUrl: endpoint(baseUrl, "oauth/github/start").toString(),
-    unlinkGitHub: async () => {
-      const response = await fetchFn(endpoint(baseUrl, "v1/auth/github"), {
-        method: "DELETE",
-        credentials: "same-origin",
-        headers: { Accept: "application/json" },
-      });
-      if (!response.ok) {
-        throw httpError("github_unlink_failed", "Could not unlink the GitHub account.", response);
-      }
-      unlinkResponseSchema.parse(await response.json());
-    },
+    unlinkGitHub: () =>
+      withAuthRequestDeadline(async (signal) => {
+        const response = await fetchFn(endpoint(baseUrl, "v1/auth/github"), {
+          method: "DELETE",
+          credentials: "same-origin",
+          headers: { Accept: "application/json" },
+          signal,
+        });
+        if (!response.ok) {
+          throw httpError("github_unlink_failed", "Could not unlink the GitHub account.", response);
+        }
+        unlinkResponseSchema.parse(await response.json());
+      }),
     transport: createFetchAskTransport(baseUrl, fetchFn),
   };
+}
+
+async function withAuthRequestDeadline<T>(
+  request: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), AUTH_REQUEST_TIMEOUT_MS);
+  try {
+    return await request(controller.signal);
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 export function resolveSameOriginBaseUrl(configuredBaseUrl: string, currentLocation: string): URL {

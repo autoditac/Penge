@@ -27,8 +27,7 @@ test("fails closed without overflow and preserves the responsive workbench", asy
   await expect(page.getByText("Exact Copilot Fusion is unavailable")).toBeVisible();
   await expect(page.getByRole("button", { name: "Ask", exact: true })).toBeDisabled();
   await expect(page.getByText(/No request has been sent/i)).toBeVisible();
-  await expect(page.getByRole("status")).toHaveCount(1);
-  await expect(page.getByRole("status")).toHaveText("");
+  await expect(page.getByRole("log", { name: "Answer updates" })).toHaveText("");
 
   if (testInfo.project.name === "mobile") {
     await page.getByRole("button", { name: /Open evidence sheet/i }).click();
@@ -74,7 +73,9 @@ test("exercises the isolated synthetic stream, cancellation, evidence, and assum
   await expect(page.getByText(/Answer cancelled/i)).toBeVisible();
 
   await page.getByRole("button", { name: "Retry" }).click();
-  await expect(page.getByRole("status")).toContainText("latest household balances");
+  await expect(page.getByRole("list", { name: "Conversation transcript" })).toContainText(
+    "latest household balances",
+  );
 
   if (testInfo.project.name === "mobile") {
     const openEvidence = page.getByRole("button", { name: /Open evidence sheet/i });

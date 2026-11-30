@@ -10,6 +10,7 @@ import type {
 } from "./contract";
 
 const AUTH_REQUEST_TIMEOUT_MS = 15_000;
+const HTTP_ERROR_BODY_TIMEOUT_MS = 3_000;
 const STOP_CONFIRMATION_TIMEOUT_MS = 15_000;
 const TERMINAL_CLOSE_TIMEOUT_MS = 15_000;
 
@@ -331,7 +332,7 @@ function createFetchAskTransport(baseUrl: URL, fetchFn: FetchLike): AskTransport
             signal: controller.signal,
           });
           if (!response.ok) {
-            const mapped = await mapChatHttpError(response);
+            const mapped = await mapChatHttpError(response, controller.signal);
             emitClientError(mapped.code, mapped.message, mapped.retryable);
             return;
           }
@@ -470,12 +471,15 @@ const publicChatErrorSchema = z
 
 const chatRateLimitMessage = "Let any active answers finish, or wait a moment before retrying.";
 
-async function mapChatHttpError(response: Response): Promise<{
+async function mapChatHttpError(
+  response: Response,
+  signal: AbortSignal,
+): Promise<{
   code: AskStreamErrorEvent["code"];
   message: string;
   retryable: boolean;
 }> {
-  const publicCode = await readPublicErrorCode(response);
+  const publicCode = await readPublicErrorCode(response, signal);
   if (publicCode === "hydrafusion_unavailable") {
     return {
       code: publicCode,
@@ -545,24 +549,36 @@ async function mapChatHttpError(response: Response): Promise<{
 
 async function readPublicErrorCode(
   response: Response,
+  signal: AbortSignal,
 ): Promise<AskStreamErrorEvent["code"] | null> {
+  if (response.body === null || signal.aborted) {
+    return null;
+  }
+  const reader = response.body.getReader();
+  let cancelled = false;
+  const cancelRead = (): void => {
+    cancelled = true;
+    // Cancel pending reads without waiting for the underlying source to finish cleanup.
+    void reader.cancel().catch(() => undefined);
+  };
+  const timeout = setTimeout(cancelRead, HTTP_ERROR_BODY_TIMEOUT_MS);
+  signal.addEventListener("abort", cancelRead, { once: true });
   try {
-    if (response.body === null) {
-      return null;
-    }
-    const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let body = "";
     let byteLength = 0;
     while (true) {
       const result = await reader.read();
+      if (cancelled) {
+        return null;
+      }
       if (result.done) {
         body += decoder.decode();
         break;
       }
       byteLength += result.value.byteLength;
       if (byteLength > 4_096) {
-        await reader.cancel();
+        cancelRead();
         return null;
       }
       body += decoder.decode(result.value, { stream: true });
@@ -574,6 +590,10 @@ async function readPublicErrorCode(
     return parsed.success ? parsed.data.code : null;
   } catch {
     return null;
+  } finally {
+    clearTimeout(timeout);
+    signal.removeEventListener("abort", cancelRead);
+    reader.releaseLock();
   }
 }
 

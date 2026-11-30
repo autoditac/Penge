@@ -87,10 +87,11 @@ are recorded in ADR-0036.
   The route consumes a strict `1.0` zod-validated event envelope for ordered
   text, sanitized tool activity, evidence, completion, and typed errors behind
   an injectable transport.
-  Text deltas are buffered into bounded live-region updates, while terminal
-  completion flushes remaining text and exposes typed assumptions and limits.
-  The screen-reader live region exists before the first delta, and retry or
-  reconnect resends the last submitted question rather than the editable draft.
+  Text deltas are buffered before they appear in the transcript.
+  A separate, persistent screen-reader live region announces each new chunk
+  without repeating the transcript, while terminal completion flushes remaining
+  text and exposes typed assumptions and limits.
+  Retry or reconnect resends the last submitted question rather than the editable draft.
   It keeps GitHub account linkage separate from model availability, rejects
   unknown major contracts and extra event fields, never persists transcripts,
   and does not call finance endpoints directly.
@@ -140,6 +141,8 @@ are recorded in ADR-0036.
   fail closed. Terminal events are delivered only after a clean stream end;
   a stream that remains open for 15 seconds after its terminal event is treated
   as interrupted.
+  Non-success HTTP responses fall back to their status if the bounded error
+  body does not finish within three seconds.
   Synthetic streams are available only through injected transports in tests.
   The fixed #346 protocol requires contiguous per-session sequence numbers,
   stable session/event IDs, and no events after a terminal completion/error;

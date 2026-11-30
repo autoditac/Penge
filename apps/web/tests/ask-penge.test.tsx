@@ -242,9 +242,11 @@ describe("AskPengePage", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Ask" }));
-    expect(screen.getByRole("status")).toHaveTextContent(/^$/);
+    expect(screen.getByRole("log", { name: "Answer updates" })).toHaveTextContent(/^$/);
     act(() => vi.advanceTimersByTime(120));
-    expect(screen.getByRole("status")).toHaveTextContent("synthetic household balance");
+    expect(screen.getByRole("log", { name: "Answer updates" })).toHaveTextContent(
+      "synthetic household balance",
+    );
 
     fireEvent.click(screen.getByRole("button", { name: /Open evidence sheet/i }));
     expect(screen.getByText("Synthetic Penge report lookup")).toBeInTheDocument();
@@ -528,7 +530,9 @@ describe("AskPengePage", () => {
 
       await startInjectedStream();
       expect(screen.getByText("Unsupported answer stream")).toBeInTheDocument();
-      expect(screen.getByRole("status")).toHaveTextContent("Validated partial answer.");
+      expect(screen.getByRole("list", { name: "Conversation transcript" })).toHaveTextContent(
+        "Validated partial answer.",
+      );
       if (isMobile) {
         await userEvent.click(screen.getByRole("button", { name: /Open evidence sheet/i }));
       } else {
@@ -682,7 +686,7 @@ describe("AskPengePage", () => {
       expect(screen.getByText("Exact Copilot Fusion model is unavailable")).toBeInTheDocument(),
     );
     expect(screen.getByText("Synthetic model-unavailable detail.")).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent(/^$/);
+    expect(screen.getByRole("log", { name: "Answer updates" })).toHaveTextContent(/^$/);
   });
 
   it("labels EUR and DKK as supported currencies, not as evidence", async () => {
@@ -866,7 +870,9 @@ describe("AskPengePage", () => {
       render(<AskPengePage authState="linked" modelAvailable transport={transport} />);
       fireEvent.click(screen.getByRole("button", { name: "Ask" }));
       expect(screen.getByText("Unsupported answer stream")).toBeInTheDocument();
-      expect(screen.getByRole("status")).toHaveTextContent("Validated partial.");
+      expect(screen.getByRole("list", { name: "Conversation transcript" })).toHaveTextContent(
+        "Validated partial.",
+      );
       const bufferTimerIndex = setTimeoutSpy.mock.calls.findIndex(([, delay]) => delay === 120);
       expect(bufferTimerIndex).toBeGreaterThanOrEqual(0);
       const bufferTimer = setTimeoutSpy.mock.results[bufferTimerIndex]?.value;
@@ -980,35 +986,16 @@ describe("AskPengePage", () => {
       expect(bufferTimerIndex).toBeGreaterThanOrEqual(0);
       const bufferTimer = setTimeoutSpy.mock.results[bufferTimerIndex]?.value;
       expect(bufferTimer).toBeDefined();
-      expect(screen.getByRole("status")).toHaveTextContent(/^$/);
+      expect(screen.getByRole("log", { name: "Answer updates" })).toHaveTextContent(/^$/);
       act(() => vi.advanceTimersByTime(119));
-      expect(screen.getByRole("status")).toHaveTextContent(/^$/);
+      expect(screen.getByRole("log", { name: "Answer updates" })).toHaveTextContent(/^$/);
 
       fireEvent.click(screen.getByRole("button", { name: "Stop" }));
-      expect(screen.getByRole("status")).toHaveTextContent("Buffered answer.");
+      expect(screen.getByRole("log", { name: "Answer updates" })).toHaveTextContent(
+        "Buffered answer.",
+      );
       expect(clearTimeoutSpy).toHaveBeenCalledWith(bufferTimer);
       unmount();
-
-      const timed = render(
-        <AskPengePage
-          authState="linked"
-          modelAvailable
-          transport={createImmediateTransport([
-            {
-              ...envelope(0),
-              type: "text",
-              id: "timed-buffer",
-              stream: "answer",
-              delta: "Timed flush.",
-              source: "assistant",
-            },
-          ])}
-        />,
-      );
-      fireEvent.click(screen.getByRole("button", { name: "Ask" }));
-      act(() => vi.advanceTimersByTime(120));
-      expect(screen.getByRole("status")).toHaveTextContent("Timed flush.");
-      timed.unmount();
 
       const pending = render(
         <AskPengePage
@@ -1042,6 +1029,61 @@ describe("AskPengePage", () => {
     }
   });
 
+  it("announces only each new timed chunk while the transcript accumulates", () => {
+    vi.useFakeTimers();
+    try {
+      let emit: (event: AskStreamEvent) => void = () => undefined;
+      const transport: AskTransport = {
+        start: () => ({
+          stop: async () => undefined,
+          close: () => undefined,
+          subscribe: (listener) => {
+            emit = listener;
+            return () => undefined;
+          },
+        }),
+      };
+      render(<AskPengePage authState="linked" modelAvailable transport={transport} />);
+      const log = screen.getByRole("log", { name: "Answer updates" });
+      const transcript = screen.getByRole("list", { name: "Conversation transcript" });
+      expect(log).toHaveTextContent(/^$/);
+      expect(log).toHaveAttribute("aria-live", "polite");
+      expect(log).toHaveAttribute("aria-relevant", "additions");
+      expect(transcript).not.toHaveAttribute("aria-live");
+      fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+
+      const flush = (sequence: number, delta: string): void => {
+        act(() => {
+          emit({
+            ...envelope(sequence),
+            type: "text",
+            id: `announcement-${sequence}`,
+            stream: "answer",
+            delta,
+            source: "assistant",
+          });
+          vi.advanceTimersByTime(120);
+        });
+      };
+      flush(0, "First paragraph.");
+      const firstAddition = log.firstChild;
+      expect(log).toHaveTextContent(/^First paragraph\.$/);
+
+      flush(1, " Second paragraph.");
+      expect(screen.getByRole("log", { name: "Answer updates" })).toBe(log);
+      expect(log).toHaveTextContent(/^Second paragraph\.$/);
+      expect(log.firstChild).not.toBe(firstAddition);
+      expect(transcript).toHaveTextContent("First paragraph. Second paragraph.");
+
+      const secondAddition = log.firstChild;
+      flush(2, " Second paragraph.");
+      expect(log.firstChild).not.toBe(secondAddition);
+      expect(log).toHaveTextContent(/^Second paragraph\.$/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("flushes buffered text and renders typed assumptions on completion", async () => {
     render(
       <AskPengePage
@@ -1071,7 +1113,9 @@ describe("AskPengePage", () => {
     );
 
     await startInjectedStream();
-    expect(screen.getByRole("status")).toHaveTextContent("Terminal answer.");
+    expect(screen.getByRole("log", { name: "Answer updates" })).toHaveTextContent(
+      "Terminal answer.",
+    );
     await userEvent.click(screen.getByRole("button", { name: /Open evidence sheet/i }));
     expect(screen.getByText("Assumptions and limits")).toBeInTheDocument();
     expect(screen.getByText(/Synthetic timestamps are treated as current/)).toBeInTheDocument();

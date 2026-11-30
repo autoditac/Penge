@@ -549,6 +549,38 @@ describe("Ask Penge live client", () => {
     });
   });
 
+  it("cancels a stalled HTTP error body and exposes the known status fallback", async () => {
+    vi.useFakeTimers();
+    try {
+      const cancel = vi.fn(() => new Promise<void>(() => undefined));
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(
+            new TextEncoder().encode(
+              JSON.stringify({ code: "hydrafusion_unavailable", message: "Synthetic body" }),
+            ),
+          );
+        },
+        cancel,
+      });
+      const fetchMock = vi.fn<FetchLike>().mockResolvedValue(new Response(body, { status: 429 }));
+      const client = createAskChatClient(baseUrl, fetchMock, currentLocation);
+      const listener = vi.fn();
+      client.transport.start({ question: "Synthetic question" }).subscribe(listener);
+
+      await vi.advanceTimersByTimeAsync(2_999);
+      expect(listener).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(cancel).toHaveBeenCalledOnce();
+      expect(body.locked).toBe(false);
+      expect(listener).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ type: "error", code: "rate_limit", retryable: true }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("reports disconnects before a terminal event but not local aborts", async () => {
     const fetchMock = vi.fn().mockResolvedValue(streamResponse([]));
     const client = createAskChatClient(baseUrl, asFetch(fetchMock), currentLocation);

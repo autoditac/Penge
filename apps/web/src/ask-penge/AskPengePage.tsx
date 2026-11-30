@@ -157,6 +157,7 @@ function AskPengeWorkbench({
 }: AskPengeWorkbenchProps): React.JSX.Element {
   const [events, setEvents] = useState<readonly AskStreamEvent[]>([]);
   const [answer, setAnswer] = useState<string>("");
+  const [announcement, setAnnouncement] = useState<{ id: number; text: string } | null>(null);
   const [draft, setDraft] = useState<string>(
     "Which balances and tax-check items need a fresh review before the next quarter?",
   );
@@ -176,6 +177,7 @@ function AskPengeWorkbench({
   const answerRef = useRef<string>("");
   const answerBufferRef = useRef<string>("");
   const answerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const announcementIdRef = useRef(0);
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("md"));
   const canAsk =
@@ -202,10 +204,12 @@ function AskPengeWorkbench({
       return;
     }
 
-    answerRef.current += answerBufferRef.current;
+    const chunk = answerBufferRef.current;
+    answerRef.current += chunk;
     answerBufferRef.current = "";
     if (publish) {
       setAnswer(answerRef.current);
+      setAnnouncement({ id: ++announcementIdRef.current, text: chunk });
     }
   }
 
@@ -266,6 +270,7 @@ function AskPengeWorkbench({
     answerRef.current = "";
     answerBufferRef.current = "";
     setAnswer("");
+    setAnnouncement(null);
     setEvents([]);
     setStreamState("streaming");
     setStreamError(null);
@@ -594,47 +599,47 @@ function AskPengeWorkbench({
                       </Box>
                     </ListItem>
                   )}
-                  <ListItem disablePadding>
-                    <Paper
-                      component="div"
-                      role="status"
-                      aria-live="polite"
-                      aria-atomic="false"
-                      variant="outlined"
-                      sx={
-                        answer.length === 0
-                          ? {
-                              position: "absolute",
-                              width: 1,
-                              height: 1,
-                              p: 0,
-                              m: -1,
-                              overflow: "hidden",
-                              clip: "rect(0, 0, 0, 0)",
-                              whiteSpace: "nowrap",
-                              border: 0,
-                            }
-                          : {
-                              width: "100%",
-                              minWidth: 0,
-                              p: 1.5,
-                              borderRadius: 2,
-                              bgcolor: "background.paper",
-                              borderColor: "rgba(45, 212, 191, 0.25)",
-                              "@media (prefers-reduced-motion: reduce)": {
-                                transition: "none",
-                              },
-                            }
-                      }
-                    >
-                      <Typography
-                        sx={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", lineHeight: 1.6 }}
+                  {answer.length > 0 && (
+                    <ListItem disablePadding>
+                      <Paper
+                        variant="outlined"
+                        sx={{
+                          width: "100%",
+                          minWidth: 0,
+                          p: 1.5,
+                          borderRadius: 2,
+                          bgcolor: "background.paper",
+                          borderColor: "rgba(45, 212, 191, 0.25)",
+                          "@media (prefers-reduced-motion: reduce)": {
+                            transition: "none",
+                          },
+                        }}
                       >
-                        {answer}
-                      </Typography>
-                    </Paper>
-                  </ListItem>
+                        <Typography
+                          sx={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", lineHeight: 1.6 }}
+                        >
+                          {answer}
+                        </Typography>
+                      </Paper>
+                    </ListItem>
+                  )}
                 </List>
+                <Box
+                  role="log"
+                  aria-label="Answer updates"
+                  aria-live="polite"
+                  aria-relevant="additions"
+                  sx={{
+                    position: "absolute",
+                    width: "1px",
+                    height: "1px",
+                    overflow: "hidden",
+                    clipPath: "inset(50%)",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {announcement !== null && <span key={announcement.id}>{announcement.text}</span>}
+                </Box>
 
                 <Box component="form" onSubmit={submitQuestion}>
                   <Stack spacing={1.25}>

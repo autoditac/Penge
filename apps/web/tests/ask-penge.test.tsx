@@ -813,6 +813,37 @@ describe("AskPengePage", () => {
     expect(screen.queryByText("Answer ready")).not.toBeInTheDocument();
   });
 
+  it("only enables Reconnect while the backend and linked account are ready", async () => {
+    const transport = createImmediateTransport([
+      {
+        ...envelope(0),
+        type: "error",
+        id: "interrupted",
+        code: "session_interrupted",
+        message: "Synthetic connection interruption.",
+        retryable: true,
+      },
+    ]);
+    const start = vi.spyOn(transport, "start");
+    const props = { transport, authState: "linked" as const, modelAvailable: true };
+    const { rerender } = render(<AskPengePage {...props} />);
+    await startInjectedStream();
+    const reconnect = screen.getByRole("button", { name: "Reconnect" });
+    expect(reconnect).toBeEnabled();
+
+    rerender(<AskPengePage {...props} serviceState="loading" />);
+    expect(reconnect).toBeDisabled();
+    rerender(<AskPengePage {...props} authState="expired" />);
+    expect(reconnect).toBeDisabled();
+    fireEvent.click(reconnect);
+    expect(start).toHaveBeenCalledOnce();
+
+    rerender(<AskPengePage {...props} />);
+    expect(reconnect).toBeEnabled();
+    await userEvent.click(reconnect);
+    expect(start).toHaveBeenCalledTimes(2);
+  });
+
   it.each([
     ["auth_expired", "GitHub session expired"],
     ["rate_limit", "Chat limit reached"],

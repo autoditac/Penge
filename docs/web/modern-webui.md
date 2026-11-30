@@ -146,6 +146,8 @@ are recorded in ADR-0036.
   The chat request waits up to 30 seconds for headers and up to 135 seconds
   without data before a terminal event.
   Both timeouts report an interruption with **Reconnect**, not cancellation.
+  **Reconnect** uses the same identity, model, and service readiness gates
+  as **Ask**.
   Synthetic streams are available only through injected transports in tests.
   The fixed #346 protocol requires contiguous per-session sequence numbers,
   stable session/event IDs, and no events after a terminal completion/error;

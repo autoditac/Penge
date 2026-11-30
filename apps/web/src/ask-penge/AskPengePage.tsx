@@ -519,7 +519,7 @@ function AskPengeWorkbench({
                 <Button
                   color="inherit"
                   size="small"
-                  disabled={submittedQuestion === ""}
+                  disabled={!canAsk || submittedQuestion === ""}
                   onClick={() => startSession(submittedQuestion)}
                 >
                   Reconnect
@@ -527,8 +527,10 @@ function AskPengeWorkbench({
               }
               sx={{ borderRadius: 2 }}
             >
-              Connection interrupted. Reconnect to start a new bounded session; no transcript was
-              persisted.
+              {canAsk
+                ? "Connection interrupted. Reconnect to start a new bounded session."
+                : "Connection interrupted. Reconnect once your account and the chat service are ready."}{" "}
+              No transcript was persisted.
             </Alert>
           ) : null}
 

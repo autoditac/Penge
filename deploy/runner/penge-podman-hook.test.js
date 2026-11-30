@@ -2,7 +2,7 @@
 
 const assert = require('node:assert/strict');
 const { mock, test } = require('node:test');
-const { mounts, validateContainer } = require('./penge-podman-hook');
+const { imageReference, mounts, validateContainer } = require('./penge-podman-hook');
 
 const image = 'ubuntu:24.04@sha256:example';
 
@@ -23,6 +23,15 @@ for (const [field, value] of [
 
 test('rejects an unexpected or mutable image', () => {
   assert.throws(() => validateContainer({ image: 'ubuntu:24.04' }, image));
+});
+
+test('resolves only the pinned job and service images to Docker Hub', () => {
+  const ubuntu = 'ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b';
+  const postgres = 'postgres:17-alpine@sha256:c7526c0f6c3f30260a563d7bcf8ad778effac59a44f8ffa86678c35418338609';
+  assert.equal(imageReference(ubuntu), `docker.io/library/${ubuntu}`);
+  assert.equal(imageReference(postgres), `docker.io/library/${postgres}`);
+  assert.throws(() => imageReference('postgres:17-alpine'));
+  assert.throws(() => imageReference('example.com/postgres:17-alpine'));
 });
 
 test('rejects mounting runner credentials or arbitrary host paths', () => {

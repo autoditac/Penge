@@ -76,6 +76,11 @@ function validateContainer(container, image) {
   if (container.portMappings?.length) throw new Error('Published ports are not supported');
 }
 
+function imageReference(image) {
+  if (image !== jobImage && image !== postgres) throw new Error('Unexpected image');
+  return `docker.io/library/${image}`;
+}
+
 function remove(state) {
   if (!state || !networkPattern.test(state.network)) throw new Error('Invalid job state');
   for (const id of [state.container, ...(state.services || [])].filter(Boolean)) {
@@ -121,7 +126,7 @@ function prepare(input) {
     state.container = command([
       'create', '--label', instanceLabel, '--label', `penge.runner.job=${network}`, '--network', network,
       ...mountArgs, '--workdir', container.workingDirectory, '--entrypoint', 'tail',
-      container.image, '-f', '/dev/null',
+      imageReference(container.image), '-f', '/dev/null',
     ]);
     command(['start', state.container]);
     for (const service of services) {
@@ -132,7 +137,7 @@ function prepare(input) {
       const args = ['create', '--label', instanceLabel, '--label', `penge.runner.job=${network}`, '--network', network,
         '--network-alias', 'postgres', '--tmpfs', '/var/lib/postgresql/data:rw,noexec,nosuid,size=1g'];
       for (const key of keys) args.push('--env', key);
-      args.push(service.image);
+      args.push(imageReference(service.image));
       const id = command(args, { env: { ...process.env, ...env } });
       state.services.push(id);
       command(['start', id]);
@@ -202,4 +207,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { mounts, runStep, validateContainer };
+module.exports = { imageReference, mounts, runStep, validateContainer };

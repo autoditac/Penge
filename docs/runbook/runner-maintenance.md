@@ -54,6 +54,8 @@ verify runner isolation, workflow compatibility and rollout gates separately.
 Its currently installed hook is versioned in `deploy/runner/penge-podman-hook.js`.
 It is tied to the test host's runner path and supports only the pinned job image
 and one PostgreSQL service; it is not a general-purpose container hook.
+It resolves those allowlisted digest references to `docker.io/library/` explicitly,
+so cold caches do not depend on interactive short-name resolution.
 Run `just ci-podman-hook-test` for its focused tests.
 The host runs the existing unprivileged workspace cleanup through
 `penge-podman-workspace-gc.timer`, using the Podman runner's own root.

@@ -60,8 +60,9 @@ def test_nested_runtime_probe_checks_private_namespaces(tmp_path: Path) -> None:
         (".github/workflows/runner-maintenance.yml", "Test API image imports", "image-probe"),
     ],
 )
+@pytest.mark.parametrize("valid_checksum", [True, False])
 def test_nested_api_import_runs_without_writable_cgroupfs(
-    tmp_path: Path, path: str, step_name: str, job: str | None
+    tmp_path: Path, path: str, step_name: str, job: str | None, valid_checksum: bool
 ) -> None:
     config = yaml.safe_load((ROOT / path).read_text())
     steps = config["runs"]["steps"] if job is None else config["jobs"][job]["steps"]
@@ -73,13 +74,31 @@ def test_nested_api_import_runs_without_writable_cgroupfs(
         'if [[ " $* " == *" run "* ]]; then\n'
         '  [[ " $* " == *" --cgroups=disabled "* ]] || exit 126\n'
         '  [[ " $* " == *" --network none "* ]] || exit 1\n'
-        '  [[ " $* " == *" import penge.api.app; "* ]] || exit 1\n'
+        '  [[ " $* " == *"import penge.api.app;"* ]] || exit 1\n'
+        '  [[ " $* " == *"socket.if_nameindex()"* ]] || exit 1\n'
+        '  [[ " $* " == *" --runtime=$HOME/bin/crun "* ]] || exit 1\n'
+        '  [[ " $* " == *" --uidmap=0:0:65536 "* && " $* " == *" --pid=private "* ]]\n'
+        '  [[ " $* " == *"source=$HOME/empty-proc,destination=/proc,ro"* ]]\n'
+        '  [[ " $* " == *"source=$HOME/empty-pts,destination=/dev/pts,ro"* ]]\n'
+        '  [[ " $* " == *"source=$HOME/empty-cgroup,destination=/sys/fs/cgroup,ro"* ]]\n'
+        '  [[ -d "$HOME/empty-proc" && -z "$(ls -A "$HOME/empty-proc")" ]]\n'
+        '  [[ -d "$HOME/empty-pts" && -z "$(ls -A "$HOME/empty-pts")" ]]\n'
+        '  [[ -d "$HOME/empty-cgroup" && -z "$(ls -A "$HOME/empty-cgroup")" ]]\n'
         '  [[ "$CONTAINERS_CONF_OVERRIDE" == "$HOME/.config/containers/containers.conf" ]]\n'
         '  grep -qx "default_sysctls = \\[\\]" "$CONTAINERS_CONF_OVERRIDE"\n'
         '  echo checked > "$CHECK_FILE"\n'
         "fi\n"
     )
     binary.chmod(0o755)
+    curl = tmp_path / "curl"
+    curl.write_text('#!/usr/bin/env bash\nprintf fake > "$3"\n')
+    curl.chmod(0o755)
+    sha256sum = tmp_path / "sha256sum"
+    sha256sum.write_text(
+        '#!/usr/bin/env bash\ngrep -q "^8cacae171bb0e5f9"\n'
+        f"exit {0 if valid_checksum else 1}\n"
+    )
+    sha256sum.chmod(0o755)
     check_file = tmp_path / "checked"
     env = dict(
         os.environ,
@@ -89,10 +108,19 @@ def test_nested_api_import_runs_without_writable_cgroupfs(
         CHECK_FILE=str(check_file),
     )
     result = subprocess.run(  # noqa: S603 - script is the repository's own workflow action
-        ["/bin/bash", "-c", step["run"]], env=env, text=True, capture_output=True, check=False
+        ["/bin/bash", "-c", step["run"]],
+        cwd=ROOT,
+        env=env,
+        text=True,
+        capture_output=True,
+        check=False,
     )
-    assert result.returncode == 0, result.stderr
-    assert check_file.read_text().strip() == "checked"
+    if valid_checksum:
+        assert result.returncode == 0, result.stderr
+        assert check_file.read_text().strip() == "checked"
+    else:
+        assert result.returncode != 0
+        assert not check_file.exists()
 
 
 @pytest.mark.parametrize(

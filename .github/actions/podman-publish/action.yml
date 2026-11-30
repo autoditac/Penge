@@ -41,11 +41,7 @@ runs:
         podman --storage-driver=vfs build --layers=false --isolation=chroot --network=host \
           -f "apps/${APP}/Containerfile" -t "localhost/penge-publish:${APP}" .
         if [[ "$APP" == api ]]; then
-          mkdir -p "$HOME/.config/containers"
-          printf '[containers]\ndefault_sysctls = []\n' > "$HOME/.config/containers/containers.conf"
-          CONTAINERS_CONF_OVERRIDE="$HOME/.config/containers/containers.conf" \
-            podman --storage-driver=vfs run --rm --cgroups=disabled --network none "localhost/penge-publish:${APP}" \
-            python -c "import penge.api.app; print('api import OK')"
+          bash scripts/ci-nested-api-import.sh "localhost/penge-publish:${APP}"
         fi
 
     - name: Login and push image

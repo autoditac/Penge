@@ -275,7 +275,7 @@ jobs:
           set -euo pipefail
           export DEBIAN_FRONTEND=noninteractive
           apt-get update
-          apt-get install -y --no-install-recommends podman ca-certificates uidmap git
+          apt-get install -y --no-install-recommends podman ca-certificates uidmap git curl
           printf 'root:1:65535\n' > /etc/subuid
           printf 'root:1:65535\n' > /etc/subgid
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -293,11 +293,7 @@ jobs:
         env:
           HOME: /tmp/nested-podman
         run: |
-          mkdir -p "$HOME/.config/containers"
-          printf '[containers]\ndefault_sysctls = []\n' > "$HOME/.config/containers/containers.conf"
-          CONTAINERS_CONF_OVERRIDE="$HOME/.config/containers/containers.conf" \
-            podman --storage-driver=vfs run --rm --cgroups=disabled --network none localhost/penge-probe:api \
-            python -c "import penge.api.app; print('api import OK')"
+          bash scripts/ci-nested-api-import.sh localhost/penge-probe:api
 
   pytest-probe:
     if: inputs.probe == 'pytest'

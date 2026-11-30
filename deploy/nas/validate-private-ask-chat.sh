@@ -437,16 +437,23 @@ for privilege_role in "${privilege_roles[@]}"; do
     || fail "chat database privilege target differs from the created role"
 done
 
-if ! uv run --no-project python - "$db_template" "$guard_name" "$created_role" "$role_creation" <<'PY'
+if ! uv run --no-project python - "$db_template" "$guard_name" "$created_role" <<'PY'
 import re
 import sys
 from pathlib import Path
 
-path, database, role, role_creation = sys.argv[1:]
+path, database, role = sys.argv[1:]
 sql = "\n".join(
     line for line in Path(path).read_text().splitlines()
     if not line.lstrip().startswith("--")
 )
+role_creation_lines = [
+    line for line in sql.splitlines()
+    if re.match(r"^CREATE\s+ROLE\s+", line, re.IGNORECASE)
+]
+if len(role_creation_lines) != 1:
+    raise SystemExit("exactly one role creation statement is required")
+role_creation = role_creation_lines[0]
 schemas = re.findall(
     rf"(?m)^GRANT USAGE ON SCHEMA ([a-z_][a-z0-9_]*) TO {re.escape(role)};$",
     sql,

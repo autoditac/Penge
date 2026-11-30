@@ -933,6 +933,22 @@ def test_ready_validator_allows_role_password_as_scram_verifier(tmp_path: Path) 
             f"{_SAFE_ROLE_CREATION};", f"{_SAFE_ROLE_CREATION} PASSWORD {_SYNTHETIC_SCRAM};"
         )
     )
+    uv_binary = shutil.which("uv")
+    assert uv_binary is not None
+    commands = tmp_path / "commands"
+    commands.mkdir()
+    uv_guard = commands / "uv"
+    uv_guard.write_text(
+        "#!/bin/sh\n"
+        "for argument do\n"
+        '  case "$argument" in\n'
+        '    *SCRAM-SHA-256*) echo "password verifier exposed in argv" >&2; exit 91 ;;\n'
+        "  esac\n"
+        "done\n"
+        'exec "$UV_REAL_EXEC" "$@"\n'
+    )
+    uv_guard.chmod(0o700)
+    env = {**env, "UV_REAL_EXEC": uv_binary, "PATH": f"{commands}:{env['PATH']}"}
 
     accepted = subprocess.run(  # noqa: S603  # Temporary validator copy under test.
         [validator, "--ready"], capture_output=True, check=False, env=env, text=True
@@ -940,6 +956,7 @@ def test_ready_validator_allows_role_password_as_scram_verifier(tmp_path: Path) 
 
     assert "explicitly deny privileged and inherited attributes" not in accepted.stderr
     assert "exact approved database privilege shape" not in accepted.stderr
+    assert "password verifier exposed in argv" not in accepted.stderr
     assert "requires reviewed container connectivity and isolation evidence" in accepted.stderr
 
 

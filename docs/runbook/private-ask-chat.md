@@ -242,6 +242,7 @@ Provision, migrate, back up, restore, and roll back this dedicated OAuth databas
 The dedicated migration entry point is `apps/chat/alembic.ini`.
 The long-lived container reads `PENGE_CHAT_DATABASE_URL_FILE` as `penge_chat_oauth`; a one-shot migration runner reads the distinct `PENGE_CHAT_MIGRATION_DATABASE_URL_FILE`, and the finance MCP reads the separate `PENGE_DB_URL_FILE`.
 Never mount or inherit the migration-owner credential in the long-lived chat container.
+The validator reads the role statement from the protected SQL file; never pass password verifiers in process arguments or record them in evidence.
 
 The deployment order is:
 

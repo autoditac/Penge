@@ -3945,8 +3945,13 @@
 
 
 <h1 id="runner-maintenance-gh-runner-ubuntu">Runner maintenance (<code>gh-runner-ubuntu</code>)<a class="headerlink" href="#runner-maintenance-gh-runner-ubuntu" title="Permanent link">&para;</a></h1>
-<p>Operational procedures for the self-hosted GitHub Actions runner that builds
-Penge's container images. Its root filesystem is ~29 GB, which is enough for CI only
+<p>CI and release jobs use GitHub-hosted runners.
+This runbook describes the legacy self-hosted Docker VM, not the NAS Podman runners.
+The maintenance workflow is manual-only and targets the <code>ubuntu-vm</code> label.
+The ECB import remains self-hosted because its database may be private; do not
+expose the database to GitHub-hosted runners without a separate networking decision.</p>
+<p>These are operational procedures for the former self-hosted GitHub Actions
+runner that built Penge's container images. Its root filesystem is ~29 GB, which is enough for CI only
 if Docker's growth is actively bounded.</p>
 <h2 id="the-failure-mode">The failure mode<a class="headerlink" href="#the-failure-mode" title="Permanent link">&para;</a></h2>
 <p>CI builds images with <code>docker/setup-buildx-action</code>. The action starts a
@@ -4006,7 +4011,7 @@ recovered only 1.58 GB until the containers themselves were removed.</p>
 <tr>
 <td>Manual sweep</td>
 <td><code>runner-maintenance.yml</code></td>
-<td>Daily belt-and-braces run plus a dry-runnable <code>workflow_dispatch</code> lever.</td>
+<td>Dry-runnable <code>workflow_dispatch</code> lever for the legacy Docker VM.</td>
 </tr>
 </tbody>
 </table>

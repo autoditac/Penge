@@ -1,0 +1,4138 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Private personal-finance & FIRE-modeling platform">
+      
+      
+      
+        <link rel="canonical" href="https://autoditac.github.io/Penge/runbook/private-ask-chat/">
+      
+      
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+    
+    
+      
+        <title>Private Ask Penge chat deployment - Penge</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.ec1eaa64.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#private-ask-penge-chat-deployment" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Penge" class="md-header__button md-logo" aria-label="Penge" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Penge
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Private Ask Penge chat deployment
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/autoditac/Penge" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    autoditac/Penge
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Penge" class="md-nav__button md-logo" aria-label="Penge" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    Penge
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/autoditac/Penge" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    autoditac/Penge
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../architecture/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Architecture
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../connectors/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Connectors
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Connectors
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../connectors/ecb_fx/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ECB daily FX rates
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../connectors/merchant-reference/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Public merchant reference index
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../connectors/gls/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    GLS Bank (Enable Banking)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../connectors/evangelische-bank/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evangelische Bank (Enable Banking)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../connectors/paypal/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    PayPal Germany (Enable Banking)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../connectors/lunar/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Lunar (Enable Banking)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../connectors/growney/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Growney / Sutor Bank (PDF)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../connectors/pfa/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    PFA pension (PDF)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../connectors/nordnet/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Nordnet (DK CSV)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../connectors/abis/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Skat ABIS list
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../connectors/manual/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Manual entries
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Analytics
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Analytics
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dbt/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    dbt
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../analytics/returns/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Returns engine (TWR/MWR)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+          
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../api/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Web
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_5" id="__nav_5_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Web
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../web/modern-webui/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Modern WebUI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../web/ask-penge-product-brief/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Ask Penge product brief
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/household/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Household categorization API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/household-reporting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Household reporting API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MCP
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    MCP
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mcp/tools/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Tool reference
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mcp/source-coverage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Source coverage contract
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mcp/evals/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Golden evals
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Simulation
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Simulation
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../sim/personas/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Personas
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../sim/user-stories/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    User stories
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../sim/return-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Return model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../sim/assumptions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Investment assumptions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../sim/registry/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Assumption registry
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../sim/snapshot/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Planning snapshot
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../sim/spending/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Spending model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../sim/planning-outputs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Planning outputs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" >
+        
+          
+          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Tax
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_8">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Tax
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../tax/dk/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    DK
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../tax/de/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    DE
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../tax/dk-refresh-checklist/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    DK Refresh Checklist
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_9" >
+        
+          
+          <label class="md-nav__link" for="__nav_9" id="__nav_9_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runbook
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_9">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Runbook
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../chat-runtime/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Chat runtime
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../monthly-ritual/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Monthly ritual (1-hour close)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../household-integration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Household integration verification
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../monthly-report/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Monthly automated report
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../enable-banking-consent/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Enable Banking consent (production)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../web/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Web dashboard
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../container-images/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Container images
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dependency-updates/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dependency updates
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../runner-maintenance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runner maintenance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../nas-deploy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    NAS deploy and rollback
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../abis-yearly-refresh/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ABIS yearly refresh
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../branch-protection/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Branch protection
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../vault-watcher/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Vault watcher
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../healthchecks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Healthchecks (Uptime Kuma + Sentry)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../backup-restore/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Encrypted backups
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../restore-log/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Restore drill log
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_10" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../decisions/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Decisions
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_10" id="__nav_10_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_10_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_10">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Decisions
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0001-self-hosted-postgres-duckdb-stack/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0001 Self-hosted Postgres + DuckDB stack
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0002-custom-monorepo-over-off-the-shelf-pfm/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0002 Custom monorepo over off-the-shelf PFM
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0003-hybrid-ingestion-psd2-and-csv-pdf/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0003 Hybrid ingestion (PSD2 + CSV/PDF)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0004-eur-and-dkk-shown-in-parallel/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0004 EUR and DKK shown in parallel
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0005-llm-access-via-mcp-only/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0005 LLM access via MCP only
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0006-trunk-based-conventional-commits-adrs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0006 Trunk-based + Conventional Commits + ADRs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0007-initial-relational-data-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0007 Initial relational data model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0008-nordnet-account-modelling/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0008 Nordnet account modelling
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0009-abis-list-and-instrument-tax-treatment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0009 ABIS list & instrument tax treatment
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0010-sim-return-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0010 Simulation return model: historical block-bootstrap
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0011-sim-cashflow-engine/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0011 Simulation cashflow engine: deterministic projection
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0012-sim-goal-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0012 FIRE goal evaluation model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0013-sim-tax-overlay/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0013 Simulation tax overlay
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0014-sim-montecarlo-runner/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0014 Monte-Carlo FIRE runner
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0015-sim-scenario-engine/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0015 Scenario engine
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0016-tax-lot-tracker/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0016 Tax-lot tracker (gennemsnitsmetoden)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0017-lagerbeskatning-calculator/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0017 Lagerbeskatning calculator
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0018-aktiesparekonto-handling/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0018 Aktiesparekonto handling
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0019-pal-skat-tracking/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0019 PAL-skat tracking
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0020-skat-report-generator/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0020 SKAT report generator
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0021-de-vorabpauschale/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0021 DE Vorabpauschale calculator
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0022-web-projection-dashboard/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0022 Streamlit projection dashboard tab
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0023-mcp-server-architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0023 MCP server architecture (TypeScript skeleton)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0024-vault-layout/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0024 Vault layout
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0025-encrypted-backups/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0025 Encrypted backups: age + Parquet snapshots
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0026-retire-gocardless-for-enable-banking/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0026 Retire GoCardless; standardize on Enable Banking
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0027-liquid-depot-simulation-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0027 Liquid depot simulation model (ASK + frie midler)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0032-household-real-estate-tax-context-source-assumptions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0032 Household real-estate, tax context, and source-backed assumptions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0033-reporting-first-react-webui/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0033 Reporting-first React WebUI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0034-application-container-images/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0034 Application container images
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0035-fastapi-read-api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0035 FastAPI read API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0036-webui-frontend-stack/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0036 WebUI frontend stack
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0037-staged-import-sessions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0037 Staged import sessions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0038-import-mapping-suggestions-via-mcp/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0038 Import mapping suggestions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0039-returns-engine-twr-mwr/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0039 Returns engine (TWR/MWR)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0040-in-app-enable-banking-consent-flow/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0040 In-app Enable Banking consent flow
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0045-mui-core-webui-design-system/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0045 MUI Core WebUI design system
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0046-scheduled-enable-banking-net-worth-refresh/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0046 Scheduled Enable Banking net-worth refresh
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/adr-template/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR template
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0050-audited-household-categorization/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0050 Audited household categorization
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0051-public-merchant-reference-index/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0051 Public merchant reference index
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0052-household-reporting-projection/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0052 Household income and expense reporting projection
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0055-isolated-multi-user-chat-runtime/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0055 Isolated multi-user chat runtime
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../privacy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Privacy
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../terms/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Terms
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#current-status-blocked-and-fail-closed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Current status: blocked and fail closed
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+    <a href="https://github.com/autoditac/Penge/edit/main/docs/runbook/private-ask-chat.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
+    </a>
+  
+  
+
+
+<h1 id="private-ask-penge-chat-deployment">Private Ask Penge chat deployment<a class="headerlink" href="#private-ask-penge-chat-deployment" title="Permanent link">&para;</a></h1>
+<p>This runbook owns only packaging, deployment, and acceptance for the private Ask Penge chat in #342.
+Application, WebUI, MCP source-coverage, and foundational security contracts belong to #343–#346.
+See <a href="../../decisions/0054-private-ask-chat-deployment/">ADR-0054</a>.</p>
+<h2 id="current-status-blocked-and-fail-closed">Current status: blocked and fail closed<a class="headerlink" href="#current-status-blocked-and-fail-closed" title="Permanent link">&para;</a></h2>
+<p>Do not deploy the chat from this branch.</p>
+<ul>
+<li><code>apps/chat</code> exists, but its container image and <code>apps/chat/Containerfile</code> do not.</li>
+<li><code>deploy/nas/penge-chat.container.in</code> is intentionally non-loadable.</li>
+<li><code>deploy/nas/penge-chat.nginx.conf.in</code> is intentionally non-loadable.</li>
+<li><code>deploy/nas/penge-chat-db-role.sql.in</code> is intentionally non-executable.</li>
+<li>The active nginx configuration returns <code>404</code> for exactly <code>/ask</code> and the bounded <code>/ask/</code> prefix.
+  Both closed blocks disable access and error logging, so a late or replayed OAuth callback cannot write its <code>code</code> or <code>state</code> to nginx logs while the route is closed.</li>
+<li><code>deploy/nas/validate-private-ask-chat.sh --ready</code> must fail while any <code>@@...@@</code> token remains.</li>
+<li>Even with all tokens resolved, <code>--ready</code> fails until container connectivity and isolation evidence are reviewed.</li>
+<li>
+<h1 id="346-has-fixed-the-backend-environment-and-credential-file-names-recorded-below-immutable-oauth2-proxy-subject-extraction-and-the-nginx-mounted-secret-include-mechanism-remain-unproven-so-their-activation-tokens-stay-unresolved">346 has fixed the backend environment and credential-file names recorded below; immutable oauth2-proxy subject extraction and the nginx mounted-secret include mechanism remain unproven, so their activation tokens stay unresolved.<a class="headerlink" href="#346-has-fixed-the-backend-environment-and-credential-file-names-recorded-below-immutable-oauth2-proxy-subject-extraction-and-the-nginx-mounted-secret-include-mechanism-remain-unproven-so-their-activation-tokens-stay-unresolved" title="Permanent link">&para;</a></h1>
+</li>
+<li>The agreed external API base is <code>/ask/api/</code>, with <code>VITE_PENGE_CHAT_BASE_URL=/ask/api/</code>; <code>PENGE_CHAT_PUBLIC_API_BASE</code> is the external HTTPS URL ending in <code>/ask/api/</code>, while <code>PENGE_CHAT_PUBLIC_APP_ORIGIN</code> is the HTTPS origin only.</li>
+<li>Internal routes are <code>GET /v1/auth/status</code>, <code>GET /oauth/github/start</code>, <code>GET /oauth/github/callback</code>, <code>DELETE /v1/auth/github</code>, <code>POST /v1/chat</code> (SSE), <code>POST /v1/chat/stop</code>, and quota-free <code>/health</code>.</li>
+<li>The external OAuth callback must remain <code>/ask/api/oauth/github/callback</code>; the web SPA retains <code>/ask</code>, only <code>/ask/api/</code> proxies to chat with the prefix stripped, and no root-level OAuth route may be exposed.</li>
+<li>Nginx must overwrite lowercase-equivalent <code>x-penge-auth-issuer</code>, <code>x-penge-auth-subject</code>, and <code>x-penge-proxy-secret</code>; mutable user, email, login, and client-ID forwarding is not an identity contract. Keep immutable-subject extraction and proxy-secret include tokens unresolved until the integrated proxy, backend, and WebUI behavior is demonstrated and reviewed.</li>
+<li>No NAS deployment or authorized two-account live acceptance has been performed for this deployment seam.</li>
+</ul>
+<p>The secure seam check is available through the repository task runner:</p>
+<div class="highlight"><pre><span></span><code>just<span class="w"> </span>private-ask-chat-deploy-check
+</code></pre></div>
+<p>It proves only that the unresolved deployment remains closed.
+It is not deployment or acceptance evidence.</p>
+<h2 id="fixed-security-contract">Fixed security contract<a class="headerlink" href="#fixed-security-contract" title="Permanent link">&para;</a></h2>
+<p>The #345 architecture contract fixes these requirements:</p>
+<ul>
+<li><code>@github/copilot-sdk</code> is exactly version <code>1.0.16</code>.</li>
+<li>The SDK runs in <code>mode: "empty"</code>.</li>
+<li><code>PENGE_CHAT_MODEL=hydrafusion</code> is exact and has no fallback.</li>
+<li>Each Penge identity links a separate GitHub account and Copilot entitlement.</li>
+<li>Penge MCP runs only as a process-local stdio child.</li>
+<li>Default, shell, filesystem, arbitrary SQL, web-fetch, mutation, and public MCP tools are absent.</li>
+<li>Answers are explanation-first and grounded in typed, bounded, read-only evidence.</li>
+<li>Production remains disabled until HydraFusion entitlement is verified externally for each authorized identity without recording private prompt or response content.</li>
+</ul>
+<p>The stable model assignment is tracked in <code>deploy/nas/private-ask-chat.contract.env.in</code>.
+Unknown environment names remain tokens instead of guessed defaults.
+The backend's required runtime paths (<code>PENGE_CHAT_MCP_WORKING_DIRECTORY</code>, <code>PENGE_CHAT_MCP_DUCKDB_PATH</code>, <code>PENGE_CHAT_MCP_VAULT_ROOT</code>, <code>PENGE_CHAT_MCP_LOG_DIR</code>, <code>PENGE_CHAT_COPILOT_BASE_DIRECTORY</code>) are assigned with unresolved container-path tokens.
+<code>--ready</code> requires each to be a normalized absolute container path; the reviewer must confirm the read-only image layout and that any writable log or Copilot directory is ephemeral, mounted by the approved Quadlet, and holds no transcripts.
+The rootless service also requires <code>%h/.config/penge/private-ask-chat.approval.manifest</code>.
+Do not create that manifest until the <a href="#pre-deployment-artifact-approval">pre-deployment artifact approval</a> evidence is complete and an identified reviewer records an approving GitHub review.
+The reviewer must sign the complete manifest; record <a href="#post-deployment-live-acceptance">post-deployment live acceptance</a> separately after installation.</p>
+<h2 id="packaging-and-ci-gate">Packaging and CI gate<a class="headerlink" href="#packaging-and-ci-gate" title="Permanent link">&para;</a></h2>
+<p><code>.github/workflows/private-ask-chat-deployment.yml</code> runs deployment tests and the seam validator.
+CI requires the unresolved seam to remain non-deployable until the release workflow publishes an attested image digest.
+It must not infer readiness merely from the presence of <code>apps/chat/package.json</code>.
+When the image integration lands, replace the seam step with an explicit dependency on the image build/attestation job and pass that job's exact digest as <code>PENGE_CHAT_IMAGE_DIGEST</code> to <code>--ready</code>.
+The ready gate then requires all of the following:</p>
+<ol>
+<li>All Quadlet, nginx, database, and environment contract tokens except the deployment-time image digest are resolved.</li>
+<li><code>apps/chat/Containerfile</code> exists.</li>
+<li>Every base image is pinned by digest.</li>
+<li>The committed <code>pnpm-lock.yaml</code> is used with <code>--frozen-lockfile</code>.</li>
+<li><code>apps/chat/package.json</code> pins <code>@github/copilot-sdk</code> exactly to <code>1.0.16</code>.</li>
+<li>The repository image workflow builds, scans, publishes, and attests the chat image, then supplies its exact digest as <code>PENGE_CHAT_IMAGE_DIGEST</code> to <code>--ready</code>.</li>
+</ol>
+<p>Do not weaken the gate to make an integration branch green.
+Integrate the exact dependent contracts instead.</p>
+<h2 id="rootless-ownership-model">Rootless ownership model<a class="headerlink" href="#rootless-ownership-model" title="Permanent link">&para;</a></h2>
+<p>The chat is deliberately different from the existing root-managed API and WebUI Quadlets.
+It runs as a dedicated unprivileged NAS account and is managed with <code>systemctl --user</code> and rootless <code>podman</code>.
+The installer deliberately uses <code>$HOME/.config</code> for both rendered files and Quadlet <code>%h/.config</code> references; it does not honor <code>XDG_CONFIG_HOME</code>.</p>
+<p>A root administrator must enable and verify lingering once for the dedicated account so its user manager starts at boot and survives logout:</p>
+<div class="highlight"><pre><span></span><code>sudo<span class="w"> </span>loginctl<span class="w"> </span>enable-linger<span class="w"> </span>penge-chat
+loginctl<span class="w"> </span>show-user<span class="w"> </span>penge-chat<span class="w"> </span>--property<span class="o">=</span>Linger<span class="w"> </span>--value
+</code></pre></div>
+<p>The verification output must be exactly <code>yes</code>.
+This is host provisioning, not an action performed by this PR.</p>
+<p>The final rendered unit belongs at:</p>
+<div class="highlight"><pre><span></span><code>~/.config/containers/systemd/penge-chat.container
+</code></pre></div>
+<p>The template publishes no TCP port and mounts a dedicated host directory for the chat Unix socket.
+It requires exactly one reviewed, dedicated rootless Podman network; host, none, default, bridge, and the shared Podman network names are rejected.
+Create and verify that network as the rootless service account before installation.
+The socket directory must be service-owned, mode <code>2750</code>, with a group shared only with the intended nginx identity; the socket is mode <code>0660</code>.
+Only the trusted service identity may modify the socket directory; nginx has traversal and connect permission, never directory write permission.
+The host bind-mount source and all ancestors must prevent untrusted replacement of the directory, and no untrusted process may share the service UID.
+Node removes its bound pathname during normal shutdown, so this exclusive-writer invariant must hold for the entire service lifetime, not just at startup.
+Verify actual rootless UID/GID mapping and nginx group access; <code>keep-id</code> alone does not establish either.
+Use SELinux <code>:z</code> only if required and approved by the host policy; verify effective access and isolation without disabling confinement.
+Do not install or activate until nginx-to-socket connectivity, same-network peer TCP denial, and absence of published ports are demonstrated.
+Startup and installation reject any existing socket path, including a live listener; do not infer staleness from its owner or file type.
+For recovery, first verify all service processes and listeners are stopped, then have an authorized operator remove the identified stale socket before retrying.
+It has no public MCP, Copilot runtime, database, raw-tool, health, or metrics port.
+It uses a read-only root filesystem, a bounded temporary filesystem, default SELinux confinement, no new privileges, and no Linux capabilities.
+There is no persistent transcript volume; OAuth data belongs in the separate chat database.</p>
+<p>The installer refuses root execution, mutable tags, wildcard binds, missing secrets, missing or stale approval, unsafe ownership or permissions, and unresolved contract tokens.
+Once the contracts are resolved and reviewed, render an exact image digest without the <code>sha256:</code> prefix:</p>
+<div class="highlight"><pre><span></span><code>deploy/nas/install-private-ask-chat-quadlet.sh<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+</code></pre></div>
+<p>This example digest is synthetic and must never be deployed.
+The installer only renders the unit and reloads the user manager; the template has no <code>[Install]</code> section and does not enable or start the service.
+Any future boot wiring requires a separately reviewed template and a newly signed approval manifest.</p>
+<h3 id="reviewed-approval-manifest">Reviewed approval manifest<a class="headerlink" href="#reviewed-approval-manifest" title="Permanent link">&para;</a></h3>
+<p>The contract environment, approval manifest, and detached <code>private-ask-chat.approval.manifest.sig</code> must:</p>
+<ul>
+<li>be regular files, not symlinks;</li>
+<li>be owned by the dedicated rootless service UID; and</li>
+<li>use exactly mode <code>0400</code> or <code>0600</code>.</li>
+</ul>
+<p><code>/etc/penge/private-ask-chat-reviewers.allowed_signers</code> is a separate root-owned trust root with mode <code>0444</code> or <code>0644</code>.
+It maps approved reviewer identities to their SSH signing keys and is never writable by the service account.</p>
+<p>The version-1 manifest contains exactly one value for each field:</p>
+<div class="highlight"><pre><span></span><code>version=1
+decision=approved
+reviewed_by=&lt;GitHub reviewer login&gt;
+review_reference=https://github.com/autoditac/Penge/pull/&lt;number&gt;#pullrequestreview-&lt;id&gt;
+image_digest=&lt;64 lowercase hexadecimal characters&gt;
+contract_env_sha256=&lt;sha256&gt;
+quadlet_template_sha256=&lt;sha256&gt;
+rendered_quadlet_sha256=&lt;sha256&gt;
+nginx_template_sha256=&lt;sha256&gt;
+database_template_sha256=&lt;sha256&gt;
+contract_env_template_sha256=&lt;sha256&gt;
+</code></pre></div>
+<p>The reviewer calculates the hashes from the exact files and rendered Quadlet they reviewed.
+The identified reviewer signs the complete manifest with the <code>penge-private-ask-chat-approval</code> SSH signature namespace.
+The installer verifies that detached signature against the root-owned allowed-signers file and the manifest's <code>reviewed_by</code> principal.</p>
+<div class="highlight"><pre><span></span><code>ssh-keygen<span class="w"> </span>-Y<span class="w"> </span>sign<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>-f<span class="w"> </span>/secure/reviewer-key<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>-n<span class="w"> </span>penge-private-ask-chat-approval<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>~/.config/penge/private-ask-chat.approval.manifest
+</code></pre></div>
+<p>The installer rejects missing, duplicate, unknown, empty, malformed, or mismatched fields.
+The private environment file must match the fully resolved, reviewed environment template byte for byte; missing, duplicate, reordered, or additional assignments are rejected even when their file hash appears in the manifest.
+The installer snapshots the source before validating it, verifies the copied bytes against the signed hash, and atomically places that copy at a private hash-addressed path.
+The rendered Quadlet references only that snapshot; the service account and its private directories must remain trusted against concurrent modification.
+The approval manifest and its detached signature are likewise copied once into private snapshots, and both signature verification and every approval check read those same bytes.</p>
+<p>Any image digest, environment, Quadlet, nginx, database, or environment-template change invalidates the manifest.
+Create a new manifest and obtain a new review; never update hashes under an old review reference.</p>
+<h2 id="versioned-podman-secrets">Versioned Podman secrets<a class="headerlink" href="#versioned-podman-secrets" title="Permanent link">&para;</a></h2>
+<p>Do not update a Podman secret in place.
+Create a new versioned secret, switch the reviewed Quadlet contract, restart, verify, and only then retire the old version.</p>
+<p>The final unit requires six distinct rootless secrets:</p>
+<ul>
+<li>GitHub client secret; <code>PENGE_CHAT_GITHUB_CLIENT_ID</code> is non-secret configuration.</li>
+<li>A versioned AES-GCM token-encryption keyring.</li>
+<li>The identity pepper.</li>
+<li>The nginx-to-chat proxy secret.</li>
+<li>The least-privilege chat database URL.</li>
+<li>The read-only finance MCP database URL.</li>
+</ul>
+<p>The backend's secret payload formats are documented in <code>apps/chat/README.md</code>; deployment-specific mount targets remain unresolved tokens.
+The image-owned container UID/GID and rootless network topology also remain unresolved rather than assuming UID <code>1000</code> or host-loopback database access.
+Create secrets only as the dedicated chat account and only after those contracts are reviewed:</p>
+<div class="highlight"><pre><span></span><code><span class="nb">umask</span><span class="w"> </span><span class="m">077</span>
+podman<span class="w"> </span>secret<span class="w"> </span>create<span class="w"> </span>penge-chat-github-client-secret-v2<span class="w"> </span>/secure/path/github-client-secret-v2
+podman<span class="w"> </span>secret<span class="w"> </span>create<span class="w"> </span>penge-chat-token-keyring-v2<span class="w"> </span>/secure/path/token-keyring-v2
+podman<span class="w"> </span>secret<span class="w"> </span>create<span class="w"> </span>penge-chat-identity-pepper-v2<span class="w"> </span>/secure/path/identity-pepper-v2
+podman<span class="w"> </span>secret<span class="w"> </span>create<span class="w"> </span>penge-chat-proxy-secret-v2<span class="w"> </span>/secure/path/proxy-secret-v2
+podman<span class="w"> </span>secret<span class="w"> </span>create<span class="w"> </span>penge-chat-database-url-v2<span class="w"> </span>/secure/path/database-url-v2
+podman<span class="w"> </span>secret<span class="w"> </span>create<span class="w"> </span>penge-chat-finance-mcp-database-url-v2<span class="w"> </span>/secure/path/finance-mcp-url-v2
+</code></pre></div>
+<p>Never pass a secret value on the command line, in an environment variable, or through shell history.
+Delete the source file from the NAS staging location after confirming the rootless secret exists.</p>
+<h3 id="aes-gcm-key-rotation">AES-GCM key rotation<a class="headerlink" href="#aes-gcm-key-rotation" title="Permanent link">&para;</a></h3>
+<ol>
+<li>Back up the active keyring through the approved encrypted secret-backup channel.</li>
+<li>Create a new keyring version containing the old decrypt-only key and the new active encrypt key.</li>
+<li>Change the reviewed Quadlet secret reference without deleting the old Podman secret.</li>
+<li>Restart the user service and verify old tokens decrypt while all newly written tokens carry the new key version.</li>
+<li>Run the #346 migration or re-encryption procedure and verify no rows retain the old key version.</li>
+<li>Exercise rollback with the prior image and compatible dual-key keyring.</li>
+<li>Retire the old key from the keyring and remove the old Podman secret only after the rollback window closes.</li>
+</ol>
+<p>The infrastructure change does not define keyring JSON, ciphertext, nonce, or migration formats.
+Those are backend contracts and must not be inferred here.</p>
+<h3 id="oauth-client-rotation-and-unlinking">OAuth client rotation and unlinking<a class="headerlink" href="#oauth-client-rotation-and-unlinking" title="Permanent link">&para;</a></h3>
+<p>Create a new versioned OAuth secret and update the GitHub callback configuration before switching the Quadlet reference.
+Keep the previous secret until callback, state, PKCE, refresh, and separate-user tests pass.</p>
+<p>Account unlinking must revoke the GitHub grant where supported and delete only that identity's OAuth-link rows.
+It must not remove another user's link, finance data, audits, or shared source data.
+Use the backend-owned unlink operation; do not manipulate ciphertext manually.</p>
+<h2 id="dedicated-oauth-database-and-least-privilege-role">Dedicated OAuth database and least-privilege role<a class="headerlink" href="#dedicated-oauth-database-and-least-privilege-role" title="Permanent link">&para;</a></h2>
+<p><code>deploy/nas/penge-chat-db-role.sql.in</code> remains non-executable while deployment-specific identifiers are unresolved.
+The resolved template must target a dedicated chat OAuth database and abort when connected to any other database.
+The resolved SQL may grant only:</p>
+<ul>
+<li><code>CONNECT</code> on the dedicated chat OAuth database.</li>
+<li><code>USAGE</code> on the <code>public</code> OAuth-link schema.</li>
+<li><code>SELECT</code>, <code>INSERT</code>, <code>UPDATE</code>, and <code>DELETE</code> on <code>chat_oauth_link</code> and <code>chat_oauth_state</code>.</li>
+<li><code>INSERT</code> only on <code>chat_audit_event</code>.</li>
+<li><code>USAGE</code> and <code>SELECT</code> only on <code>chat_audit_event_id_seq</code>.</li>
+</ul>
+<p>It must not grant schema creation, default privileges, sequence-wide access, finance or analytics reads, transcript storage, MCP access, ownership, role inheritance, or superuser capabilities.
+The resolved role creation must target the same role that receives <code>CONNECT</code>, which must be the backend's fixed runtime role <code>penge_chat_oauth</code>, and explicitly specify <code>LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS</code>.
+An optional <code>PASSWORD</code> must be a single-quoted <code>SCRAM-SHA-256</code> verifier that ends the statement; plaintext passwords, comments, and any further role options such as <code>REPLICATION</code>, <code>IN ROLE</code>, or <code>CONNECTION LIMIT</code> are rejected.
+Its <code>PUBLIC</code> revocations apply only inside that dedicated database.
+Chat deployment must not change the shared Penge finance database or any API, dbt, ingestion, migration, backup, or maintenance role privileges.
+Provision, migrate, back up, restore, and roll back this dedicated OAuth database outside the finance Alembic chain.
+The dedicated migration entry point is <code>apps/chat/alembic.ini</code>.
+The long-lived container reads <code>PENGE_CHAT_DATABASE_URL_FILE</code> as <code>penge_chat_oauth</code>; a one-shot migration runner reads the distinct <code>PENGE_CHAT_MIGRATION_DATABASE_URL_FILE</code>, and the finance MCP reads the separate <code>PENGE_DB_URL_FILE</code>.
+Never mount or inherit the migration-owner credential in the long-lived chat container.
+The validator reads the role statement from the protected SQL file; never pass password verifiers in process arguments or record them in evidence.</p>
+<p>The deployment order is:</p>
+<ol>
+<li>Create the dedicated database and its one-shot migration owner.</li>
+<li>Run the dedicated Alembic upgrade with the one-shot migration-owner credential.</li>
+<li>Apply the reviewed role SQL, which creates the <code>penge_chat_oauth</code> runtime role and grants only the approved DML on the three backend-owned application tables in one transaction.
+   Applying it before the migration fails on the missing tables and rolls back without creating the role.</li>
+<li>Destroy the one-shot migration environment, verify its credential is absent from the Quadlet, and only then launch the service.</li>
+</ol>
+<p>Test upgrade and downgrade through <code>apps/chat/alembic.ini</code>; downgrade must not delete the database or either role.
+Readiness must verify that <code>current_user</code> is <code>penge_chat_oauth</code> and that it has no privilege on any other table in the dedicated database's <code>public</code> schema.</p>
+<p>Do not fold this lifecycle into the finance migration chain or adapt this deployment seam to revoke shared-database privileges.
+Apply it through the reviewed database administration path only after <code>--ready</code> passes, then query PostgreSQL privileges and attach the redacted result to the acceptance record.</p>
+<h2 id="nginx-trust-boundary">Nginx trust boundary<a class="headerlink" href="#nginx-trust-boundary" title="Permanent link">&para;</a></h2>
+<p>The active host config currently denies <code>/ask</code> and <code>/ask/…</code>.
+It does not prefix-match <code>/askevil</code>.</p>
+<p>The candidate route template:</p>
+<ul>
+<li>uses the existing Google oauth2-proxy <code>auth_request</code> boundary;</li>
+<li>uses a dedicated internal auth subrequest with access and error logging disabled;</li>
+<li>leaves <code>/ask</code> and all frontend routing with the web SPA;</li>
+<li>proxies only bounded <code>/ask/api/</code> to the permissioned chat socket and strips that prefix;</li>
+<li>overwrites only the trusted issuer, immutable subject, and mounted proxy-secret headers;</li>
+<li>does not forward mutable user, email, login, or client-ID identity;</li>
+<li>disables access and error logging for the entire API route, including the OAuth callback query string;</li>
+<li>returns an unauthenticated API request directly rather than redirecting it to a logged sign-in location;</li>
+<li>contains no <code>script-src 'unsafe-inline'</code>;</li>
+<li>disables caching of private responses; and</li>
+<li>leaves immutable-subject extraction, proxy-secret loading, and streaming values unresolved until the integrated behavior is demonstrated and reviewed.</li>
+</ul>
+<p>Do not copy the candidate into the live nginx config while any token remains.
+Verify that the enclosing nginx configuration does not inherit error-page redirects into either location.
+API and auth-subrequest nginx errors are discarded to prevent credential leakage; use the separately reviewed privacy-safe readiness and metrics signals for diagnostics.
+Validate with <code>nginx -t</code> before every reload.</p>
+<h2 id="health-readiness-metrics-and-logs">Health, readiness, metrics, and logs<a class="headerlink" href="#health-readiness-metrics-and-logs" title="Permanent link">&para;</a></h2>
+<p>The backend defines quota-free <code>/health</code>, but the container health command remains unresolved until the image and its execution mechanism are reviewed.
+The <code>/health</code> endpoint alone is not proof of production readiness.
+The final contract must distinguish:</p>
+<ul>
+<li>liveness that consumes no model quota;</li>
+<li>readiness that verifies the SDK runtime, exact HydraFusion availability and entitlement, local MCP metadata, complete source coverage, database role, and bounded process cleanup; and</li>
+<li>public request handling, which remains behind oauth2-proxy.</li>
+</ul>
+<p>An unavailable or unauthorized HydraFusion model makes readiness fail.
+There is no fallback model and no degraded success response.
+Incomplete required source coverage also makes readiness fail.</p>
+<p>Metrics must remain loopback or process-local and must contain only bounded counts, durations, statuses, and redacted error codes.
+Logs must be structured and must exclude prompts, answers, transcript content, OAuth tokens, cookies, authorization headers, raw tool arguments, account identifiers, and financial values.
+Use pseudonymous actor and session identifiers only.</p>
+<h2 id="backup-and-restore">Backup and restore<a class="headerlink" href="#backup-and-restore" title="Permanent link">&para;</a></h2>
+<p>The dedicated chat OAuth database requires its own encrypted logical backup.
+The existing finance-database backup does not include it.
+Store its URL in the NAS secret manager or an encrypted systemd credential readable only by the backup service account.
+Use that mechanism to launch a restricted backup shell with <code>DATABASE_URL</code> already loaded for the child process; never type, paste, or interpolate the URL at the prompt.
+After #346 adds a collision-safe chat backup label/path, the visible command is only:</p>
+<div class="highlight"><pre><span></span><code>just<span class="w"> </span>backup<span class="w"> </span>--label<span class="w"> </span>chat-oauth-pre-change
+</code></pre></div>
+<p>The AES-GCM keyring is not useful inside the database backup and must be backed up separately through the approved encrypted secret channel.
+A database restore without the matching historical decrypt keys is incomplete.
+A key backup without the encrypted database is also incomplete.</p>
+<p>For a restore drill:</p>
+<ol>
+<li>Restore the dedicated OAuth backup into an isolated chat OAuth test database.</li>
+<li>Provision a disposable copy of the matching versioned keyring.</li>
+<li>Start only the synthetic backend against the restored database.</li>
+<li>Verify synthetic OAuth links decrypt and remain identity-isolated.</li>
+<li>Verify no transcript content is present.</li>
+<li>Destroy the disposable database and secrets.</li>
+</ol>
+<p>Never test restore against production and never use real financial or OAuth data in CI.</p>
+<h2 id="digest-rollback">Digest rollback<a class="headerlink" href="#digest-rollback" title="Permanent link">&para;</a></h2>
+<p>Record the running digest from the rootless service journal:</p>
+<div class="highlight"><pre><span></span><code>journalctl<span class="w"> </span>--user<span class="w"> </span>-u<span class="w"> </span>penge-chat.service<span class="w"> </span>-g<span class="w"> </span><span class="s1">'digest='</span><span class="w"> </span>--no-pager
+</code></pre></div>
+<p>Rollback is an explicit re-render of the last known-good digest.
+There is no tag-based auto-update.
+Before restart, verify that the old image is compatible with the current database schema, environment contract, and keyring versions.
+Keep the previous image digest, compatible secret versions, complete signed approval manifest, detached signature, approved environment, and exact bound deployment-template checkout through the rollback window.
+Restore that complete reviewed artifact set before invoking the installer; a digest alone cannot satisfy approval.
+If current compatible artifacts differ, obtain a new detached reviewer signature approving the old digest and every current artifact hash instead of reusing the old manifest.</p>
+<p>Before invoking the installer, stop <code>penge-chat.service</code> as the dedicated rootless chat service account, not another user's manager or a system-level unit:</p>
+<div class="highlight"><pre><span></span><code>systemctl<span class="w"> </span>--user<span class="w"> </span>stop<span class="w"> </span>penge-chat.service
+</code></pre></div>
+<p>Verify that the unit is inactive, its container and any separately started chat processes have exited, and no listener remains on the configured chat socket.
+The installer deliberately rejects every existing socket path, including one left by a running service.
+If a path remains after verified shutdown, follow the operator-recovery procedure in <a href="#rootless-ownership-model">Rootless ownership model</a>; never remove it automatically or infer staleness from ownership or file type.
+If listener shutdown cannot be verified, stop the rollback rather than invoking the installer or removing the path.
+Only after these checks may the approved rollback artifacts be installed and the service started:</p>
+<div class="highlight"><pre><span></span><code>deploy/nas/install-private-ask-chat-quadlet.sh<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+systemctl<span class="w"> </span>--user<span class="w"> </span>start<span class="w"> </span>penge-chat.service
+</code></pre></div>
+<p>The example is synthetic.
+Use only a recorded GHCR manifest digest with verified provenance.</p>
+<h2 id="acceptance-evidence">Acceptance evidence<a class="headerlink" href="#acceptance-evidence" title="Permanent link">&para;</a></h2>
+<p>CI may use synthetic identities and streams.
+Real acceptance requires explicit authorization from both account holders and must use two separately entitled GitHub/Copilot identities.
+Do not record prompt text, answer text, tokens, cookies, account identifiers, or financial values in the evidence.</p>
+<p>The signed acceptance record must include pass/fail, timestamp, image digest, test version, and redacted correlation IDs for:</p>
+<ol>
+<li>Separate allowlisted Penge identities and separate GitHub OAuth grants.</li>
+<li>Cross-user token, session, reconnect, and evidence isolation.</li>
+<li>Exact HydraFusion entitlement and explicit unavailable/unauthorized failure with no fallback.</li>
+<li>Complete required source coverage before startup.</li>
+<li>Streaming order, cancellation propagation, disconnect cleanup, and reconnect semantics.</li>
+<li>OAuth state, PKCE, callback mismatch, expiry, refresh failure, unlink, and revoked-grant failures.</li>
+<li>Local stdio MCP only, absent default tools, and rejected mutation, shell, filesystem, web-fetch, arbitrary SQL, and raw-statement access.</li>
+<li>External-port scan showing only the intended HTTPS edge and no chat TCP port.</li>
+<li>Restart showing no transcript persistence and no orphan SDK or MCP process.</li>
+<li>Quota-free liveness, fail-closed readiness, privacy-safe metrics, and redacted logs.</li>
+<li>Backup/restore, key rotation, unlink, digest rollback, and rollback-compatible keyring.</li>
+</ol>
+<p>Synthetic tests are not evidence of real HydraFusion entitlement.
+Real account acceptance is not complete until both authorized users participate.</p>
+<h2 id="pre-deployment-artifact-approval">Pre-deployment artifact approval<a class="headerlink" href="#pre-deployment-artifact-approval" title="Permanent link">&para;</a></h2>
+<p>Create the approval manifest only after the packaging and contract evidence below
+is complete.
+This is a pre-deployment gate for the exact artifact to be installed; it does not
+contain live-service acceptance evidence.</p>
+<ul>
+<li>[ ] #343–#346 exact contracts are merged into this branch.</li>
+<li>[ ] The household owner accepts the proposed ADR-0005 transaction-tool amendment through repository review, or the transaction-level tools are removed from the chat allowlist.</li>
+<li>[ ] Human security/privacy review approves the integrated deployment and evidence boundary.</li>
+<li>[ ] <code>validate-private-ask-chat.sh --ready</code> passes.</li>
+<li>[ ] Chat package and lockfile pin <code>@github/copilot-sdk</code> <code>1.0.16</code>, including the <code>importers:</code> dependency and <code>packages:</code> resolution entry (lookalikes in <code>snapshots:</code> are insufficient).</li>
+<li>[ ] Chat image CI, SBOM, provenance, vulnerability checks, and exact GHCR digest pass.</li>
+<li>[ ] Inspection of the approved image digest shows <code>@github/copilot-sdk</code> <code>1.0.16</code> and its matching Linux native package installed as runtime dependencies.</li>
+<li>[ ] Source-coverage startup gate includes every source required by #344.</li>
+<li>[ ] An approved nginx-to-socket transport works, with no published chat port or host networking and no TCP access from a peer container on the named network.</li>
+<li>[ ] Socket UID/GID mapping, nginx group access, and any host-specific SELinux labeling are verified.</li>
+<li>[ ] Dedicated OAuth database migration round-trip and explicit OAuth-table grants pass
+      without changing finance-database or global-role privileges.</li>
+<li>[ ] Versioned rootless secrets exist and encrypted backups are verified.</li>
+<li>[ ] Immutable Google subject extraction and mounted proxy-secret injection are demonstrated and approved; client-provided identity headers are cleared or overwritten.</li>
+<li>[ ] Nginx exact/bounded routes pass <code>nginx -t</code> behind oauth2-proxy.</li>
+<li>[ ] Callback authorization failures, unavailable upstreams, and requests to the closed <code>/ask</code> routes retain no OAuth code or state in access or error logs.</li>
+<li>[ ] The exact rendered Quadlet, environment, nginx, and database templates are reviewed.</li>
+<li>[ ] The detached reviewer signature covers the complete manifest and all template hashes.</li>
+</ul>
+<p>The manifest must bind the exact image digest, approved environment, rendered unit,
+all template hashes, and the bound checkout.
+The installer must reject any change to those artifacts.</p>
+<h2 id="post-deployment-live-acceptance">Post-deployment live acceptance<a class="headerlink" href="#post-deployment-live-acceptance" title="Permanent link">&para;</a></h2>
+<p>Perform the following only after the pre-deployment manifest has been approved and
+the rootless service has been installed.
+Record the resulting redacted evidence separately from the approval manifest.</p>
+<p>Run these only on the NAS after the gate is resolved:</p>
+<div class="highlight"><pre><span></span><code>systemctl<span class="w"> </span>--user<span class="w"> </span>status<span class="w"> </span>penge-chat.service<span class="w"> </span>--no-pager
+podman<span class="w"> </span>port<span class="w"> </span>penge-chat
+ss<span class="w"> </span>-ltnp
+podman<span class="w"> </span>inspect<span class="w"> </span>penge-chat<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--format<span class="w"> </span><span class="s1">'{{json .HostConfig.PortBindings}} {{json .Mounts}}'</span>
+podman<span class="w"> </span>diff<span class="w"> </span>penge-chat
+</code></pre></div>
+<p>The evidence must show:</p>
+<ul>
+<li>no published chat TCP port or host networking;</li>
+<li>no host TCP listener for MCP, Copilot runtime, database, health, or metrics;</li>
+<li>no writable persistent mount for transcripts;</li>
+<li>only the declared read-only MCP mount, secret mounts, dedicated writable socket-directory bind at <code>/run/penge-chat/transport</code>, and approved ephemeral filesystems;</li>
+<li>socket-directory write access restricted to the trusted service identity, with nginx limited to traversal/connect access, and no transcript storage in that directory; and</li>
+<li>no transcript file created before or after a service restart.</li>
+</ul>
+<p>From a separate machine, scan the NAS and prove that chat and all MCP/runtime candidate ports are closed.
+Record only port numbers and open/closed state.</p>
+<h2 id="nas-deployment-checklist">NAS deployment checklist<a class="headerlink" href="#nas-deployment-checklist" title="Permanent link">&para;</a></h2>
+<p>Complete the pre-deployment artifact approval section before installation, then
+complete this live checklist after the service is running:</p>
+<ul>
+<li>[ ] HydraFusion entitlement is externally verified for both authorized identities with no fallback.</li>
+<li>[ ] Container runs rootless with no published chat port and default SELinux confinement.</li>
+<li>[ ] <code>loginctl show-user penge-chat --property=Linger --value</code> returns <code>yes</code>.</li>
+<li>[ ] Liveness/readiness, logs, and metrics meet the privacy contract.</li>
+<li>[ ] Synthetic two-user, OAuth failure, streaming, cancel, reconnect, and cleanup tests pass.</li>
+<li>[ ] Authorized two-user acceptance is recorded without private content.</li>
+<li>[ ] External scan and restart/no-transcript evidence pass.</li>
+<li>[ ] Backup/restore, key rotation, unlink, and digest rollback drills pass.</li>
+<li>[ ] Previous digest and compatible secret versions remain available for rollback.</li>
+<li>[ ] The separate live acceptance record is reviewed without private content.</li>
+</ul>
+<h2 id="incident-response">Incident response<a class="headerlink" href="#incident-response" title="Permanent link">&para;</a></h2>
+<p>Keep the route closed or restore the nginx <code>404</code> blocks, including their disabled access and error logging, first.
+Then stop the rootless user service:</p>
+<div class="highlight"><pre><span></span><code>systemctl<span class="w"> </span>--user<span class="w"> </span>stop<span class="w"> </span>penge-chat.service
+journalctl<span class="w"> </span>--user<span class="w"> </span>-u<span class="w"> </span>penge-chat.service<span class="w"> </span>--since<span class="w"> </span><span class="s1">'30 minutes ago'</span><span class="w"> </span>--no-pager
+</code></pre></div>
+<p>Quadlet generates this unit, so <code>systemctl disable</code> is not a valid stop mechanism.
+Verify the service and its child listeners have exited; do not remove a pre-existing socket path automatically.
+Any future boot wiring changes belong in the separately reviewed Quadlet template.</p>
+<p>Do not paste logs into an issue until they have been checked for private content.
+Preserve only redacted status and correlation metadata needed for diagnosis.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.instant", "navigation.tracking", "navigation.sections", "navigation.indexes", "content.code.copy", "content.action.edit"], "search": "../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.d7400e89.min.js"></script>
+      
+    
+  </body>
+</html>

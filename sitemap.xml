@@ -305,6 +305,10 @@
          <lastmod>2026-11-30</lastmod>
     </url>
     <url>
+         <loc>https://autoditac.github.io/Penge/decisions/0054-private-ask-chat-deployment/</loc>
+         <lastmod>2026-11-30</lastmod>
+    </url>
+    <url>
          <loc>https://autoditac.github.io/Penge/decisions/0055-isolated-multi-user-chat-runtime/</loc>
          <lastmod>2026-11-30</lastmod>
     </url>
@@ -386,6 +390,10 @@
     </url>
     <url>
          <loc>https://autoditac.github.io/Penge/runbook/nas-deploy/</loc>
+         <lastmod>2026-11-30</lastmod>
+    </url>
+    <url>
+         <loc>https://autoditac.github.io/Penge/runbook/private-ask-chat/</loc>
          <lastmod>2026-11-30</lastmod>
     </url>
     <url>

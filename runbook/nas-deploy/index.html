@@ -4107,10 +4107,15 @@ for the design rationale.</p>
 <p>The NAS quadlets at <code>/etc/containers/systemd/penge-{api,web}.container</code>
 (tracked in this repo under <code>deploy/nas/</code>) reference the moving <code>:main</code> tags
 and carry <code>AutoUpdate=registry</code>.
+The private Ask Penge chat has a separate, fail-closed rootless deployment
+seam at <code>deploy/nas/penge-chat.container.in</code>.
+It is not deployable until the contracts and acceptance gates in the
+<a href="../private-ask-chat/">private Ask chat runbook</a> are resolved.
 The host nginx configuration, tracked at
 <code>deploy/nas/penge.eigmueller.de.conf</code>, keeps TLS and OAuth on the host,
-proxies API routes to the API container on <code>127.0.0.1:8001</code>, and proxies the
-SPA to the WebUI container on <code>127.0.0.1:8082</code>.
+proxies API routes to the API container on <code>127.0.0.1:8001</code>, proxies the
+SPA to the WebUI container on <code>127.0.0.1:8082</code>, and explicitly denies the
+unresolved <code>/ask</code> surface.
 The WebUI image is built with <code>VITE_PENGE_API_URL=https://penge.eigmueller.de</code>,
 so its browser requests return through the same host and OAuth gate.</p>
 <p><code>podman-auto-update.timer</code> (already enabled on the NAS, runs daily) resolves

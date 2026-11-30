@@ -3885,7 +3885,11 @@ GitHub outages, rate limits, invalid responses, and OAuth configuration errors r
 <li><code>X-Penge-Auth-Subject</code> to the immutable Google <code>sub</code>.</li>
 <li><code>X-Penge-Proxy-Secret</code> from the same mounted secret consumed by the chat service.</li>
 </ul>
-<p>The proxy routes the authenticated external HTTPS callback to the loopback listener.
+<p>For development, the proxy may reach the loopback TCP listener.
+The proposed production transport uses a permissioned Unix socket in a dedicated bind-mounted directory and no published chat TCP port.
+Verify host/container UID and GID mapping, nginx group access, SELinux policy, and peer-container TCP isolation before activation; <code>keep-id</code> alone is not proof.
+The backend rejects every existing socket path, whether stale or live.
+Only after verifying the service and every listener are stopped may an authorized operator remove an identified stale socket and retry.
 MCP, Copilot runtime, database, and raw tool ports remain unexposed.</p>
 <p>The proxy must preserve the configured trailing-slash <code>PENGE_CHAT_PUBLIC_API_BASE</code>, including any path prefix.
 The browser page redirect uses the separate path-free <code>PENGE_CHAT_PUBLIC_APP_ORIGIN</code>.</p>

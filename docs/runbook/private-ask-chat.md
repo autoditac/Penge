@@ -435,9 +435,10 @@ podman diff penge-chat
 The evidence must show:
 
 - no published chat TCP port or host networking;
-- no host bind for MCP, Copilot runtime, database, health, or metrics;
+- no host TCP listener for MCP, Copilot runtime, database, health, or metrics;
 - no writable persistent mount for transcripts;
-- only the declared read-only MCP mount and secret mounts; and
+- only the declared read-only MCP mount, secret mounts, dedicated writable socket-directory bind at `/run/penge-chat/transport`, and approved ephemeral filesystems;
+- socket-directory write access restricted to the trusted service identity, with nginx limited to traversal/connect access, and no transcript storage in that directory; and
 - no transcript file created before or after a service restart.
 
 From a separate machine, scan the NAS and prove that chat and all MCP/runtime candidate ports are closed.

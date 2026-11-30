@@ -1035,6 +1035,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Surfaces">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#manual-screen-reader-check-for-streamed-answers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Manual screen-reader check for streamed answers
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -3808,6 +3825,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Surfaces">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#manual-screen-reader-check-for-streamed-answers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Manual screen-reader check for streamed answers
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -3977,7 +4011,101 @@ are recorded in ADR-0036.</p>
   wizard says so and falls back to manual review.</li>
 <li><strong>Planning</strong> — labelled synthetic preview of the MCP
   <code>answer_planning_question</code> surface until live wiring lands.</li>
+<li><strong>Ask Penge</strong> — fail-closed evidence-first workbench for the private chat
+  backend in #346.
+  The route consumes a strict <code>1.0</code> zod-validated event envelope for ordered
+  text, sanitized tool activity, evidence, completion, and typed errors behind
+  an injectable transport.
+  Text deltas are buffered before they appear in the transcript.
+  A separate, persistent screen-reader live region announces each new chunk
+  without repeating the transcript, while terminal completion flushes remaining
+  text and exposes typed assumptions and limits.
+  Retry or reconnect resends the last submitted question rather than the editable draft.
+  It keeps GitHub account linkage separate from model availability, rejects
+  unknown major contracts and extra event fields, never persists transcripts,
+  and does not call finance endpoints directly.
+  Desktop uses a collapsible evidence rail; mobile moves tool and source details
+  into a bounded bottom sheet.
+  Production enables the fetch-stream adapter only when
+  <code>VITE_PENGE_CHAT_BASE_URL</code> is set to a same-origin base path. The adapter reads
+  GitHub linkage, the backend feature gate, and exact <code>hydrafusion</code> availability
+  from <code>GET &lt;base&gt;/v1/auth/status</code>; the interface labels Copilot Fusion as
+  experimental and shows its exact model ID. It never derives identity or
+  entitlement in the browser. Linking navigates to <code>&lt;base&gt;/oauth/github/start</code>,
+  and linked or expired accounts can be unlinked without reauthorization using
+  <code>DELETE &lt;base&gt;/v1/auth/github</code>. Bounded questions (maximum 8,000 characters)
+  stream from <code>POST &lt;base&gt;/v1/chat</code>. Concurrent status refreshes
+  cannot overwrite a newer unlink result. Unlink requests cannot overlap, and
+  a successful unlink is followed by a status refresh. Status and unlink each
+  have a 15-second deadline that covers the response body. A timeout uses the
+  existing error and retry controls rather than leaving the workbench loading.
+  User cancellation stops
+  local updates immediately and calls <code>POST &lt;base&gt;/v1/chat/stop</code> only after a
+  server session ID is observed and no terminal event has arrived.
+  Stop after a terminal event closes locally without contacting the removed
+  server session or publishing an unverified completion.
+  A strict <code>{ "status": "cancelling" }</code> response is required for acknowledgement.
+  The stream stays open until confirmation or a
+  15-second deadline, avoiding a race with server disconnect cleanup; an
+  unconfirmed stop is identified as a cancellation failure, not a stream
+  protocol error.
+  Browser journeys explicitly clear <code>VITE_PENGE_CHAT_BASE_URL</code> in the E2E server
+  environment so local chat configuration cannot activate the live adapter.
+  Missing configuration keeps the production route disabled, exposes no
+  simulated OAuth success, and permits no model fallback.
+  Chat limits can come from the backend's session capacity or an upstream quota.
+  The alert asks users to let active answers finish or wait before retrying,
+  without assuming a Copilot outage.
+  Exact-model errors refresh server-derived availability before another request
+  is enabled. If that refresh is rate-limited while a session finishes, asking
+  stays disabled and <strong>Retry status</strong> lets the user check again. A rejected
+  stream cannot show a completion summary or ready badge,
+  although validated partial answer text remains visible. Only completed answers
+  with full, fresh evidence receive success styling; partial, stale, and
+  cancelled results remain warnings. The account
+  panel describes EUR and DKK support, while each evidence card identifies the
+  currencies actually present in that source.
+  The incremental SSE parser handles chunk boundaries and CRLF/LF/CR framing;
+  incomplete, malformed, out-of-order, cross-session, and post-terminal events
+  fail closed. Terminal events are delivered only after a clean stream end;
+  a stream that remains open for 15 seconds after its terminal event is treated
+  as interrupted.
+  Non-success HTTP responses fall back to their status if the bounded error
+  body does not finish within three seconds.
+  The chat request waits up to 30 seconds for headers and up to 135 seconds
+  without data before a terminal event.
+  Both timeouts report an interruption with <strong>Reconnect</strong>, not cancellation.
+  <strong>Reconnect</strong> uses the same identity, model, and service readiness gates
+  as <strong>Ask</strong>.
+  Synthetic streams are available only through injected transports in tests.
+  The fixed #346 protocol requires contiguous per-session sequence numbers,
+  stable session/event IDs, and no events after a terminal completion/error;
+  contract adaptation remains isolated in <code>src/ask-penge/contract.ts</code>.</li>
 </ul>
+<h3 id="manual-screen-reader-check-for-streamed-answers">Manual screen-reader check for streamed answers<a class="headerlink" href="#manual-screen-reader-check-for-streamed-answers" title="Permanent link">&para;</a></h3>
+<p>Answer text is buffered for 120 ms; each flush replaces the single node in the
+visually hidden polite <code>role="log"</code> "Answer updates" region with only the new
+text. Browser journeys prove each segment is added exactly once and in order;
+they cannot prove that a screen reader <em>speaks</em> every replaced node. Record that
+separately with a human listener, using synthetic data only:</p>
+<ol>
+<li>Run <code>just web-ui-ask-harness</code> (optional port argument; default <code>5175</code>).
+   It builds the e2e-only harness in demo mode, calls no API or chat backend,
+   and serves it on loopback without deploying.</li>
+<li>Open <code>http://127.0.0.1:5175/ask/e2e?stream=rapid</code> with a screen reader
+   running, for example Orca with Firefox or Chromium on Linux, NVDA with
+   Firefox or Chrome on Windows, or VoiceOver with Safari on macOS.</li>
+<li>Tab to <strong>Ask</strong>, press Enter, and do not move focus while the stream runs.
+   The harness sends twelve numbered deltas, <code>Segment 1 of 12.</code> to
+   <code>Segment 12 of 12.</code>, every 40 ms, so roughly three segments share each
+   120 ms announcement.</li>
+<li>Pass if every number from 1 to 12 is heard once, in order, with no
+   repetition of earlier answer text and no transcript re-read. Note any
+   skipped or repeated numbers, delayed or batched speech, and interruptions.</li>
+<li>Record the screen reader, browser, OS, versions, and result in the PR.
+   Without the <code>stream=rapid</code> query, the harness plays the default synthetic
+   evidence stream.</li>
+</ol>
 <h2 id="design-system-adr-0045">Design system (ADR-0045)<a class="headerlink" href="#design-system-adr-0045" title="Permanent link">&para;</a></h2>
 <p>Since the Nordnet-inspired redesign (issue #271) the WebUI is built on
 <a href="https://mui.com/material-ui/">MUI Core</a> with a fully custom Penge theme —

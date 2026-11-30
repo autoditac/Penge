@@ -3923,6 +3923,9 @@ basic render breakage in the four views.</p>
 just<span class="w"> </span>web-ui-test
 just<span class="w"> </span>web-ui-lint
 </code></pre></div>
+<p>In CI, the <code>WebUI build, lint, test</code> job runs a frozen install, build, the full
+Vitest suite and lint in that order with a 20-minute budget. The shared
+self-hosted runner can exceed a 10-minute budget under concurrent load.</p>
 <p>The WebUI also has a container image.
 See <a href="../container-images/">Container images</a> for local builds and release image
 publishing.</p>

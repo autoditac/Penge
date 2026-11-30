@@ -108,8 +108,7 @@ def test_nested_api_import_runs_without_writable_cgroupfs(
     curl.chmod(0o755)
     sha256sum = tmp_path / "sha256sum"
     sha256sum.write_text(
-        '#!/usr/bin/env bash\ngrep -q "^8cacae171bb0e5f9"\n'
-        f"exit {0 if valid_checksum else 1}\n"
+        f'#!/usr/bin/env bash\ngrep -q "^8cacae171bb0e5f9"\nexit {0 if valid_checksum else 1}\n'
     )
     sha256sum.chmod(0o755)
     check_file = tmp_path / "checked"
@@ -196,63 +195,54 @@ def test_podman_publish_validates_tags_and_pushed_digests(
         assert not output.exists()
 
 
-def test_every_buildx_setup_has_an_explicit_unique_builder_name() -> None:
-    """Teardown must not depend on a generated name or a step output.
-
-    `steps.buildx.outputs.name` is unset if the setup step dies after creating
-    the builder, and a generated `builder-<uuid>` is unattributable, so a
-    leaked builder cannot be swept safely. Guards #287.
-    """
-    builder_names = {
-        ".github/workflows/ci.yml": [
-            "BUILDX_BUILDER_NAME: penge-ci-publish-"
-            "${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.app }}",
-        ],
-        ".github/workflows/release.yml": [
-            "BUILDX_BUILDER_NAME: penge-release-"
-            "${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.app }}",
-        ],
-    }
-
-    seen: list[str] = []
-    for workflow, names in builder_names.items():
-        content = (ROOT / workflow).read_text()
-        for name in names:
-            assert content.count(name) == 1, f"{workflow}: {name}"
-            seen.append(name)
-        # Every setup step consumes the env var rather than defaulting to a
-        # generated name.
-        assert content.count("name: ${{ env.BUILDX_BUILDER_NAME }}") == len(names)
-
-    assert len(set(seen)) == len(seen), "builder names must be unique per job"
-
-
-def test_every_buildx_setup_has_an_explicit_teardown() -> None:
-    workflows = (
-        ROOT / ".github/workflows/ci.yml",
-        ROOT / ".github/workflows/release.yml",
+@pytest.mark.parametrize(
+    ("path", "job_name", "tags"),
+    [
+        (".github/workflows/ci.yml", "publish-images", ["main", "${{ github.sha }}"]),
+        (
+            ".github/workflows/release.yml",
+            "images",
+            [
+                "${{ github.event.release.tag_name || format('manual-{0}', github.run_number) }}",
+                "${{ github.sha }}",
+            ],
+        ),
+    ],
+)
+def test_image_publishing_jobs_use_isolated_podman(
+    path: str, job_name: str, tags: list[str]
+) -> None:
+    config = yaml.safe_load((ROOT / path).read_text())
+    job = config["jobs"][job_name]
+    assert "@sha256:" in job["container"]["image"]
+    assert job["strategy"]["matrix"]["app"] == ["web", "api"]
+    publish = next(
+        step for step in job["steps"] if step.get("name") == "Build, push and attest image"
     )
+    assert publish["uses"] == "./.github/actions/podman-publish"
+    assert publish["with"]["tags"].splitlines() == tags
+    assert (
+        publish["with"]["image"] == "ghcr.io/${{ github.repository_owner }}/penge/${{ matrix.app }}"
+    )
+    assert job["permissions"]["packages"] == "write"
+    assert job["permissions"]["attestations"] == "write"
+    assert job["permissions"]["id-token"] == "write"
 
-    setup_count = 0
-    teardown_count = 0
-    volume_teardown_count = 0
-    for workflow in workflows:
-        content = workflow.read_text()
-        setup_count += content.count("docker/setup-buildx-action@")
-        teardown_count += content.count('docker buildx rm --force "$BUILDX_BUILDER_NAME" || true')
-        # A running BuildKit container pins its *named* state volume, so
-        # `docker volume prune` alone never reclaims it.
-        volume_teardown_count += content.count(
-            'docker volume rm --force "buildx_buildkit_${BUILDX_BUILDER_NAME}0_state"'
-        )
 
-    assert setup_count == 2
-    assert teardown_count == setup_count
-    assert volume_teardown_count == setup_count
-    # The stale teardown condition silently skipped cleanup whenever the setup
-    # step failed before publishing outputs.
-    for workflow in workflows:
-        assert "${{ steps.buildx.outputs.name }}" not in workflow.read_text()
+def test_ci_publishing_preserves_push_gate_and_dependencies() -> None:
+    config = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    job = config["jobs"]["publish-images"]
+    assert job["if"] == "github.event_name == 'push' && github.ref == 'refs/heads/main'"
+    assert set(job["needs"]) == {
+        "lint-markdown",
+        "yaml-lint",
+        "gitleaks",
+        "bootstrap-smoke",
+        "web-ui",
+        "container-images",
+        "alembic-roundtrip",
+        "pytest",
+    }
 
 
 def test_teardown_never_prunes_beyond_its_own_job() -> None:
@@ -272,17 +262,6 @@ def test_ci_images_are_run_scoped_and_inside_the_disposable_job() -> None:
     )
     assert Path(job["env"]["HOME"]).name == "nested-podman"
     assert "@sha256:" in job["container"]["image"]
-
-
-def test_buildkit_cache_cap_uses_a_real_ceiling() -> None:
-    """`keepBytes`/`reservedSpace` is a floor, not a cap: it bounds nothing."""
-    for workflow in (".github/workflows/ci.yml", ".github/workflows/release.yml"):
-        content = (ROOT / workflow).read_text()
-        assert content.count('                maxUsedSpace = "2GB"') == content.count(
-            "docker/setup-buildx-action@"
-        )
-        assert "keepBytes =" not in content
-        assert "reservedSpace =" not in content
 
 
 def test_runner_maintenance_is_concurrency_safe() -> None:
@@ -308,23 +287,6 @@ def test_runner_gc_units_are_scheduled_within_the_age_threshold() -> None:
     assert "OnCalendar=hourly" in timer
     # Reboots are one of the ways a builder leaks; catch up after one.
     assert "Persistent=true" in timer
-
-
-def test_image_matrix_jobs_isolate_docker_configuration() -> None:
-    ci = (ROOT / ".github/workflows/ci.yml").read_text()
-    release = (ROOT / ".github/workflows/release.yml").read_text()
-    docker_config = (
-        "DOCKER_CONFIG: /tmp/penge-docker-"
-        "${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.app }}"
-    )
-
-    assert ci.count(docker_config) == 1
-    assert release.count(docker_config) == 1
-    assert ci.count('cp "$DOCKER_CONFIG/config.json" "$ATTEST_HOME/.docker/config.json"') == 1
-    assert release.count('cp "$DOCKER_CONFIG/config.json" "$ATTEST_HOME/.docker/config.json"') == 1
-    attest_home = "\n          HOME: ${{ runner.temp }}/attest-home-${{ matrix.app }}"
-    assert ci.count(attest_home) == 1
-    assert release.count(attest_home) == 1
 
 
 def test_nas_web_container_is_loopback_only_and_auto_updated() -> None:

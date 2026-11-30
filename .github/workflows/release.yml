@@ -93,14 +93,12 @@ jobs:
   images:
     name: Image build + SBOM + provenance
     runs-on: [self-hosted, linux, x64, penge]
-    timeout-minutes: 30
-    env:
-      DOCKER_CONFIG: /tmp/penge-docker-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.app }}
-      # Explicit, unique, Penge-namespaced builder name: uniqueness keeps
-      # concurrent jobs from tearing down each other's BuildKit container,
-      # and the prefix makes a builder leaked by an abnormally terminated
-      # job attributable. See docs/runbook/runner-maintenance.md.
-      BUILDX_BUILDER_NAME: penge-release-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.app }}
+    timeout-minutes: 120
+    container:
+      image: ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
+    defaults:
+      run:
+        shell: bash
     permissions:
       contents: read
       id-token: write
@@ -111,86 +109,24 @@ jobs:
       matrix:
         app: [web, api]
     steps:
+      - name: Install build tools
+        run: |
+          set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y --no-install-recommends podman ca-certificates uidmap git curl
+          printf 'root:1:65535\n' > /etc/subuid
+          printf 'root:1:65535\n' > /etc/subgid
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Set up Buildx
-        id: buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
-          name: ${{ env.BUILDX_BUILDER_NAME }}
-          # Bound the builder's own cache so a builder that survives an
-          # abnormally terminated job cannot keep growing until the host
-          # sweep reclaims it.
-          buildkitd-config-inline: |
-            [worker.oci]
-              gc = true
-              [[worker.oci.gcpolicy]]
-                all = true
-                # `maxUsedSpace` is the actual ceiling; `keepBytes`/
-                # `reservedSpace` is a floor (space kept from pruning) and
-                # would not bound anything.
-                maxUsedSpace = "2GB"
-
-      - name: Login to GHCR
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+          persist-credentials: false
+      - name: Build, push and attest image
+        uses: ./.github/actions/podman-publish
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Build and push image
-        id: build
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: apps/${{ matrix.app }}/Containerfile
-          push: true
-          sbom: true
-          # Provenance is recorded once, via the explicit
-          # actions/attest-build-provenance step below; BuildKit's
-          # built-in attestation would be a second, divergent record.
-          provenance: false
+          app: ${{ matrix.app }}
+          image: ghcr.io/${{ github.repository_owner }}/penge/${{ matrix.app }}
           tags: |
-            ghcr.io/${{ github.repository_owner }}/penge/${{ matrix.app }}:${{ github.event.release.tag_name || format('manual-{0}', github.run_number) }}
-            ghcr.io/${{ github.repository_owner }}/penge/${{ matrix.app }}:${{ github.sha }}
-
-      - name: Re-login to GHCR (attestation push)
-        # actions/attest-build-provenance pushes the attestation as a
-        # separate OCI artifact and does its own registry-credential
-        # lookup; on self-hosted runners the config.json written by the
-        # login step above is not always still readable by the time this
-        # step runs (docker/login-action#822). Logging in again
-        # immediately before the attest step is the documented workaround.
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Prepare attestation credentials
-        env:
-          ATTEST_HOME: ${{ runner.temp }}/attest-home-${{ matrix.app }}
-        run: |
-          mkdir -p "$ATTEST_HOME/.docker"
-          cp "$DOCKER_CONFIG/config.json" "$ATTEST_HOME/.docker/config.json"
-
-      - name: Attest image provenance
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        env:
-          # actions/attest currently reads $HOME/.docker/config.json and does
-          # not honor DOCKER_CONFIG. Keep that HOME isolated per matrix job.
-          HOME: ${{ runner.temp }}/attest-home-${{ matrix.app }}
-        with:
-          subject-name: ghcr.io/${{ github.repository_owner }}/penge/${{ matrix.app }}
-          subject-digest: ${{ steps.build.outputs.digest }}
-          push-to-registry: true
-      - name: Remove Buildx builder
-        # Scoped to this job's own builder only -- never a blanket prune,
-        # which would destroy a concurrent job's cache. Keyed on the env var
-        # rather than `steps.buildx.outputs.name` so teardown still works
-        # when the setup step created the builder but failed before
-        # publishing its outputs. Closes #287.
-        if: always()
-        run: |
-          docker buildx rm --force "$BUILDX_BUILDER_NAME" || true
-          docker rm --force --volumes "buildx_buildkit_${BUILDX_BUILDER_NAME}0" 2>/dev/null || true
-          docker volume rm --force "buildx_buildkit_${BUILDX_BUILDER_NAME}0_state" 2>/dev/null || true
+            ${{ github.event.release.tag_name || format('manual-{0}', github.run_number) }}
+            ${{ github.sha }}
+          registry-user: ${{ github.actor }}
+          registry-token: ${{ secrets.GITHUB_TOKEN }}

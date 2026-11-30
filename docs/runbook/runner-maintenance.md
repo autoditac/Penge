@@ -44,7 +44,11 @@ attestation without publishing a release.
 The `publish` choice builds and pushes uniquely tagged images to the separate
 `penge-probe` packages, then uploads and attests image SBOMs and provenance.
 It does not update production image tags.
-The test runner is not yet a replacement for the production runners.
+The CI and release publishing jobs use the same action: image SBOMs are
+SPDX artifacts and separately signed OCI attestations rather than BuildKit
+image-index attestations.
+Probe success alone does not establish readiness for every production workflow;
+verify runner isolation, workflow compatibility and rollout gates separately.
 Its currently installed hook is versioned in `deploy/runner/penge-podman-hook.js`.
 It is tied to the test host's runner path and supports only the pinned job image
 and one PostgreSQL service; it is not a general-purpose container hook.

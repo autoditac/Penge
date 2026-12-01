@@ -109,6 +109,9 @@ HLD_HEADER: tuple[str, ...] = (
 )
 assert len(HLD_HEADER) == 10
 
+HLD_HEADER_WITH_ISIN: tuple[str, ...] = (*HLD_HEADER, "ISIN", "Market")
+assert len(HLD_HEADER_WITH_ISIN) == 12
+
 
 def hld_row(
     *,
@@ -122,8 +125,10 @@ def hld_row(
     value_dkk: str = "",
     return_pct: str = "",
     return_dkk: str = "",
+    isin: str | None = None,
+    market: str | None = None,
 ) -> tuple[str, ...]:
-    return (
+    base = (
         name,
         currency,
         quantity,
@@ -135,6 +140,9 @@ def hld_row(
         return_pct,
         return_dkk,
     )
+    if isin is None and market is None:
+        return base
+    return (*base, isin or "", market or "")
 
 
 # ---- file writer -----------------------------------------------------------

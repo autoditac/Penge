@@ -118,20 +118,24 @@ function ConfiguredAskPengePage({
     })();
   };
 
+  const isLocalAuth = status?.authMode === "local";
+
   return (
     <AskPengePage
       transport={client.transport}
+      authMode={isLocalAuth ? "local" : "oauth"}
       authState={status?.github.state ?? "not-configured"}
       githubLogin={status?.github.login ?? null}
+      modelId={status?.model.id ?? "hydrafusion"}
       modelAvailable={status?.model.available ?? false}
       featureEnabled={status?.featureEnabled ?? false}
       serviceState={serviceState}
       serviceError={serviceError}
-      onLinkGitHub={() => navigate(client.githubStartUrl)}
       onRetryStatus={refreshStatusUnlessUnlinking}
       onAuthExpired={refreshStatusUnlessUnlinking}
       onModelUnavailable={refreshStatusUnlessUnlinking}
-      {...(status?.github.state === "linked" || status?.github.state === "expired"
+      {...(!isLocalAuth ? { onLinkGitHub: () => navigate(client.githubStartUrl) } : {})}
+      {...(!isLocalAuth && (status?.github.state === "linked" || status?.github.state === "expired")
         ? { onUnlinkGitHub: unlinkGitHub }
         : {})}
     />

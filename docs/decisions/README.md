@@ -47,6 +47,8 @@ We use the [MADR](https://adr.github.io/madr/) template — see [`adr-template.m
 | [0050](0050-audited-household-categorization.md) | Audited household categorization independent of source facts | Proposed |
 | [0051](0051-public-merchant-reference-index.md) | Versioned public merchant reference index | Proposed |
 | [0052](0052-household-reporting-projection.md) | Household income and expense reporting projection | Proposed |
+| [0053](0053-hydrafusion-chat-security-boundary.md) | Secure Copilot Fusion chat service boundary | Accepted |
 | [0054](0054-private-ask-chat-deployment.md) | Fail-closed deployment for private Ask Penge chat | Proposed |
 | [0055](0055-isolated-multi-user-chat-runtime.md) | Isolated multi-user chat runtime | Proposed |
 | [0057](0057-github-hosted-ci-runners.md) | GitHub-hosted CI runners | Proposed |
+| [0058](0058-local-copilot-sdk-financial-analysis.md) | Local Copilot SDK financial analysis over Penge MCP | Accepted |

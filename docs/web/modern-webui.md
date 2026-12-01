@@ -102,10 +102,17 @@ are recorded in ADR-0036.
   GitHub linkage, the backend feature gate, and exact `hydrafusion` availability
   from `GET <base>/v1/auth/status`; the interface labels Copilot Fusion as
   experimental and shows its exact model ID. It never derives identity or
-  entitlement in the browser. Linking navigates to `<base>/oauth/github/start`,
-  and linked or expired accounts can be unlinked without reauthorization using
-  `DELETE <base>/v1/auth/github`. Bounded questions (maximum 8,000 characters)
-  stream from `POST <base>/v1/chat`. Concurrent status refreshes
+  entitlement in the browser. In `isolated` OAuth mode (`authMode` omitted or
+  `"oauth"`), `model.id` must be `"hydrafusion"`, linking navigates to
+  `<base>/oauth/github/start`, and linked or expired accounts can be unlinked
+  without reauthorization using `DELETE <base>/v1/auth/github`. In explicit
+  local owner mode (`authMode: "local"`, [ADR-0058](../decisions/0058-local-copilot-sdk-financial-analysis.md)),
+  the workbench accepts the configured Copilot SDK model ID (`"auto"` or any
+  selected model), displays local Copilot SDK authentication status without
+  OAuth redirect actions, and connects over Vite's same-origin `/ask/api/`
+  loopback proxy via `just chat-local` + `just web-ui-ask-local`. Bounded
+  questions (maximum 8,000 characters) stream from `POST <base>/v1/chat`.
+  Concurrent status refreshes
   cannot overwrite a newer unlink result. Unlink requests cannot overlap, and
   a successful unlink is followed by a status refresh. Status and unlink each
   have a 15-second deadline that covers the response body. A timeout uses the

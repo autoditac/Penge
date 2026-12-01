@@ -19,6 +19,13 @@ export default defineConfig(({ mode }) => ({
   server: {
     host: "127.0.0.1",
     port: 5173,
+    proxy: {
+      "/ask/api": {
+        target: `http://127.0.0.1:${process.env.PENGE_CHAT_HTTP_PORT ?? "3000"}`,
+        changeOrigin: false,
+        rewrite: (path) => path.replace(/^\/ask\/api/, "") || "/",
+      },
+    },
   },
   build: {
     rollupOptions: {

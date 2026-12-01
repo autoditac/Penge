@@ -27,6 +27,7 @@ const MAX_SSE_BUFFER_BYTES = 256 * 1024;
 const MAX_SSE_DRAIN_MS = 5_000;
 const AuthStatusSchema = z
   .object({
+    authMode: z.enum(["oauth", "local"]).optional(),
     github: z
       .object({
         state: z.enum(["linked", "not-linked", "expired"]),
@@ -35,7 +36,7 @@ const AuthStatusSchema = z
       .strict(),
     model: z
       .object({
-        id: z.literal("hydrafusion"),
+        id: z.string().min(1),
         available: z.boolean(),
       })
       .strict(),
@@ -144,7 +145,26 @@ function sendJson(response: ServerResponse, status: number, body: unknown): void
   response.end(JSON.stringify(body));
 }
 
+function isLoopbackOrigin(originHeader: string): boolean {
+  try {
+    const parsed = new URL(originHeader);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return false;
+    }
+    return (
+      parsed.hostname === "127.0.0.1" ||
+      parsed.hostname === "localhost" ||
+      parsed.hostname === "[::1]"
+    );
+  } catch {
+    return false;
+  }
+}
+
 function authenticate(request: IncomingMessage, config: ChatConfig): string {
+  if (config.runtimeMode === "local") {
+    return "local-owner";
+  }
   return bindTrustedIdentity(
     request.headers,
     config.trustedProxyIssuer,
@@ -158,7 +178,19 @@ function assertMutationRequest(
   config: ChatConfig,
   requireJson: boolean,
 ): void {
-  if (request.headers.origin !== new URL(config.publicAppOrigin).origin) {
+  if (config.runtimeMode === "local") {
+    if (request.headers["sec-fetch-site"] === "cross-site") {
+      throw new PengeError("chat/origin_rejected", "request origin is not trusted");
+    }
+    const origin = request.headers.origin;
+    if (
+      origin !== undefined &&
+      origin !== new URL(config.publicAppOrigin).origin &&
+      !isLoopbackOrigin(origin)
+    ) {
+      throw new PengeError("chat/origin_rejected", "request origin is not trusted");
+    }
+  } else if (request.headers.origin !== new URL(config.publicAppOrigin).origin) {
     throw new PengeError("chat/origin_rejected", "request origin is not trusted");
   }
   if (
@@ -281,7 +313,7 @@ export async function startChatServer(
         sendJson(response, 200, {
           status: "ok",
           feature: config.productionEnabled ? "enabled" : "disabled",
-          model: config.productionEnabled ? "hydrafusion" : null,
+          model: config.productionEnabled ? config.model : null,
         });
         return;
       }
@@ -301,9 +333,10 @@ export async function startChatServer(
           response,
           200,
           AuthStatusSchema.parse({
+            ...(config.runtimeMode === "local" ? { authMode: "local" as const } : {}),
             github,
             model: {
-              id: "hydrafusion",
+              id: config.model,
               available: modelAvailable,
             },
             featureEnabled: config.productionEnabled,

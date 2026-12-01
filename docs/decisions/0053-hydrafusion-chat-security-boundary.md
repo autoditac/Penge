@@ -239,6 +239,7 @@ disabled, and no other model may substitute.
 
 - [ADR-0005](0005-llm-access-via-mcp-only.md)
 - [ADR-0023](0023-mcp-server-architecture.md)
+- [ADR-0058 — Local Copilot SDK financial analysis over Penge MCP](0058-local-copilot-sdk-financial-analysis.md) (governs explicit `PENGE_CHAT_RUNTIME_MODE=local` single-owner workflows; `isolated` multi-user deployment remains governed by this ADR and ADR-0055)
 - [Ask Penge product brief](../web/ask-penge-product-brief.md)
 - [Chat safety runbook](../runbook/chat.md)
 - [Copilot SDK Node.js package documentation](https://github.com/github/copilot-sdk/tree/main/nodejs)

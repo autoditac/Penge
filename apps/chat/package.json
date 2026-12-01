@@ -10,6 +10,7 @@
     "build": "pnpm run clean && tsc -p tsconfig.json",
     "start": "node dist/src/main.js",
     "dev": "tsx watch src/main.ts",
+    "ask": "tsx src/askCli.ts",
     "test": "vitest run",
     "lint": "eslint . && prettier --check ."
   },

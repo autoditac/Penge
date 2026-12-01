@@ -182,3 +182,42 @@ export class GitHubOAuthFlow {
     });
   }
 }
+
+export class LocalTokenService {
+  providerFor(_actorId: string): undefined {
+    return undefined;
+  }
+}
+
+export class LocalCopilotAuthFlow {
+  constructor(
+    private readonly config: ChatConfig,
+    private readonly probeAuth: () => Promise<{
+      state: "linked" | "not-linked";
+      login: string | null;
+    }>,
+    private readonly clearCache: () => void = () => undefined,
+  ) {}
+
+  async begin(_actorId: string): Promise<string> {
+    return new URL("/ask?github=local", this.config.publicAppOrigin).toString();
+  }
+
+  async complete(_actorId: string, _rawState: string, _code: string): Promise<string> {
+    const status = await this.probeAuth();
+    if (status.state !== "linked") {
+      throw new AuthenticationError("Local GitHub Copilot authentication is required");
+    }
+    return status.login ?? "local";
+  }
+
+  async status(
+    _actorId: string,
+  ): Promise<{ state: "linked" | "not-linked" | "expired"; login: string | null }> {
+    return this.probeAuth();
+  }
+
+  async unlink(_actorId: string): Promise<void> {
+    this.clearCache();
+  }
+}

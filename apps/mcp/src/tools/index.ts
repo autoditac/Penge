@@ -23,6 +23,7 @@ export interface PengeQueryRunner extends HouseholdTransactionQueryRunner {
 export interface PengeToolOptions {
   runner: PengeQueryRunner;
   vaultRoot: string;
+  unrestrictedLocal?: boolean;
 }
 
 export function createPengeTools(options: PengeToolOptions) {
@@ -30,7 +31,10 @@ export function createPengeTools(options: PengeToolOptions) {
     queryNetWorthTool({ runner: options.runner }),
     queryCashflowTool({ runner: options.runner }),
     queryHouseholdReportTool({ runner: options.runner }),
-    searchHouseholdTransactionsTool({ runner: options.runner }),
+    searchHouseholdTransactionsTool({
+      runner: options.runner,
+      ...(options.unrestrictedLocal ? { maxDateRangeDays: 4000, maxLimit: 200 } : {}),
+    }),
     getHouseholdTransactionDetailTool({ runner: options.runner }),
     getHouseholdTaxonomySummaryTool({ runner: options.runner }),
     getHouseholdRuleSummaryTool({ runner: options.runner }),

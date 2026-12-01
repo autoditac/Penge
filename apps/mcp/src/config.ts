@@ -14,6 +14,7 @@ export const ConfigSchema = z.object({
   duckdbPath: z.string().min(1),
   logDir: z.string().min(1),
   vaultRoot: z.string().min(1),
+  redactText: z.boolean().default(true),
   actorId: ActorIdSchema.optional(),
   sessionId: SessionIdSchema.optional(),
 });
@@ -65,12 +66,20 @@ function databaseUrl(env: NodeJS.ProcessEnv): string | undefined {
   }
 }
 
+function redactTextFlag(env: NodeJS.ProcessEnv): boolean {
+  const raw = env.PENGE_MCP_REDACT_TEXT;
+  if (raw === undefined || raw === "" || raw === "1") return true;
+  if (raw === "0") return false;
+  throw new ConfigError("PENGE_MCP_REDACT_TEXT must be 0, 1, or unset");
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const parsed = ConfigSchema.safeParse({
     databaseUrl: databaseUrl(env),
     duckdbPath: env.PENGE_DUCKDB_PATH,
     logDir: env.PENGE_MCP_LOG_DIR ?? "logs/mcp",
     vaultRoot: env.PENGE_VAULT_ROOT ?? "data/vault",
+    redactText: redactTextFlag(env),
     actorId: env.PENGE_MCP_ACTOR_ID,
     sessionId: env.PENGE_MCP_SESSION_ID,
   });

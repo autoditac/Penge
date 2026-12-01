@@ -68,6 +68,12 @@ export function buildMcpServerConfig(
   actorId: string,
   sessionId: string,
 ): MCPStdioServerConfig {
+  const databaseEnv: Record<string, string> =
+    config.mcpDatabaseUrlFile !== undefined
+      ? { PENGE_DB_URL_FILE: config.mcpDatabaseUrlFile }
+      : config.mcpDatabaseUrl !== undefined
+        ? { PENGE_DB_URL: config.mcpDatabaseUrl }
+        : {};
   return {
     type: "stdio",
     command: config.mcpCommand,
@@ -77,7 +83,8 @@ export function buildMcpServerConfig(
     timeout: config.requestTimeoutMs,
     env: {
       PATH: process.env.PATH ?? "",
-      PENGE_DB_URL_FILE: config.mcpDatabaseUrlFile,
+      ...databaseEnv,
+      PENGE_MCP_REDACT_TEXT: config.mcpRedactText ? "1" : "0",
       PENGE_DUCKDB_PATH: config.mcpDuckdbPath,
       PENGE_VAULT_ROOT: config.mcpVaultRoot,
       PENGE_MCP_LOG_DIR: config.mcpLogDir,

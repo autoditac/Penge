@@ -153,7 +153,11 @@ nav:
       - "ADR-0050 Audited household categorization": decisions/0050-audited-household-categorization.md
       - "ADR-0051 Public merchant reference index": decisions/0051-public-merchant-reference-index.md
       - "ADR-0052 Household income and expense reporting projection": decisions/0052-household-reporting-projection.md
+      - "ADR-0053 Secure Copilot Fusion chat service boundary": decisions/0053-hydrafusion-chat-security-boundary.md
+      - "ADR-0054 Fail-closed deployment for private Ask Penge chat": decisions/0054-private-ask-chat-deployment.md
       - "ADR-0055 Isolated multi-user chat runtime": decisions/0055-isolated-multi-user-chat-runtime.md
+      - "ADR-0057 GitHub-hosted CI runners": decisions/0057-github-hosted-ci-runners.md
+      - "ADR-0058 Local Copilot SDK financial analysis over Penge MCP": decisions/0058-local-copilot-sdk-financial-analysis.md
   - Privacy: privacy.md
   - Terms: terms.md
 

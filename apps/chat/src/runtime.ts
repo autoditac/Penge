@@ -26,7 +26,7 @@ import type { ChatStore } from "./store.js";
 export type StreamSink = (event: StreamEvent) => void;
 
 interface TokenProviderFactory {
-  providerFor(actorId: string): GitHubTokenProvider;
+  providerFor(actorId: string): GitHubTokenProvider | undefined;
 }
 
 interface ToolEvidence {
@@ -116,10 +116,16 @@ function publicErrorMessage(): string {
 
 // The SDK invokes the token provider over its runtime RPC boundary and rejects session
 // creation with a wrapped error, so record credential rejection at the provider itself.
-function trackCredentialRejection(provider: GitHubTokenProvider): {
-  tokenProvider: GitHubTokenProvider;
+function trackCredentialRejection(provider: GitHubTokenProvider | undefined): {
+  tokenProvider: GitHubTokenProvider | undefined;
   rejection: () => AuthenticationError | undefined;
 } {
+  if (provider === undefined) {
+    return {
+      tokenProvider: undefined,
+      rejection: () => undefined,
+    };
+  }
   let rejection: AuthenticationError | undefined;
   return {
     tokenProvider: async (args) => {
@@ -136,12 +142,18 @@ function trackCredentialRejection(provider: GitHubTokenProvider): {
   };
 }
 
-function launchErrorEvent(error: unknown): Extract<StreamEventInput, { type: "error" }> {
+function launchErrorEvent(
+  error: unknown,
+  config: ChatConfig,
+): Extract<StreamEventInput, { type: "error" }> {
+  const isLocal = config.runtimeMode === "local";
   if (error instanceof AuthenticationError) {
     return {
       type: "error",
       code: "auth_expired",
-      message: "GitHub authorization expired. Reconnect GitHub to continue.",
+      message: isLocal
+        ? "Local GitHub Copilot authentication is required. Sign in with `gh auth login` or set COPILOT_GITHUB_TOKEN."
+        : "GitHub authorization expired. Reconnect GitHub to continue.",
       retryable: false,
     };
   }
@@ -149,7 +161,9 @@ function launchErrorEvent(error: unknown): Extract<StreamEventInput, { type: "er
     return {
       type: "error",
       code: "hydrafusion_unavailable",
-      message: "Copilot Fusion is unavailable for the linked GitHub identity.",
+      message: isLocal
+        ? `Copilot model ${config.model} is unavailable for the local GitHub identity.`
+        : "Copilot Fusion is unavailable for the linked GitHub identity.",
       retryable: false,
     };
   }
@@ -650,7 +664,7 @@ export class ChatRuntime {
       await this.finish(
         session,
         "error",
-        launchErrorEvent(credentials.rejection() ?? error),
+        launchErrorEvent(credentials.rejection() ?? error, this.config),
         false,
       );
     }

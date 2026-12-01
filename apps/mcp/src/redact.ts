@@ -9,6 +9,19 @@
  */
 
 const REDACTED = "[REDACTED]";
+let textRedactionEnabled = true;
+
+export interface RedactTextOptions {
+  redact?: boolean;
+}
+
+export function setTextRedactionEnabled(enabled: boolean): void {
+  textRedactionEnabled = enabled;
+}
+
+export function isTextRedactionEnabled(): boolean {
+  return textRedactionEnabled;
+}
 
 const PATTERNS: RegExp[] = [
   // IBAN. Two shapes covered:
@@ -27,9 +40,12 @@ const PATTERNS: RegExp[] = [
 
 /**
  * Replace IBANs, CPR numbers and long digit runs in `text` with
- * `[REDACTED]`. Idempotent: applying twice yields the same string.
+ * `[REDACTED]` unless value-pattern redaction has been explicitly disabled
+ * for local single-owner analysis. Idempotent: applying twice yields the same string.
  */
-export function redactText(text: string): string {
+export function redactText(text: string, options?: RedactTextOptions): string {
+  const shouldRedact = options?.redact ?? textRedactionEnabled;
+  if (!shouldRedact) return text;
   let out = text;
   for (const pattern of PATTERNS) {
     out = out.replace(pattern, REDACTED);
@@ -37,11 +53,15 @@ export function redactText(text: string): string {
   return out;
 }
 
-export function redactTextBounded(text: string, maxLength: number): string {
+export function redactTextBounded(
+  text: string,
+  maxLength: number,
+  options?: RedactTextOptions,
+): string {
   if (!Number.isInteger(maxLength) || maxLength < 1) {
     throw new RangeError("maxLength must be a positive integer");
   }
-  const redacted = redactText(text);
+  const redacted = redactText(text, options);
   if (redacted.length <= maxLength) return redacted;
   const truncated = redacted.slice(0, maxLength);
   return /[\uD800-\uDBFF]$/.test(truncated) ? truncated.slice(0, -1) : truncated;

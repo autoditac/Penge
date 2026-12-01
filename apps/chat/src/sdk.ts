@@ -3,14 +3,21 @@ import {
   RuntimeConnection,
   ToolSet,
   type CopilotClientOptions,
+  type GetAuthStatusResponse,
   type GitHubTokenProvider,
   type SessionConfig,
   type SessionEvent,
 } from "@github/copilot-sdk";
 import { z } from "zod/v3";
 
-import { HYDRAFUSION_MODEL, MCP_CHAT_TOOL_ALLOWLIST, type ChatConfig } from "./config.js";
 import {
+  AUTO_MODEL,
+  HYDRAFUSION_MODEL,
+  MCP_CHAT_TOOL_ALLOWLIST,
+  type ChatConfig,
+} from "./config.js";
+import {
+  AuthenticationError,
   CopilotRuntimeError,
   FeatureDisabledError,
   HydraFusionUnavailableError,
@@ -18,6 +25,13 @@ import {
 } from "./errors.js";
 import { BoundedMemorySessionFs } from "./memorySessionFs.js";
 import { buildMcpServerConfig } from "./mcp.js";
+
+const LOCAL_FINANCIAL_SYSTEM_MESSAGE = [
+  "You are Penge's deterministic financial analyst for a DK/DE household.",
+  "Ground every balance, cashflow, allocation, scenario, tax, and transaction figure strictly in Penge MCP tool outputs; never invent, extrapolate, or guess numbers.",
+  "Always present both EUR and DKK side-by-side when reporting monetary figures, because EUR and DKK are first-class parallel currencies in Penge.",
+  "Call get_source_coverage first when answering household-wide questions, and state any partial or stale source coverage explicitly.",
+].join(" ");
 
 export interface CopilotEventSink {
   onEvent(event: SessionEvent): void;
@@ -33,7 +47,7 @@ export interface CopilotRuntime {
   createRun(options: {
     actorId: string;
     sessionId: string;
-    tokenProvider: GitHubTokenProvider;
+    tokenProvider?: GitHubTokenProvider | undefined;
     sink: CopilotEventSink;
   }): Promise<ActiveCopilotRun>;
 }
@@ -52,6 +66,7 @@ interface CopilotSessionLike {
 
 interface CopilotClientLike {
   start(): Promise<void>;
+  getAuthStatus?(): Promise<GetAuthStatusResponse>;
   createSession(config: SessionConfig): Promise<CopilotSessionLike>;
   stop(): Promise<Error[]>;
   forceStop(): Promise<void>;
@@ -70,20 +85,66 @@ function safeRuntimeEnvironment(): Record<string, string> {
   return environment;
 }
 
+function localRuntimeEnvironment(): Record<string, string> {
+  const environment: Record<string, string> = {};
+  for (const name of [
+    "PATH",
+    "TMPDIR",
+    "XDG_RUNTIME_DIR",
+    "LANG",
+    "LC_ALL",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "XDG_CONFIG_HOME",
+    "XDG_STATE_HOME",
+    "XDG_CACHE_HOME",
+    "COPILOT_HOME",
+    "DBUS_SESSION_BUS_ADDRESS",
+    "SSH_AUTH_SOCK",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "NODE_EXTRA_CA_CERTS",
+    "HTTPS_PROXY",
+    "HTTP_PROXY",
+    "NO_PROXY",
+    "GH_HOST",
+    "GITHUB_TOKEN",
+    "GH_TOKEN",
+    "COPILOT_GITHUB_TOKEN",
+  ] as const) {
+    const value = process.env[name];
+    if (value !== undefined) {
+      environment[name] = value;
+    }
+  }
+  return environment;
+}
+
 export function buildSessionConfig(
   config: ChatConfig,
   actorId: string,
   sessionId: string,
-  tokenProvider: GitHubTokenProvider,
+  tokenProvider?: GitHubTokenProvider,
 ): SessionConfig {
   const availableTools = new ToolSet();
   for (const tool of MCP_CHAT_TOOL_ALLOWLIST) {
     availableTools.addMcp(`penge-${tool}`);
   }
+  const isLocal = config.runtimeMode === "local";
+  if (!isLocal && tokenProvider === undefined) {
+    throw new AuthenticationError("linked GitHub identity is required");
+  }
+  const explicitModel = isLocal
+    ? config.model === AUTO_MODEL
+      ? undefined
+      : config.model
+    : HYDRAFUSION_MODEL;
   return {
     sessionId,
-    model: HYDRAFUSION_MODEL,
-    allowedModels: [HYDRAFUSION_MODEL],
+    ...(explicitModel !== undefined
+      ? { model: explicitModel, allowedModels: [explicitModel] }
+      : {}),
     streaming: true,
     enableSessionStore: false,
     infiniteSessions: { enabled: false },
@@ -93,7 +154,15 @@ export function buildSessionConfig(
     requestCanvasRenderer: false,
     requestExtensions: false,
     mcpOAuthTokenStorage: "in-memory",
-    gitHubTokenProvider: tokenProvider,
+    ...(tokenProvider !== undefined ? { gitHubTokenProvider: tokenProvider } : {}),
+    ...(isLocal
+      ? {
+          systemMessage: {
+            mode: "append",
+            content: LOCAL_FINANCIAL_SYSTEM_MESSAGE,
+          },
+        }
+      : {}),
     availableTools,
     excludedTools: new ToolSet().addBuiltIn("*").addCustom("*"),
     onPermissionRequest: (request) => {
@@ -203,11 +272,32 @@ const SessionModelListSchema = z.object({
   ),
 });
 const EnabledModelPolicySchema = z.object({ state: z.literal("enabled") }).passthrough();
+const DisabledModelPolicySchema = z
+  .object({ state: z.enum(["disabled", "unconfigured"]) })
+  .passthrough();
 
-function assertEnabledModelPolicy(response: unknown): void {
+function assertEnabledModelPolicy(response: unknown, config: ChatConfig): void {
   const parsed = SessionModelListSchema.safeParse(response);
   if (!parsed.success) {
     throw new UpstreamResponseError("session model list is malformed");
+  }
+  if (config.runtimeMode === "local") {
+    if (config.model === AUTO_MODEL) {
+      const enabledCount = parsed.data.list.filter(
+        (model) => !DisabledModelPolicySchema.safeParse(model.policy).success,
+      ).length;
+      if (enabledCount === 0) {
+        throw new HydraFusionUnavailableError("no enabled Copilot models are available");
+      }
+      return;
+    }
+    const matches = parsed.data.list.filter((model) => model.id === config.model);
+    if (matches.length === 0 || DisabledModelPolicySchema.safeParse(matches[0]?.policy).success) {
+      throw new HydraFusionUnavailableError(
+        `local GitHub Copilot identity cannot use model ${config.model}`,
+      );
+    }
+    return;
   }
   const matches = parsed.data.list.filter((model) => model.id === HYDRAFUSION_MODEL);
   if (matches.length !== 1 || !EnabledModelPolicySchema.safeParse(matches[0]?.policy).success) {
@@ -217,35 +307,105 @@ function assertEnabledModelPolicy(response: unknown): void {
   }
 }
 
-function classifySessionCreationError(error: unknown): unknown {
+function classifySessionCreationError(error: unknown, config: ChatConfig): unknown {
   const parsed = SdkFailureSchema.safeParse(error);
   if (!parsed.success) {
     return error;
   }
   const code = parsed.data.code?.toLowerCase();
   const message = parsed.data.message ?? "";
+  const targetModel = config.runtimeMode === "local" ? config.model : HYDRAFUSION_MODEL;
   if (
     (code !== undefined && MODEL_FAILURE_CODES.has(code)) ||
-    (/hydrafusion/i.test(message) &&
+    (message.toLowerCase().includes(targetModel.toLowerCase()) &&
       /\b(?:unavailable|unsupported|not found|not entitled|access denied)\b/i.test(message))
   ) {
     return new HydraFusionUnavailableError(
-      `linked GitHub identity cannot create an exact ${HYDRAFUSION_MODEL} session`,
+      `GitHub identity cannot create an exact ${targetModel} session`,
     );
   }
   return error;
 }
 
+const LOCAL_AUTH_CACHE_TTL_MS = 60_000;
+
 export class GitHubCopilotRuntime implements CopilotRuntime {
+  private cachedLocalAuth:
+    { expiresAt: number; status: { state: "linked"; login: string | null } } | undefined;
+
   constructor(
     private readonly config: ChatConfig,
     private readonly createClient: CopilotClientFactory = (options) => new CopilotClient(options),
   ) {}
 
+  clearLocalAuthCache(): void {
+    this.cachedLocalAuth = undefined;
+  }
+
+  private buildClientOptions(onSpawn: (pid: number) => void): CopilotClientOptions {
+    const isLocal = this.config.runtimeMode === "local";
+    return {
+      // Never inherit COPILOT_SDK_DEFAULT_CONNECTION; the runtime must stay an owned stdio child.
+      connection: RuntimeConnection.forStdio({
+        env: isLocal ? localRuntimeEnvironment() : safeRuntimeEnvironment(),
+      }),
+      mode: "empty",
+      sessionFs: {
+        initialCwd: this.config.mcpWorkingDirectory,
+        sessionStatePath: "/sessions",
+        conventions: "posix",
+      },
+      workingDirectory: this.config.mcpWorkingDirectory,
+      ...(isLocal && this.config.localGitHubToken !== undefined
+        ? { gitHubToken: this.config.localGitHubToken, useLoggedInUser: false }
+        : { useLoggedInUser: isLocal }),
+      logLevel: "none",
+      onRuntimeProcessSpawned: onSpawn,
+    };
+  }
+
+  async probeLocalAuth(
+    now = Date.now(),
+  ): Promise<{ state: "linked" | "not-linked"; login: string | null }> {
+    if (this.cachedLocalAuth !== undefined && this.cachedLocalAuth.expiresAt > now) {
+      return this.cachedLocalAuth.status;
+    }
+    let runtimePid: number | undefined;
+    const client = this.createClient(
+      this.buildClientOptions((pid) => {
+        runtimePid = pid;
+      }),
+    );
+    try {
+      await withTimeout(client.start(), this.config.requestTimeoutMs);
+      if (client.getAuthStatus === undefined) {
+        const status = { state: "linked" as const, login: "local" };
+        this.cachedLocalAuth = { expiresAt: now + LOCAL_AUTH_CACHE_TTL_MS, status };
+        await withTimeout(stopClient(client), this.config.requestTimeoutMs);
+        return status;
+      }
+      const auth = await withTimeout(client.getAuthStatus(), this.config.requestTimeoutMs);
+      await withTimeout(stopClient(client), this.config.requestTimeoutMs);
+      if (!auth.isAuthenticated) {
+        this.cachedLocalAuth = undefined;
+        return { state: "not-linked", login: null };
+      }
+      const status = { state: "linked" as const, login: auth.login ?? "local" };
+      this.cachedLocalAuth = { expiresAt: now + LOCAL_AUTH_CACHE_TTL_MS, status };
+      return status;
+    } catch {
+      await withTimeout(forceStopClient(client, runtimePid), this.config.requestTimeoutMs).catch(
+        () => undefined,
+      );
+      this.cachedLocalAuth = undefined;
+      return { state: "not-linked", login: null };
+    }
+  }
+
   async createRun(options: {
     actorId: string;
     sessionId: string;
-    tokenProvider: GitHubTokenProvider;
+    tokenProvider?: GitHubTokenProvider | undefined;
     sink: CopilotEventSink;
   }): Promise<ActiveCopilotRun> {
     if (!this.config.productionEnabled) {
@@ -255,28 +415,31 @@ export class GitHubCopilotRuntime implements CopilotRuntime {
     }
 
     let runtimePid: number | undefined;
-    const client = this.createClient({
-      // Never inherit COPILOT_SDK_DEFAULT_CONNECTION; the runtime must stay an owned stdio child.
-      connection: RuntimeConnection.forStdio({ env: safeRuntimeEnvironment() }),
-      mode: "empty",
-      sessionFs: {
-        initialCwd: this.config.mcpWorkingDirectory,
-        sessionStatePath: "/sessions",
-        conventions: "posix",
-      },
-      workingDirectory: this.config.mcpWorkingDirectory,
-      useLoggedInUser: false,
-      logLevel: "none",
-      onRuntimeProcessSpawned: (pid) => {
+    const client = this.createClient(
+      this.buildClientOptions((pid) => {
         runtimePid = pid;
-      },
-    });
+      }),
+    );
 
     let session: CopilotSessionLike | undefined;
     let unsubscribe: (() => void) | undefined;
     let closed = false;
     try {
       await withTimeout(client.start(), this.config.requestTimeoutMs);
+      if (this.config.runtimeMode === "local" && client.getAuthStatus !== undefined) {
+        const auth = await withTimeout(client.getAuthStatus(), this.config.requestTimeoutMs);
+        if (!auth.isAuthenticated) {
+          this.cachedLocalAuth = undefined;
+          throw new AuthenticationError(
+            auth.statusMessage ??
+              "Local GitHub Copilot authentication is required (run `gh auth login` or set COPILOT_GITHUB_TOKEN).",
+          );
+        }
+        this.cachedLocalAuth = {
+          expiresAt: Date.now() + LOCAL_AUTH_CACHE_TTL_MS,
+          status: { state: "linked", login: auth.login ?? "local" },
+        };
+      }
       try {
         session = await withTimeout(
           client.createSession(
@@ -290,13 +453,13 @@ export class GitHubCopilotRuntime implements CopilotRuntime {
           this.config.requestTimeoutMs,
         );
       } catch (error) {
-        throw classifySessionCreationError(error);
+        throw classifySessionCreationError(error, this.config);
       }
       const models = await withTimeout(
         session.rpc.model.list({ skipCache: true }),
         this.config.requestTimeoutMs,
       );
-      assertEnabledModelPolicy(models);
+      assertEnabledModelPolicy(models, this.config);
       unsubscribe = session.on((event) => options.sink.onEvent(event));
     } catch (error) {
       await withTimeout(forceStopClient(client, runtimePid), this.config.requestTimeoutMs);

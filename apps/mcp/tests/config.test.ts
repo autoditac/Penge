@@ -142,4 +142,34 @@ describe("loadConfig", () => {
       }),
     ).toThrow(ConfigError);
   });
+
+  it("defaults PENGE_MCP_REDACT_TEXT to true and accepts 0 or 1", () => {
+    expect(
+      loadConfig({
+        PENGE_DB_URL: new URL("postgresql://localhost/penge").toString(),
+        PENGE_DUCKDB_PATH: "x.duckdb",
+      }).redactText,
+    ).toBe(true);
+    expect(
+      loadConfig({
+        PENGE_DB_URL: new URL("postgresql://localhost/penge").toString(),
+        PENGE_DUCKDB_PATH: "x.duckdb",
+        PENGE_MCP_REDACT_TEXT: "0",
+      }).redactText,
+    ).toBe(false);
+    expect(
+      loadConfig({
+        PENGE_DB_URL: new URL("postgresql://localhost/penge").toString(),
+        PENGE_DUCKDB_PATH: "x.duckdb",
+        PENGE_MCP_REDACT_TEXT: "1",
+      }).redactText,
+    ).toBe(true);
+    expect(() =>
+      loadConfig({
+        PENGE_DB_URL: new URL("postgresql://localhost/penge").toString(),
+        PENGE_DUCKDB_PATH: "x.duckdb",
+        PENGE_MCP_REDACT_TEXT: "false",
+      }),
+    ).toThrow(/PENGE_MCP_REDACT_TEXT must be 0, 1, or unset/);
+  });
 });

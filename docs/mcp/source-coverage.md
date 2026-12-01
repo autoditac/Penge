@@ -187,7 +187,8 @@ Input:
 Output contains `generated_at`, paging metadata, total count, and at most 50 rows.
 Each row contains a stable transaction UUID, source, opaque account UUID, date, value-pattern-redacted bounded description/counterparty, exact decimal-string amount, EUR/DKK currency, current classification summary, and latest audit-event reference.
 Transactions in other account currencies are omitted from both pages and totals; their source remains partial in `get_source_coverage`.
-All value-pattern redaction is applied before the final wire-length bound.
+All value-pattern redaction is applied before the final wire-length bound when `PENGE_MCP_REDACT_TEXT` is unset or `1` (the default for standalone MCP hosts and `isolated` multi-user deployments).
+When `PENGE_MCP_REDACT_TEXT=0` is explicitly set in single-owner local mode ([ADR-0058](../decisions/0058-local-copilot-sdk-financial-analysis.md)), raw merchant/counterparty/memo/snippet text is preserved while keeping UTF-16 surrogate-safe wire-length limits, and `search_household_transactions` widens `date_range` up to 4,000 days and `limit` up to 200 rows per page.
 `transaction_date` is the UTC calendar date of the booking timestamp, serialized as text by PostgreSQL so the MCP host time zone cannot shift it.
 `review_state` is the effective state: a stored approval is reported as `needs_review` once the captured source amount, currency, timestamp, counterparty, or kind drifts, or any linked payment detail has moved past its approved revision, matching `classification_out()` in the household API.
 It never contains `transaction.raw`, external account IDs, IBANs, or provider payloads.

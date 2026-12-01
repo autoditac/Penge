@@ -1,11 +1,18 @@
 import { z } from "zod/v3";
-import { readFileSync, statSync } from "node:fs";
-import { basename, isAbsolute, normalize } from "node:path";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, isAbsolute, join, normalize, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { ChatConfigError } from "./errors.js";
 
+const REPO_ROOT = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
+
 export const HYDRAFUSION_MODEL = "hydrafusion" as const;
+export const AUTO_MODEL = "auto" as const;
 export const MCP_TOOL_CONTRACT_VERSION = "issue-344-v1" as const;
+export const RuntimeModeSchema = z.enum(["isolated", "local"]);
+export type RuntimeMode = z.infer<typeof RuntimeModeSchema>;
 
 export const MCP_CHAT_TOOL_ALLOWLIST = [
   "query_net_worth",
@@ -74,6 +81,7 @@ const KeyringFileSchema = z
 
 export const ChatConfigSchema = z
   .object({
+    runtimeMode: RuntimeModeSchema.default("isolated"),
     httpHost: z.string().refine(isLoopbackHost, "must be a loopback host"),
     httpPort: z.number().int().positive().max(65535),
     httpSocketPath: z
@@ -98,14 +106,17 @@ export const ChatConfigSchema = z
     githubOAuthAuthorizeUrl: z.string().url(),
     githubOAuthTokenUrl: z.string().url(),
     githubApiUrl: z.string().url(),
-    model: z.literal(HYDRAFUSION_MODEL),
+    localGitHubToken: z.string().min(1).optional(),
+    model: z.string().trim().min(1).max(128),
     fallbackModel: z.undefined(),
     productionEnabled: z.boolean(),
     mcpToolContractVersion: z.literal(MCP_TOOL_CONTRACT_VERSION),
     mcpCommand: z.string().min(1),
     mcpArgs: z.array(z.string().min(1)).min(1),
     mcpWorkingDirectory: z.string().min(1),
-    mcpDatabaseUrlFile: z.string().min(1),
+    mcpDatabaseUrlFile: z.string().min(1).optional(),
+    mcpDatabaseUrl: z.string().url().optional(),
+    mcpRedactText: z.boolean().default(true),
     mcpDuckdbPath: z.string().min(1),
     mcpVaultRoot: z.string().min(1),
     mcpLogDir: z.string().min(1),
@@ -127,11 +138,41 @@ export const ChatConfigSchema = z
     maxConcurrentSessionsPerActor: z.number().int().positive().max(4),
   })
   .superRefine((config, context) => {
-    if (config.productionEnabled && config.httpSocketPath === undefined) {
+    if (config.runtimeMode === "isolated") {
+      if (config.model !== HYDRAFUSION_MODEL) {
+        context.addIssue({
+          code: "custom",
+          path: ["model"],
+          message: `must be exactly ${HYDRAFUSION_MODEL} in isolated mode`,
+        });
+      }
+      if (config.productionEnabled && config.httpSocketPath === undefined) {
+        context.addIssue({
+          code: "custom",
+          path: ["httpSocketPath"],
+          message: "production requires the Unix socket transport",
+        });
+      }
+      if (config.mcpDatabaseUrlFile === undefined || config.mcpDatabaseUrl !== undefined) {
+        context.addIssue({
+          code: "custom",
+          path: ["mcpDatabaseUrlFile"],
+          message: "isolated mode requires PENGE_DB_URL_FILE",
+        });
+      }
+      if (!config.mcpRedactText) {
+        context.addIssue({
+          code: "custom",
+          path: ["mcpRedactText"],
+          message: "isolated mode requires MCP text redaction",
+        });
+      }
+    }
+    if ((config.mcpDatabaseUrlFile === undefined) === (config.mcpDatabaseUrl === undefined)) {
       context.addIssue({
         code: "custom",
-        path: ["httpSocketPath"],
-        message: "production requires the Unix socket transport",
+        path: ["mcpDatabaseUrl"],
+        message: "configure either mcpDatabaseUrlFile or mcpDatabaseUrl, not both",
       });
     }
     for (const [path, value] of [
@@ -181,20 +222,24 @@ function required(env: NodeJS.ProcessEnv, name: string): string {
   return value;
 }
 
-function secretFilePath(env: NodeJS.ProcessEnv, name: string): string {
-  const path = required(env, `${name}_FILE`);
+function validateSecretPath(path: string, label: string): string {
   const stat = statSync(path);
   const processUid = process.getuid?.();
   if (!stat.isFile() || stat.size < 1 || stat.size > 65_536) {
-    throw new ChatConfigError(`${name}_FILE must be a non-empty regular file under 64 KiB`);
+    throw new ChatConfigError(`${label} must be a non-empty regular file under 64 KiB`);
   }
   if ((stat.mode & 0o077) !== 0) {
-    throw new ChatConfigError(`${name}_FILE must not be group- or world-accessible`);
+    throw new ChatConfigError(`${label} must not be group- or world-accessible`);
   }
   if (processUid !== undefined && stat.uid !== processUid) {
-    throw new ChatConfigError(`${name}_FILE must be owned by the chat process user`);
+    throw new ChatConfigError(`${label} must be owned by the chat process user`);
   }
   return path;
+}
+
+function secretFilePath(env: NodeJS.ProcessEnv, name: string): string {
+  const path = required(env, `${name}_FILE`);
+  return validateSecretPath(path, `${name}_FILE`);
 }
 
 function secretFile(env: NodeJS.ProcessEnv, name: string): string {
@@ -234,11 +279,181 @@ function integer(env: NodeJS.ProcessEnv, name: string, fallback: number): number
   return Number(value);
 }
 
-export function loadConfig(env: NodeJS.ProcessEnv = process.env): ChatConfig {
-  const model = env.PENGE_CHAT_MODEL;
-  if (model !== HYDRAFUSION_MODEL) {
-    throw new ChatConfigError(`PENGE_CHAT_MODEL must be exactly ${HYDRAFUSION_MODEL}`);
+function parseRuntimeMode(env: NodeJS.ProcessEnv): RuntimeMode {
+  const raw = env.PENGE_CHAT_RUNTIME_MODE;
+  if (raw === undefined || raw === "isolated") {
+    return "isolated";
   }
+  if (raw === "local") {
+    return "local";
+  }
+  throw new ChatConfigError("PENGE_CHAT_RUNTIME_MODE must be isolated, local, or unset");
+}
+
+function normalizePostgresUrl(raw: string): string {
+  return raw.replace(/^postgres(?:ql)?\+psycopg:\/\//i, "postgresql://");
+}
+
+function resolveLocalFinanceDatabase(env: NodeJS.ProcessEnv): {
+  mcpDatabaseUrlFile?: string;
+  mcpDatabaseUrl?: string;
+} {
+  const filePath = env.PENGE_DB_URL_FILE?.trim() ?? "";
+  const directUrl = env.PENGE_DB_URL?.trim() ?? "";
+  if (filePath !== "" && directUrl !== "") {
+    throw new ChatConfigError("Set either PENGE_DB_URL or PENGE_DB_URL_FILE, not both");
+  }
+  if (filePath !== "") {
+    return { mcpDatabaseUrlFile: validateSecretPath(filePath, "PENGE_DB_URL_FILE") };
+  }
+  if (directUrl !== "") {
+    return { mcpDatabaseUrl: normalizePostgresUrl(directUrl) };
+  }
+  const databaseUrl = env.DATABASE_URL?.trim() ?? "";
+  if (databaseUrl !== "") {
+    return { mcpDatabaseUrl: normalizePostgresUrl(databaseUrl) };
+  }
+  const pgUser = env.POSTGRES_USER?.trim() ?? "";
+  const pgDb = env.POSTGRES_DB?.trim() ?? "";
+  if (pgUser !== "" && env.POSTGRES_PASSWORD !== undefined && pgDb !== "") {
+    const pgHost = env.POSTGRES_HOST?.trim() || "127.0.0.1";
+    const pgPort = integer(env, "POSTGRES_PORT", 5432);
+    return {
+      mcpDatabaseUrl: `postgresql://${encodeURIComponent(pgUser)}:${encodeURIComponent(env.POSTGRES_PASSWORD)}@${pgHost}:${pgPort}/${encodeURIComponent(pgDb)}`,
+    };
+  }
+  throw new ChatConfigError(
+    "local mode requires PENGE_DB_URL, DATABASE_URL, PENGE_DB_URL_FILE, or POSTGRES_USER/POSTGRES_PASSWORD/POSTGRES_DB",
+  );
+}
+
+function resolveLocalRedactFlag(env: NodeJS.ProcessEnv): boolean {
+  const raw = env.PENGE_MCP_REDACT_TEXT;
+  if (raw === undefined || raw === "" || raw === "0") {
+    return false;
+  }
+  if (raw === "1") {
+    return true;
+  }
+  throw new ChatConfigError("PENGE_MCP_REDACT_TEXT must be 0, 1, or unset");
+}
+
+function resolveLocalGitHubToken(env: NodeJS.ProcessEnv): string | undefined {
+  for (const key of [
+    "PENGE_CHAT_GITHUB_TOKEN",
+    "COPILOT_GITHUB_TOKEN",
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+  ] as const) {
+    const candidate = env[key]?.trim();
+    if (candidate !== undefined && candidate !== "") {
+      return candidate;
+    }
+  }
+  return undefined;
+}
+
+function parseValidatedConfig(raw: unknown): ChatConfig {
+  const parsed = ChatConfigSchema.safeParse(raw);
+  if (!parsed.success) {
+    const detail = parsed.error.issues
+      .map((issue) => `${issue.path.join(".") || "config"}: ${issue.message}`)
+      .join("; ");
+    throw new ChatConfigError(`invalid chat config: ${detail}`);
+  }
+  return parsed.data;
+}
+
+function resolveLocalMcpLaunch(env: NodeJS.ProcessEnv): {
+  mcpCommand: string;
+  mcpArgs: string[];
+} {
+  if (env.PENGE_CHAT_MCP_COMMAND !== undefined || env.PENGE_CHAT_MCP_ARGS !== undefined) {
+    return {
+      mcpCommand: env.PENGE_CHAT_MCP_COMMAND ?? "pnpm",
+      mcpArgs: (env.PENGE_CHAT_MCP_ARGS ?? "--silent,--filter,@penge/mcp,start").split(","),
+    };
+  }
+  const localTsxBin = join(REPO_ROOT, "apps/mcp/node_modules/.bin/tsx");
+  const localMcpEntry = join(REPO_ROOT, "apps/mcp/src/index.ts");
+  if (existsSync(localTsxBin) && existsSync(localMcpEntry)) {
+    return {
+      mcpCommand: localTsxBin,
+      mcpArgs: [localMcpEntry],
+    };
+  }
+  return {
+    mcpCommand: "pnpm",
+    mcpArgs: ["--silent", "--filter", "@penge/mcp", "exec", "tsx", "src/index.ts"],
+  };
+}
+
+function loadLocalConfig(env: NodeJS.ProcessEnv): ChatConfig {
+  const mcpWorkingDirectory = env.PENGE_CHAT_MCP_WORKING_DIRECTORY?.trim() || REPO_ROOT;
+  const mcpLaunch = resolveLocalMcpLaunch(env);
+  const financeDb = resolveLocalFinanceDatabase(env);
+  const model = env.PENGE_CHAT_MODEL?.trim() || AUTO_MODEL;
+  const localGitHubToken = resolveLocalGitHubToken(env);
+  const raw = {
+    runtimeMode: "local" as const,
+    httpHost: env.PENGE_CHAT_HTTP_HOST ?? "127.0.0.1",
+    httpPort: integer(env, "PENGE_CHAT_HTTP_PORT", 3000),
+    httpSocketPath: env.PENGE_CHAT_HTTP_SOCKET_PATH,
+    publicApiBase: env.PENGE_CHAT_PUBLIC_API_BASE ?? "http://127.0.0.1:5173/ask/api/",
+    publicAppOrigin: env.PENGE_CHAT_PUBLIC_APP_ORIGIN ?? "http://127.0.0.1:5173",
+    trustedProxyIssuer: "local",
+    identityPepper: "l".repeat(32),
+    proxySharedSecret: "l".repeat(32),
+    tokenEncryptionKeyring: {
+      currentKeyId: "local",
+      keys: {
+        local: Buffer.alloc(32, 0).toString("base64"),
+      },
+    },
+    githubClientId: "local",
+    githubClientSecret: "local",
+    githubOAuthAuthorizeUrl:
+      env.PENGE_CHAT_GITHUB_AUTHORIZE_URL ?? "https://github.com/login/oauth/authorize",
+    githubOAuthTokenUrl:
+      env.PENGE_CHAT_GITHUB_TOKEN_URL ?? "https://github.com/login/oauth/access_token",
+    githubApiUrl: env.PENGE_CHAT_GITHUB_API_URL ?? "https://api.github.com",
+    ...(localGitHubToken !== undefined ? { localGitHubToken } : {}),
+    model,
+    fallbackModel: undefined,
+    productionEnabled:
+      env.PENGE_CHAT_ENABLE_PRODUCTION === undefined
+        ? true
+        : optionalFlag(env, "PENGE_CHAT_ENABLE_PRODUCTION"),
+    mcpToolContractVersion: env.PENGE_CHAT_MCP_TOOL_CONTRACT_VERSION ?? MCP_TOOL_CONTRACT_VERSION,
+    ...mcpLaunch,
+    mcpWorkingDirectory,
+    ...financeDb,
+    mcpRedactText: resolveLocalRedactFlag(env),
+    mcpDuckdbPath:
+      env.PENGE_CHAT_MCP_DUCKDB_PATH ??
+      env.PENGE_DUCKDB_PATH ??
+      join(mcpWorkingDirectory, "data/penge.duckdb"),
+    mcpVaultRoot:
+      env.PENGE_CHAT_MCP_VAULT_ROOT ??
+      env.PENGE_VAULT_ROOT ??
+      join(mcpWorkingDirectory, "data/vault"),
+    mcpLogDir:
+      env.PENGE_CHAT_MCP_LOG_DIR ?? env.PENGE_MCP_LOG_DIR ?? join(mcpWorkingDirectory, "logs/mcp"),
+    databaseUrl: financeDb.mcpDatabaseUrl ?? "postgresql://127.0.0.1:5432/penge",
+    databaseRole: env.PENGE_CHAT_DATABASE_ROLE ?? "penge_chat_oauth",
+    copilotBaseDirectory:
+      env.PENGE_CHAT_COPILOT_BASE_DIRECTORY ?? join(tmpdir(), "penge-chat-local"),
+    requestTimeoutMs: integer(env, "PENGE_CHAT_REQUEST_TIMEOUT_MS", 300_000),
+    idleTimeoutMs: integer(env, "PENGE_CHAT_IDLE_TIMEOUT_MS", 180_000),
+    httpRequestTimeoutMs: integer(env, "PENGE_CHAT_HTTP_REQUEST_TIMEOUT_MS", 15_000),
+    maxConcurrentSessions: integer(env, "PENGE_CHAT_MAX_CONCURRENT_SESSIONS", 4),
+    maxConcurrentSessionsPerActor: integer(env, "PENGE_CHAT_MAX_CONCURRENT_SESSIONS_PER_ACTOR", 2),
+  };
+  return parseValidatedConfig(raw);
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): ChatConfig {
+  const runtimeMode = parseRuntimeMode(env);
   if (env.PENGE_CHAT_FALLBACK_MODEL !== undefined) {
     throw new ChatConfigError("PENGE_CHAT_FALLBACK_MODEL must be unset");
   }
@@ -248,8 +463,17 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ChatConfig {
   ) {
     throw new ChatConfigError("Unix socket and TCP listener configuration are mutually exclusive");
   }
+  if (runtimeMode === "local") {
+    return loadLocalConfig(env);
+  }
+
+  const model = env.PENGE_CHAT_MODEL;
+  if (model !== HYDRAFUSION_MODEL) {
+    throw new ChatConfigError(`PENGE_CHAT_MODEL must be exactly ${HYDRAFUSION_MODEL}`);
+  }
 
   const raw = {
+    runtimeMode: "isolated" as const,
     httpHost: env.PENGE_CHAT_HTTP_HOST ?? "127.0.0.1",
     httpPort: integer(env, "PENGE_CHAT_HTTP_PORT", 3000),
     httpSocketPath: env.PENGE_CHAT_HTTP_SOCKET_PATH,
@@ -274,6 +498,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ChatConfig {
     mcpArgs: (env.PENGE_CHAT_MCP_ARGS ?? "--filter,@penge/mcp,start").split(","),
     mcpWorkingDirectory: required(env, "PENGE_CHAT_MCP_WORKING_DIRECTORY"),
     mcpDatabaseUrlFile: secretFilePath(env, "PENGE_DB_URL"),
+    mcpRedactText: true,
     mcpDuckdbPath: required(env, "PENGE_CHAT_MCP_DUCKDB_PATH"),
     mcpVaultRoot: required(env, "PENGE_CHAT_MCP_VAULT_ROOT"),
     mcpLogDir: required(env, "PENGE_CHAT_MCP_LOG_DIR"),
@@ -287,12 +512,5 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ChatConfig {
     maxConcurrentSessionsPerActor: integer(env, "PENGE_CHAT_MAX_CONCURRENT_SESSIONS_PER_ACTOR", 1),
   };
 
-  const parsed = ChatConfigSchema.safeParse(raw);
-  if (!parsed.success) {
-    const detail = parsed.error.issues
-      .map((issue) => `${issue.path.join(".") || "config"}: ${issue.message}`)
-      .join("; ");
-    throw new ChatConfigError(`invalid chat config: ${detail}`);
-  }
-  return parsed.data;
+  return parseValidatedConfig(raw);
 }

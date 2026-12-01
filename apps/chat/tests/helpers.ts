@@ -4,6 +4,7 @@ import type { AuditEvent, ChatStore, LockedOAuthActorStore, OAuthLink } from "..
 
 export function syntheticConfig(overrides: Partial<ChatConfig> = {}): ChatConfig {
   return {
+    runtimeMode: "isolated",
     httpHost: "127.0.0.1",
     httpPort: 0,
     publicApiBase: "https://penge.example.test/api/",
@@ -31,6 +32,7 @@ export function syntheticConfig(overrides: Partial<ChatConfig> = {}): ChatConfig
     mcpArgs: ["--filter", "@penge/mcp", "start"],
     mcpWorkingDirectory: "/srv/penge",
     mcpDatabaseUrlFile: "/run/secrets/penge-db-url-v1",
+    mcpRedactText: true,
     mcpDuckdbPath: "/srv/penge/data/analytics.duckdb",
     mcpVaultRoot: "/srv/penge/data/vault",
     mcpLogDir: "/srv/penge/logs/mcp",

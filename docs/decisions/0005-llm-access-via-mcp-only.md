@@ -64,6 +64,13 @@ tradeoff but does not establish live actor entitlement, two-user isolation, or
 production readiness. Those remain separate gates in
 [ADR-0055](0055-isolated-multi-user-chat-runtime.md).
 
+For single-owner local execution on the operator's own machine
+(`PENGE_CHAT_RUNTIME_MODE=local`), [ADR-0058](0058-local-copilot-sdk-financial-analysis.md)
+additionally permits any Copilot SDK model available to the local GitHub
+identity and optional unredacted free-text fields (`PENGE_MCP_REDACT_TEXT=0`)
+over the same process-local read-only MCP tool set, while keeping credentials,
+raw provider payloads, and arbitrary SQL inaccessible.
+
 ## Consequences
 
 ### Positive

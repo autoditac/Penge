@@ -1,9 +1,43 @@
 # Penge chat service
 
-`@penge/chat` is the private multi-user Ask Penge backend from issue #346.
-It binds an immutable Google oauth2-proxy subject to a separate per-user GitHub OAuth grant, runs the Copilot SDK in `mode: "empty"` with exact model `hydrafusion`, and exposes only accepted read-only Penge MCP tools over a local stdio child.
+`@penge/chat` provides the Ask Penge Copilot SDK backend in two explicit runtime modes:
 
-Production is deliberately disabled unless `PENGE_CHAT_ENABLE_PRODUCTION=1`.
+- **Default `isolated` mode (`PENGE_CHAT_RUNTIME_MODE=isolated` or unset):** the multi-user NAS backend from issue #346 ([ADR-0055](../../docs/decisions/0055-isolated-multi-user-chat-runtime.md)). It binds an immutable Google oauth2-proxy subject to a separate per-user GitHub OAuth grant, runs the Copilot SDK in `mode: "empty"` with exact model `hydrafusion`, and exposes only accepted read-only Penge MCP tools over a local stdio child.
+- **Local owner mode (`PENGE_CHAT_RUNTIME_MODE=local`):** single-owner local financial analysis ([ADR-0058](../../docs/decisions/0058-local-copilot-sdk-financial-analysis.md)). It connects to the local Penge PostgreSQL database via `@penge/mcp`, authenticates using the local GitHub Copilot session (`gh auth login`, persisted Copilot CLI credentials, or `COPILOT_GITHUB_TOKEN`), allows unrestricted model selection (`PENGE_CHAT_MODEL=auto` by default, or any Copilot-supported model ID), and disables MCP free-text masking by default (`PENGE_MCP_REDACT_TEXT=0`) while keeping every financial calculation inside deterministic read-only MCP tools with parallel EUR and DKK reporting.
+
+## Quick start (local financial analysis)
+
+Ask a one-shot financial question directly from the terminal:
+
+```bash
+just ask "What is our current household net worth and monthly savings rate in EUR and DKK?"
+just ask --model claude-sonnet-4.6 "Summarize top merchant categories over the past 12 months"
+```
+
+Or run the local Ask Penge HTTP/SSE backend + WebUI on loopback:
+
+```bash
+# Terminal 1: start @penge/chat in local mode on http://127.0.0.1:3000
+just chat-local
+
+# Terminal 2: start Vite WebUI on http://127.0.0.1:5173/ask (proxying /ask/api -> :3000)
+just web-ui-ask-local
+```
+
+Local mode environment variables (all optional when `.env` defines `POSTGRES_*` or `DATABASE_URL` and local Copilot auth is active):
+
+| Variable                                           | Default                | Purpose                                                                    |
+| -------------------------------------------------- | ---------------------- | -------------------------------------------------------------------------- |
+| `PENGE_CHAT_RUNTIME_MODE`                          | `isolated`             | Set to `local` for unrestricted local owner mode                           |
+| `PENGE_CHAT_MODEL`                                 | `auto` (in `local`)    | `"auto"` or any Copilot SDK model ID (e.g. `claude-sonnet-4.6`, `gpt-5.4`) |
+| `PENGE_DB_URL` / `DATABASE_URL` / `POSTGRES_*`     | `.env`                 | Read-only finance DB connection forwarded only to `@penge/mcp`             |
+| `PENGE_CHAT_GITHUB_TOKEN` / `COPILOT_GITHUB_TOKEN` | logged-in Copilot user | Optional explicit GitHub Copilot token                                     |
+| `PENGE_MCP_REDACT_TEXT`                            | `0` (in `local`)       | Set to `1` to re-enable heuristic free-text masking locally                |
+| `PENGE_CHAT_HTTP_HOST` / `PENGE_CHAT_HTTP_PORT`    | `127.0.0.1` / `3000`   | Loopback-only HTTP listener                                                |
+
+## Isolated multi-user mode (`PENGE_CHAT_RUNTIME_MODE=isolated`)
+
+Production in `isolated` mode is deliberately disabled unless `PENGE_CHAT_ENABLE_PRODUCTION=1`.
 Each actor's Copilot Fusion availability (exact model ID `hydrafusion`) requires an actor-authenticated SDK session and a fresh session-scoped model list containing exactly one matching model with an explicitly enabled policy.
 Missing, disabled, unconfigured, or ambiguous policy fails closed; no fallback is configured.
 
@@ -79,4 +113,4 @@ All routes except `/health` require the trusted proxy headers.
 The schema-only chat migration has its own Alembic configuration at `apps/chat/alembic.ini`.
 Database and role creation, grants, backup, and restore remain deployment-owned; the global finance Alembic chain never creates chat tables or alters chat-role privileges.
 
-See [ADR-0055](../../docs/decisions/0055-isolated-multi-user-chat-runtime.md) and the [chat runtime runbook](../../docs/runbook/chat-runtime.md).
+See [ADR-0055](../../docs/decisions/0055-isolated-multi-user-chat-runtime.md), [ADR-0058](../../docs/decisions/0058-local-copilot-sdk-financial-analysis.md), and the [chat runtime runbook](../../docs/runbook/chat-runtime.md).

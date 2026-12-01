@@ -192,6 +192,28 @@ describe("Ask Penge live client", () => {
     });
   });
 
+  it("supports local Copilot SDK mode with unrestricted model selection and hides OAuth redirect actions", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      jsonResponse({
+        authMode: "local",
+        github: { state: "linked", login: "autoditac" },
+        model: { id: "claude-sonnet-4.6", available: true },
+        featureEnabled: true,
+      }),
+    );
+
+    render(<AskPengeLivePage configuredBaseUrl="/ask/api/" fetchFn={asFetch(fetchMock)} />);
+
+    expect(await screen.findByText("GitHub Copilot SDK (local · claude-sonnet-4.6)")).toBeTruthy();
+    expect(screen.getByText("Copilot SDK ready (claude-sonnet-4.6)")).toBeTruthy();
+    expect(
+      screen.getByText(/Authenticated locally as @autoditac via GitHub Copilot SDK/i),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /unlink github account/i })).toBeNull();
+    const askButton = screen.getByRole("button", { name: "Ask" }) as HTMLButtonElement;
+    expect(askButton.disabled).toBe(false);
+  });
+
   it("parses split CRLF and multiline data without accepting an unfinished event", () => {
     const parser = new SseDataParser();
 

@@ -1,9 +1,19 @@
 # Chat runtime operations
 
-The Ask Penge chat service is local-only and feature-disabled by default.
-It must not be enabled merely because configuration exists.
+The Ask Penge chat service supports two explicit runtime modes:
 
-## Enablement gate
+- **Default `isolated` mode (`PENGE_CHAT_RUNTIME_MODE=isolated` or unset):** multi-user NAS mode ([ADR-0055](../decisions/0055-isolated-multi-user-chat-runtime.md)), feature-disabled by default unless all enablement gates below pass.
+- **Local owner mode (`PENGE_CHAT_RUNTIME_MODE=local`):** single-owner local financial analysis ([ADR-0058](../decisions/0058-local-copilot-sdk-financial-analysis.md)) over loopback TCP or CLI (`just ask`, `just chat-local`, `just web-ui-ask-local`) using local GitHub Copilot authentication, unrestricted model selection (`PENGE_CHAT_MODEL=auto` or an explicit Copilot model ID), and the deterministic read-only `@penge/mcp` server.
+
+## Local owner operations (`PENGE_CHAT_RUNTIME_MODE=local`)
+
+1. Ensure local PostgreSQL is running (`just up`) and migrated/built (`just migrate-up`, `just refresh-net-worth` or dbt build).
+2. Ensure local GitHub Copilot authentication is active (`gh auth status` / Copilot CLI login or `COPILOT_GITHUB_TOKEN`).
+3. Run terminal analysis directly with `just ask "<question>"` (pass `--model <id>` to select a specific model, `--verify-mcp` to verify the 17-tool MCP contract before running, or `--json` for structured output).
+4. For browser use, start `just chat-local` (`127.0.0.1:3000`) and `just web-ui-ask-local` (`http://127.0.0.1:5173/ask`).
+5. Never expose a `PENGE_CHAT_RUNTIME_MODE=local` listener beyond loopback; non-loopback `PENGE_CHAT_HTTP_HOST` values are rejected at startup.
+
+## Isolated NAS enablement gate (`PENGE_CHAT_RUNTIME_MODE=isolated`)
 
 For each linked household actor:
 

@@ -28,8 +28,9 @@ const githubAuthStatusSchema = z.discriminatedUnion("state", [
     .strict(),
 ]);
 
-export const askAuthStatusSchema = z
+const oauthAskAuthStatusSchema = z
   .object({
+    authMode: z.literal("oauth").optional(),
     github: githubAuthStatusSchema,
     model: z
       .object({
@@ -40,6 +41,22 @@ export const askAuthStatusSchema = z
     featureEnabled: z.boolean(),
   })
   .strict();
+
+const localAskAuthStatusSchema = z
+  .object({
+    authMode: z.literal("local"),
+    github: githubAuthStatusSchema,
+    model: z
+      .object({
+        id: z.string().min(1),
+        available: z.boolean(),
+      })
+      .strict(),
+    featureEnabled: z.boolean(),
+  })
+  .strict();
+
+export const askAuthStatusSchema = z.union([oauthAskAuthStatusSchema, localAskAuthStatusSchema]);
 
 const unlinkResponseSchema = z.object({ status: z.literal("unlinked") }).strict();
 const stopResponseSchema = z.object({ status: z.literal("cancelling") }).strict();

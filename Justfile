@@ -63,6 +63,17 @@ chat-check:
     pnpm --filter @penge/chat build
     pnpm --filter @penge/chat lint
 
+# Run the local Copilot SDK Ask Penge server on http://127.0.0.1:3000 (see ADR-0058).
+chat-local *FLAGS:
+    PENGE_CHAT_RUNTIME_MODE=local pnpm --filter @penge/chat dev {{FLAGS}}
+
+# Analyze local Penge financial data from the CLI via GitHub Copilot SDK + Penge MCP.
+# Examples:
+#   just ask "What is our net worth and savings rate in EUR and DKK?"
+#   just ask --model claude-sonnet-4.6 "Summarize merchant spending over the last year"
+ask *ARGS:
+    PENGE_CHAT_RUNTIME_MODE=local pnpm --filter @penge/chat ask {{ARGS}}
+
 # Run the dedicated chat OAuth migration integration test against disposable databases.
 chat-migration-integration:
     uv run --group db --group dev --group http pytest tests/chat/test_chat_migration_roundtrip.py -q
@@ -271,6 +282,10 @@ web-ui-install:
 # Run the WebUI locally with Vite.
 web-ui-dev:
     pnpm --filter @penge/web dev
+
+# Run the WebUI locally with live Ask Penge wired to `just chat-local` via /ask/api/.
+web-ui-ask-local:
+    VITE_PENGE_CHAT_BASE_URL=/ask/api/ pnpm --filter @penge/web dev
 
 # Run WebUI unit tests (vitest).
 web-ui-test:

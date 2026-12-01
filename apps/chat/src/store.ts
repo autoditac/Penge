@@ -469,3 +469,134 @@ export async function assertNoFinanceTableAccess(queryable: Queryable): Promise<
     );
   }
 }
+
+export class InMemoryChatStore implements ChatStore {
+  readonly audits: AuditEvent[] = [];
+  private readonly states = new Map<
+    string,
+    { actorId: string; envelope: EncryptedEnvelope; expiresAt: string }
+  >();
+  private readonly links = new Map<string, OAuthLink>();
+  private readonly oauthActorLocks = new Map<string, Promise<void>>();
+
+  constructor(private readonly maxAuditEntries = 1_000) {}
+
+  async withOAuthActorLock<T>(
+    actorId: string,
+    operation: (lockedStore: LockedOAuthActorStore) => Promise<T>,
+  ): Promise<T> {
+    const previous = this.oauthActorLocks.get(actorId) ?? Promise.resolve();
+    let release = (): void => undefined;
+    const current = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    this.oauthActorLocks.set(actorId, current);
+    await previous;
+    try {
+      return await operation({
+        putState: async (stateHash, stateEnvelope, expiresAt) => {
+          await this.putOAuthState(actorId, stateHash, stateEnvelope, expiresAt);
+        },
+        consumeState: async (stateHash, now) => this.consumeOAuthState(actorId, stateHash, now),
+        deletePendingStates: async () => {
+          for (const [stateHash, state] of this.states) {
+            if (state.actorId === actorId) {
+              this.states.delete(stateHash);
+            }
+          }
+        },
+        getLink: async () => this.getOAuthLink(actorId),
+        upsertLink: async (githubUserId, githubLogin, tokenEnvelope) => {
+          await this.upsertOAuthLink(actorId, githubUserId, githubLogin, tokenEnvelope);
+        },
+        deleteLink: async () => {
+          await this.deleteOAuthLink(actorId);
+        },
+      });
+    } finally {
+      release();
+      if (this.oauthActorLocks.get(actorId) === current) {
+        this.oauthActorLocks.delete(actorId);
+      }
+    }
+  }
+
+  async withOAuthCallbackLock<T>(
+    actorId: string,
+    stateHash: string,
+    operation: (
+      stateEnvelope: EncryptedEnvelope | null,
+      lockedStore: LockedOAuthActorStore,
+    ) => Promise<T>,
+  ): Promise<T> {
+    return this.withOAuthActorLock(actorId, async (lockedStore) => {
+      const stateEnvelope = await lockedStore.consumeState(stateHash);
+      return operation(stateEnvelope, lockedStore);
+    });
+  }
+
+  async putOAuthState(
+    actorId: string,
+    stateHash: string,
+    stateEnvelope: EncryptedEnvelope,
+    expiresAt: string,
+  ): Promise<void> {
+    this.states.set(stateHash, { actorId, envelope: stateEnvelope, expiresAt });
+  }
+
+  async consumeOAuthState(
+    actorId: string,
+    stateHash: string,
+    now = new Date(),
+  ): Promise<EncryptedEnvelope | null> {
+    const value = this.states.get(stateHash);
+    this.states.delete(stateHash);
+    if (
+      value === undefined ||
+      value.actorId !== actorId ||
+      new Date(value.expiresAt).getTime() <= now.getTime()
+    ) {
+      return null;
+    }
+    return value.envelope;
+  }
+
+  async upsertOAuthLink(
+    actorId: string,
+    githubUserId: number,
+    githubLogin: string,
+    tokenEnvelope: EncryptedEnvelope,
+  ): Promise<void> {
+    this.links.set(
+      actorId,
+      OAuthLinkSchema.parse({
+        actorId,
+        githubUserId,
+        githubLogin,
+        tokenEnvelope,
+        updatedAt: new Date().toISOString(),
+      }),
+    );
+  }
+
+  async getOAuthLink(actorId: string): Promise<OAuthLink | null> {
+    return this.links.get(actorId) ?? null;
+  }
+
+  async deleteOAuthLink(actorId: string): Promise<void> {
+    this.links.delete(actorId);
+  }
+
+  async appendAudit(event: AuditEvent): Promise<void> {
+    const parsed = AuditEventSchema.parse(event);
+    if (this.audits.length >= this.maxAuditEntries) {
+      this.audits.shift();
+    }
+    this.audits.push(parsed);
+  }
+
+  async close(): Promise<void> {
+    this.states.clear();
+    this.links.clear();
+  }
+}

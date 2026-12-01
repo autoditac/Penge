@@ -9,6 +9,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { createAuditLogger } from "./audit.js";
 import { loadConfig } from "./config.js";
 import { connect } from "./db.js";
+import { setTextRedactionEnabled } from "./redact.js";
 import { buildServer } from "./server.js";
 import { createPengeTools } from "./tools/index.js";
 import { assertRegisteredToolAllowlist, assertSourceCatalogCoverage } from "./sources.js";
@@ -19,6 +20,7 @@ const SERVER_VERSION = "0.0.0";
 
 async function main(): Promise<void> {
   const config = loadConfig();
+  setTextRedactionEnabled(config.redactText);
   const audit = createAuditLogger({
     logDir: config.logDir,
     ...(config.actorId === undefined ? {} : { actorId: config.actorId }),
@@ -69,7 +71,11 @@ async function main(): Promise<void> {
     name: SERVER_NAME,
     version: SERVER_VERSION,
     audit,
-    extraTools: createPengeTools({ runner: snapshotRunner, vaultRoot: config.vaultRoot }),
+    extraTools: createPengeTools({
+      runner: snapshotRunner,
+      vaultRoot: config.vaultRoot,
+      unrestrictedLocal: !config.redactText,
+    }),
   });
   assertSourceCatalogCoverage();
   assertRegisteredToolAllowlist(registry.list().map((tool) => tool.name));

@@ -125,6 +125,7 @@ The official Copilot and MCP SDK dependencies are required to execute and verify
 
 - Parent issue #341
 - Architecture issue #345 and ADR-0053
+- Local single-owner mode: [ADR-0058](0058-local-copilot-sdk-financial-analysis.md) (`PENGE_CHAT_RUNTIME_MODE=local`; default `isolated` mode continues to enforce all rules in this ADR)
 - MCP source coverage issue #344
 - Web stream contract issue #343 and PR #349
 - Infrastructure issue #342

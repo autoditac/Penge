@@ -8,30 +8,34 @@ import { HOUSEHOLD_TRANSACTION_PROVIDERS } from "../sources.js";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const DECIMAL = /^-?\d+(?:\.\d+)?$/;
 const ProviderSchema = z.enum(HOUSEHOLD_TRANSACTION_PROVIDERS);
+const DEFAULT_MAX_DATE_RANGE_DAYS = 367;
+const DEFAULT_MAX_LIMIT = 50;
 
-const InputSchema = z
-  .object({
-    source: ProviderSchema.optional(),
-    query: z.string().min(2).max(120).optional(),
-    account_ids: z.array(z.string().regex(UUID)).max(20).optional(),
-    date_range: z
-      .object({ from: z.string().date(), to: z.string().date() })
-      .strict()
-      .refine((range) => range.from <= range.to, {
-        message: "date_range.from must be on or before date_range.to",
-        path: ["from"],
-      })
-      .refine(
-        (range) =>
-          (Date.parse(`${range.to}T00:00:00Z`) - Date.parse(`${range.from}T00:00:00Z`)) /
-            86_400_000 <=
-          366,
-        { message: "date_range must contain at most 367 days" },
-      ),
-    limit: z.number().int().min(1).max(50).default(25),
-    offset: z.number().int().min(0).max(5000).default(0),
-  })
-  .strict();
+function createInputSchema(maxDateRangeDays: number, maxLimit: number) {
+  return z
+    .object({
+      source: ProviderSchema.optional(),
+      query: z.string().min(2).max(120).optional(),
+      account_ids: z.array(z.string().regex(UUID)).max(20).optional(),
+      date_range: z
+        .object({ from: z.string().date(), to: z.string().date() })
+        .strict()
+        .refine((range) => range.from <= range.to, {
+          message: "date_range.from must be on or before date_range.to",
+          path: ["from"],
+        })
+        .refine(
+          (range) =>
+            (Date.parse(`${range.to}T00:00:00Z`) - Date.parse(`${range.from}T00:00:00Z`)) /
+              86_400_000 <=
+            maxDateRangeDays - 1,
+          { message: `date_range must contain at most ${maxDateRangeDays} days` },
+        ),
+      limit: z.number().int().min(1).max(maxLimit).default(25),
+      offset: z.number().int().min(0).max(5000).default(0),
+    })
+    .strict();
+}
 
 const TransactionItemSchema = z
   .object({
@@ -65,15 +69,17 @@ const TransactionItemSchema = z
   })
   .strict();
 
-const OutputSchema = z
-  .object({
-    generated_at: z.string().datetime(),
-    limit: z.number().int().min(1).max(50),
-    offset: z.number().int().min(0).max(5000),
-    total: z.number().int().nonnegative(),
-    items: z.array(TransactionItemSchema).max(50),
-  })
-  .strict();
+function createOutputSchema(maxLimit: number) {
+  return z
+    .object({
+      generated_at: z.string().datetime(),
+      limit: z.number().int().min(1).max(maxLimit),
+      offset: z.number().int().min(0).max(5000),
+      total: z.number().int().nonnegative(),
+      items: z.array(TransactionItemSchema).max(maxLimit),
+    })
+    .strict();
+}
 
 const RowSchema = z
   .object({
@@ -98,8 +104,8 @@ const RowSchema = z
   })
   .strict();
 
-export type SearchHouseholdTransactionsInput = z.infer<typeof InputSchema>;
-export type SearchHouseholdTransactionsOutput = z.infer<typeof OutputSchema>;
+export type SearchHouseholdTransactionsInput = z.infer<ReturnType<typeof createInputSchema>>;
+export type SearchHouseholdTransactionsOutput = z.infer<ReturnType<typeof createOutputSchema>>;
 
 export interface HouseholdTransactionQueryRunner {
   query<R extends Record<string, unknown>>(
@@ -111,6 +117,8 @@ export interface HouseholdTransactionQueryRunner {
 export interface SearchHouseholdTransactionsOptions {
   runner: HouseholdTransactionQueryRunner;
   now?: () => Date;
+  maxDateRangeDays?: number;
+  maxLimit?: number;
 }
 
 /**
@@ -212,12 +220,14 @@ function timestamp(value: Date | string | null): string | null {
 export function searchHouseholdTransactionsTool(
   opts: SearchHouseholdTransactionsOptions,
 ): ToolDefinition<SearchHouseholdTransactionsInput, SearchHouseholdTransactionsOutput> {
+  const maxDateRangeDays = opts.maxDateRangeDays ?? DEFAULT_MAX_DATE_RANGE_DAYS;
+  const maxLimit = opts.maxLimit ?? DEFAULT_MAX_LIMIT;
   return {
     name: "search_household_transactions",
     description:
       "Search a bounded date window of EUR/DKK household transactions and return stable IDs, current classification state, and audit references; never raw source payloads.",
-    inputSchema: InputSchema,
-    outputSchema: OutputSchema,
+    inputSchema: createInputSchema(maxDateRangeDays, maxLimit),
+    outputSchema: createOutputSchema(maxLimit),
     async handler(args) {
       const providers = ProviderSchema.options;
       const params = [

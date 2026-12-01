@@ -30,13 +30,16 @@ import { createAskStreamValidator } from "./contract";
 
 type FilterValue = "all" | "fresh" | "attention";
 type AuthState = "linked" | "not-linked" | "expired" | "not-configured";
+type AuthMode = "oauth" | "local";
 type StreamState = "idle" | "streaming" | "complete" | "cancelled" | "error" | "disconnected";
 type ServiceState = "not-configured" | "loading" | "ready" | "error";
 
 type AskPengePageProps = {
   readonly transport?: AskTransport;
+  readonly authMode?: AuthMode;
   readonly authState?: AuthState;
   readonly githubLogin?: string | null;
+  readonly modelId?: string;
   readonly modelAvailable?: boolean;
   readonly featureEnabled?: boolean;
   readonly serviceState?: ServiceState;
@@ -75,12 +78,14 @@ const freshnessTone: Record<AskStreamEvidenceEvent["freshness"], Tone> = {
   missing: "critical",
 };
 
-function streamErrorTitle(error: AskStreamErrorEvent): string {
+function streamErrorTitle(error: AskStreamErrorEvent, isLocalAuth: boolean): string {
   switch (error.code) {
     case "auth_expired":
-      return "GitHub session expired";
+      return isLocalAuth ? "Local GitHub Copilot sign-in required" : "GitHub session expired";
     case "hydrafusion_unavailable":
-      return "Exact Copilot Fusion model is unavailable";
+      return isLocalAuth
+        ? "Configured Copilot model is unavailable"
+        : "Exact Copilot Fusion model is unavailable";
     case "rate_limit":
       return "Chat limit reached";
     case "session_interrupted":
@@ -96,8 +101,10 @@ function streamErrorTitle(error: AskStreamErrorEvent): string {
 
 export function AskPengePage({
   transport,
+  authMode = "oauth",
   authState = "not-configured",
   githubLogin = null,
+  modelId = "hydrafusion",
   modelAvailable = false,
   featureEnabled = transport !== undefined,
   serviceState = transport === undefined ? "not-configured" : "ready",
@@ -111,8 +118,10 @@ export function AskPengePage({
   return (
     <AskPengeWorkbench
       transport={transport}
+      authMode={authMode}
       authState={authState}
       githubLogin={githubLogin}
+      modelId={modelId}
       modelAvailable={modelAvailable}
       featureEnabled={featureEnabled}
       serviceState={serviceState}
@@ -128,8 +137,10 @@ export function AskPengePage({
 
 type AskPengeWorkbenchProps = {
   readonly transport: AskTransport | undefined;
+  readonly authMode: AuthMode;
   readonly authState: AuthState;
   readonly githubLogin: string | null;
+  readonly modelId: string;
   readonly modelAvailable: boolean;
   readonly featureEnabled: boolean;
   readonly serviceState: ServiceState;
@@ -143,8 +154,10 @@ type AskPengeWorkbenchProps = {
 
 function AskPengeWorkbench({
   transport,
+  authMode,
   authState,
   githubLogin,
+  modelId,
   modelAvailable,
   featureEnabled,
   serviceState,
@@ -382,14 +395,26 @@ function AskPengeWorkbench({
     startSession(draft);
   };
 
+  const isLocalAuth = authMode === "local";
+  const modelPillLabel = isLocalAuth
+    ? `GitHub Copilot SDK (local · ${modelId})`
+    : "Copilot Fusion (experimental · hydrafusion)";
   const availabilityBadge =
     serviceState === "loading"
       ? { tone: "info" as const, label: "Checking Ask Penge status" }
       : serviceState === "error"
         ? { tone: "critical" as const, label: "Ask Penge status unavailable" }
         : serviceState === "ready" && featureEnabled && modelAvailable
-          ? { tone: "good" as const, label: "Exact Copilot Fusion available" }
-          : { tone: "critical" as const, label: "Exact Copilot Fusion unavailable" };
+          ? {
+              tone: "good" as const,
+              label: isLocalAuth
+                ? `Copilot SDK ready (${modelId})`
+                : "Exact Copilot Fusion available",
+            }
+          : {
+              tone: "critical" as const,
+              label: isLocalAuth ? "Copilot SDK unavailable" : "Exact Copilot Fusion unavailable",
+            };
   const answerStatus = answerStatusBadge(streamState, completion);
 
   const content = (
@@ -399,7 +424,7 @@ function AskPengeWorkbench({
         description="Evidence-first answers with visible tool progress, clear source freshness, and EUR/DKK context — no chain-of-thought leaks and no direct finance data access."
         badge={
           <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
-            <Pill tone="info">Copilot Fusion (experimental · hydrafusion)</Pill>
+            <Pill tone="info">{modelPillLabel}</Pill>
             <Pill tone={availabilityBadge.tone}>{availabilityBadge.label}</Pill>
           </Stack>
         }
@@ -470,15 +495,27 @@ function AskPengeWorkbench({
           ) : !modelAvailable ? (
             <Alert severity="warning" variant="outlined" sx={{ borderRadius: 2 }}>
               <Box component="strong" sx={{ display: "block" }}>
-                Exact Copilot Fusion is unavailable
+                {isLocalAuth
+                  ? "Local Copilot SDK model is unavailable"
+                  : "Exact Copilot Fusion is unavailable"}
               </Box>
-              The exact <Box component="code">hydrafusion</Box> entitlement is unavailable or the
-              chat backend is not configured. Ask Penge will not send a request or substitute
-              another model.
+              {isLocalAuth ? (
+                <>
+                  Configured model <Box component="code">{modelId}</Box> is unavailable or local
+                  GitHub Copilot authentication is not ready.
+                </>
+              ) : (
+                <>
+                  The exact <Box component="code">hydrafusion</Box> entitlement is unavailable or
+                  the chat backend is not configured. Ask Penge will not send a request or
+                  substitute another model.
+                </>
+              )}
             </Alert>
           ) : null}
 
           <GitHubStatusCard
+            authMode={authMode}
             authState={authState}
             login={githubLogin}
             onLink={onLinkGitHub}
@@ -497,7 +534,7 @@ function AskPengeWorkbench({
           {streamError !== null ? (
             <Alert severity="error" variant="outlined" sx={{ borderRadius: 2 }}>
               <Box component="strong" sx={{ display: "block" }}>
-                {streamErrorTitle(streamError)}
+                {streamErrorTitle(streamError, isLocalAuth)}
               </Box>
               <Box component="span" sx={{ display: "block", mt: 0.5 }}>
                 {streamError.message}
@@ -1054,16 +1091,42 @@ function AssumptionsList({
 }
 
 export function GitHubStatusCard({
+  authMode = "oauth",
   authState,
   login,
   onLink,
   onUnlink,
 }: {
+  readonly authMode?: AuthMode;
   readonly authState: AuthState;
   readonly login: string | null;
   readonly onLink: (() => void) | undefined;
   readonly onUnlink: (() => void) | undefined;
 }): React.JSX.Element {
+  if (authMode === "local") {
+    return (
+      <Paper variant="outlined" sx={{ borderRadius: 2, p: 1.5, bgcolor: "background.default" }}>
+        <Stack spacing={1}>
+          <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+            Local GitHub Copilot SDK
+          </Typography>
+          {authState === "linked" ? (
+            <Typography color="text.secondary">
+              {login === null
+                ? "Authenticated locally via GitHub Copilot SDK."
+                : `Authenticated locally as @${login} via GitHub Copilot SDK.`}{" "}
+              Financial queries run through the local read-only Penge MCP server.
+            </Typography>
+          ) : (
+            <Typography color="text.secondary">
+              Sign in locally with <code>gh auth login</code> or set{" "}
+              <code>COPILOT_GITHUB_TOKEN</code>, then refresh status.
+            </Typography>
+          )}
+        </Stack>
+      </Paper>
+    );
+  }
   return (
     <Paper variant="outlined" sx={{ borderRadius: 2, p: 1.5, bgcolor: "background.default" }}>
       <Stack spacing={1}>

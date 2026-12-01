@@ -241,6 +241,7 @@ def _holding_instrument_maps(
     """Resolve holdings names from same-account trades, snapshots, then this upload."""
     account = tables["account"]
     instrument = tables["instrument"]
+    explicit_by_account: dict[str, dict[str, str]] = {}
     result: dict[tuple[str, date], dict[str, str]] = {}
     for hf in holdings:
         snapshot_key = (hf.account_number, hf.as_of)
@@ -282,8 +283,15 @@ def _holding_instrument_maps(
                 isin=txn.isin,
                 conflict_message="conflicting Nordnet holding instrument in account history",
             )
+        account_explicit = explicit_by_account.setdefault(hf.account_number, {})
         for h in hf.holdings:
             if h.isin:
+                _record_isin_mapping(
+                    account_explicit,
+                    name=h.name,
+                    isin=h.isin,
+                    conflict_message="conflicting Nordnet holding instrument ISIN",
+                )
                 _record_isin_mapping(
                     mapping,
                     name=h.name,

@@ -386,19 +386,20 @@ def test_parse_holdings_with_isin_and_market_columns(tmp_path: Path) -> None:
 
 
 def test_parse_holdings_rejects_malformed_isin(tmp_path: Path) -> None:
-    rows = [
-        HLD_HEADER_WITH_ISIN,
-        hld_row(
-            name="Synthetic Fund",
-            currency="EUR",
-            quantity="1",
-            isin="NOT-AN-ISIN",
-            market="Xetra",
-        ),
-    ]
-    csv_path = write_nordnet_csv(tmp_path / "h.csv", rows)
-    with pytest.raises(ValueError, match="invalid ISIN"):
-        parse_holdings(csv_path)
+    for invalid_isin in ("NOT-AN-ISIN", "IE00B4L5Y984"):
+        rows = [
+            HLD_HEADER_WITH_ISIN,
+            hld_row(
+                name="Synthetic Fund",
+                currency="EUR",
+                quantity="1",
+                isin=invalid_isin,
+                market="Xetra",
+            ),
+        ]
+        csv_path = write_nordnet_csv(tmp_path / "h.csv", rows)
+        with pytest.raises(ValueError, match="invalid ISIN"):
+            parse_holdings(csv_path)
 
 
 def test_parse_holdings_filename() -> None:

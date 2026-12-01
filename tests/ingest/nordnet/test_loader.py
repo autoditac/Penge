@@ -924,3 +924,45 @@ def test_holdings_with_explicit_isin_loads_without_prior_history_and_rejects_con
             holdings=[parse_holdings_file(conflicting)],
             accounts_config=accounts_config,
         )
+
+
+def test_multi_date_explicit_isin_conflict_on_fresh_account_rejects_atomically(
+    engine: Engine,
+    accounts_config: AccountsConfig,
+    tmp_path: Path,
+) -> None:
+    first = write_nordnet_csv(
+        tmp_path / "Depotoversigt for kontonummer 99999990, 2026-12-01.csv",
+        [
+            HLD_HEADER_WITH_ISIN,
+            hld_row(
+                name="Synthetic Global ETF",
+                currency="EUR",
+                quantity="10",
+                isin="IE00B4L5Y983",
+                market="Xetra",
+            ),
+        ],
+    )
+    second = write_nordnet_csv(
+        tmp_path / "Depotoversigt for kontonummer 99999990, 2026-12-02.csv",
+        [
+            HLD_HEADER_WITH_ISIN,
+            hld_row(
+                name="Synthetic Global ETF",
+                currency="EUR",
+                quantity="12",
+                isin="IE00B3RBWM25",
+                market="Xetra",
+            ),
+        ],
+    )
+    with pytest.raises(ValueError, match="conflicting Nordnet holding instrument ISIN"):
+        load_records(
+            engine,
+            transactions=[],
+            holdings=[parse_holdings_file(first), parse_holdings_file(second)],
+            accounts_config=accounts_config,
+        )
+    with engine.connect() as conn:
+        assert conn.execute(text("select count(*) from holding_snapshot")).scalar_one() == 0

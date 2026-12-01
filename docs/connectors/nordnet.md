@@ -22,9 +22,9 @@ In the Nordnet web UI:
    account number and snapshot date from the filename).
 
 For staged API imports, upload each file separately and review it before committing.
-Current 12-column Nordnet *Depotoversigt* exports carry `ISIN` and `Market` columns
-directly; legacy 10-column holdings exports without `ISIN` resolve instruments from
-previously ingested trades or holdings in the same account.
+Current 12-column Nordnet *Depotoversigt* exports carry `ISIN` (validated against ISO-6166
+check digits) and `Market` columns directly; legacy 10-column holdings exports without `ISIN`
+resolve instruments from previously ingested trades or holdings in the same account.
 An unmapped or conflicting holding rejects the entire commit rather than dropping a position.
 The CLI can still import a transaction export and holdings files together.
 

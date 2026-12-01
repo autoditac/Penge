@@ -4040,14 +4040,16 @@ account is closed and out of scope.</p>
    as <code>YYYYMMDD-nordnet-transactions-and-notes-export.csv</code>.</li>
 <li><strong>Min portefølje → Beholdninger</strong>, <em>for each account</em>, choose
    <strong>Eksportér</strong> → save the file as
-   <code>Depotoversigt for kontonummer &lt;KONTO&gt;, &lt;D.M.YYYY&gt;.csv</code> (this
-   is Nordnet's default; do not rename it — the parser reads the
+   <code>Depotoversigt for kontonummer &lt;KONTO&gt;, &lt;YYYY-MM-DD&gt;.csv</code> (legacy
+   <code>&lt;D.M.YYYY&gt;</code> filenames and browser duplicate suffixes like <code>(1)</code> are
+   also accepted; do not rename the prefix — the parser reads the
    account number and snapshot date from the filename).</li>
 </ol>
 <p>For staged API imports, upload each file separately and review it before committing.
-Import transaction history first; holdings-only uploads resolve instruments from
-previously ingested trades or holdings in the same account.
-An unmapped holding rejects the entire commit rather than dropping a position.
+Current 12-column Nordnet <em>Depotoversigt</em> exports carry <code>ISIN</code> (validated against ISO-6166
+check digits) and <code>Market</code> columns directly; legacy 10-column holdings exports without <code>ISIN</code>
+resolve instruments from previously ingested trades or holdings in the same account.
+An unmapped or conflicting holding rejects the entire commit rather than dropping a position.
 The CLI can still import a transaction export and holdings files together.</p>
 <h2 id="account-mapping-config">Account-mapping config<a class="headerlink" href="#account-mapping-config" title="Permanent link">&para;</a></h2>
 <p>Real exports contain account numbers but no owner identity. The
@@ -4212,14 +4214,16 @@ are rejected rather than guessed.</p>
 <h2 id="staged-imports-api">Staged Imports API<a class="headerlink" href="#staged-imports-api" title="Permanent link">&para;</a></h2>
 <p><code>POST /imports</code> auto-detects the UTF-16LE <code>Navn</code> header as <code>nordnet_holdings</code>
 (or accepts that explicit <code>source</code>).
-Keep the Nordnet <code>Depotoversigt for kontonummer &lt;KONTO&gt;, &lt;D.M.YYYY&gt;.csv</code>
-filename: the account and snapshot date come from it and the account must be
-present in <code>PENGE_NORDNET_ACCOUNTS_CONFIG</code>.
+Keep the Nordnet <code>Depotoversigt for kontonummer &lt;KONTO&gt;, &lt;YYYY-MM-DD&gt;.csv</code>
+(or <code>&lt;D.M.YYYY&gt;.csv</code>) filename: the account and snapshot date come from it and
+the account must be present in <code>PENGE_NORDNET_ACCOUNTS_CONFIG</code>.
 The response contains one reviewable <code>holding</code> row per position; use
 <code>PATCH /imports/{id}/rows/{row_id}</code> to correct or exclude positions, then
 <code>POST /imports/{id}/commit</code> to write snapshots.
-If a name has no unambiguous account-scoped ISIN mapping, commit returns <code>409</code>
-without writing anything; import the missing trade history first.
+12-column exports resolve each holding directly from its <code>ISIN</code> column (verifying
+consistency with any same-account history); if a 10-column holding has no
+unambiguous account-scoped ISIN mapping, commit returns <code>409</code> without writing
+anything — import the missing trade history first.
 Re-uploading the same account/date is an idempotent snapshot upsert.
 See <a href="../../decisions/0049-nordnet-holdings-only-imports/">ADR-0049</a>.</p>
 <h2 id="cli">CLI<a class="headerlink" href="#cli" title="Permanent link">&para;</a></h2>

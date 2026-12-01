@@ -2504,6 +2504,14 @@
       
         
       
+        
+      
+        
+      
+        
+      
+        
+      
     
     
     
@@ -3741,6 +3749,62 @@
   
   
     <li class="md-nav__item">
+      <a href="../../decisions/0053-hydrafusion-chat-security-boundary/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0053 Secure Copilot Fusion chat service boundary
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0054-private-ask-chat-deployment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0054 Fail-closed deployment for private Ask Penge chat
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../decisions/0055-isolated-multi-user-chat-runtime/" class="md-nav__link">
         
   
@@ -3749,6 +3813,62 @@
     
   
     ADR-0055 Isolated multi-user chat runtime
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0057-github-hosted-ci-runners/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0057 GitHub-hosted CI runners
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0058-local-copilot-sdk-financial-analysis/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0058 Local Copilot SDK financial analysis over Penge MCP
   
 
     
@@ -4310,7 +4430,8 @@ A complete subset does not certify the full source catalog.</p>
 <p>Output contains <code>generated_at</code>, paging metadata, total count, and at most 50 rows.
 Each row contains a stable transaction UUID, source, opaque account UUID, date, value-pattern-redacted bounded description/counterparty, exact decimal-string amount, EUR/DKK currency, current classification summary, and latest audit-event reference.
 Transactions in other account currencies are omitted from both pages and totals; their source remains partial in <code>get_source_coverage</code>.
-All value-pattern redaction is applied before the final wire-length bound.
+All value-pattern redaction is applied before the final wire-length bound when <code>PENGE_MCP_REDACT_TEXT</code> is unset or <code>1</code> (the default for standalone MCP hosts and <code>isolated</code> multi-user deployments).
+When <code>PENGE_MCP_REDACT_TEXT=0</code> is explicitly set in single-owner local mode (<a href="../../decisions/0058-local-copilot-sdk-financial-analysis/">ADR-0058</a>), raw merchant/counterparty/memo/snippet text is preserved while keeping UTF-16 surrogate-safe wire-length limits, and <code>search_household_transactions</code> widens <code>date_range</code> up to 4,000 days and <code>limit</code> up to 200 rows per page.
 <code>transaction_date</code> is the UTC calendar date of the booking timestamp, serialized as text by PostgreSQL so the MCP host time zone cannot shift it.
 <code>review_state</code> is the effective state: a stored approval is reported as <code>needs_review</code> once the captured source amount, currency, timestamp, counterparty, or kind drifts, or any linked payment detail has moved past its approved revision, matching <code>classification_out()</code> in the household API.
 It never contains <code>transaction.raw</code>, external account IDs, IBANs, or provider payloads.</p>

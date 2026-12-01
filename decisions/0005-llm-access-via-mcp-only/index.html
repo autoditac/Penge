@@ -2313,6 +2313,14 @@
       
         
       
+        
+      
+        
+      
+        
+      
+        
+      
     
     
     
@@ -3752,6 +3760,62 @@
   
   
     <li class="md-nav__item">
+      <a href="../0053-hydrafusion-chat-security-boundary/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0053 Secure Copilot Fusion chat service boundary
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0054-private-ask-chat-deployment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0054 Fail-closed deployment for private Ask Penge chat
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../0055-isolated-multi-user-chat-runtime/" class="md-nav__link">
         
   
@@ -3760,6 +3824,62 @@
     
   
     ADR-0055 Isolated multi-user chat runtime
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0057-github-hosted-ci-runners/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0057 GitHub-hosted CI runners
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0058-local-copilot-sdk-financial-analysis/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0058 Local Copilot SDK financial analysis over Penge MCP
   
 
     
@@ -4098,6 +4218,12 @@ still contain sensitive financial details; this decision records that privacy
 tradeoff but does not establish live actor entitlement, two-user isolation, or
 production readiness. Those remain separate gates in
 <a href="../0055-isolated-multi-user-chat-runtime/">ADR-0055</a>.</p>
+<p>For single-owner local execution on the operator's own machine
+(<code>PENGE_CHAT_RUNTIME_MODE=local</code>), <a href="../0058-local-copilot-sdk-financial-analysis/">ADR-0058</a>
+additionally permits any Copilot SDK model available to the local GitHub
+identity and optional unredacted free-text fields (<code>PENGE_MCP_REDACT_TEXT=0</code>)
+over the same process-local read-only MCP tool set, while keeping credentials,
+raw provider payloads, and arbitrary SQL inaccessible.</p>
 <h2 id="consequences">Consequences<a class="headerlink" href="#consequences" title="Permanent link">&para;</a></h2>
 <h3 id="positive">Positive<a class="headerlink" href="#positive" title="Permanent link">&para;</a></h3>
 <ul>

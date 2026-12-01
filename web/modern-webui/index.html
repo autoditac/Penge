@@ -2460,6 +2460,14 @@
       
         
       
+        
+      
+        
+      
+        
+      
+        
+      
     
     
     
@@ -3697,6 +3705,62 @@
   
   
     <li class="md-nav__item">
+      <a href="../../decisions/0053-hydrafusion-chat-security-boundary/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0053 Secure Copilot Fusion chat service boundary
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0054-private-ask-chat-deployment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0054 Fail-closed deployment for private Ask Penge chat
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../decisions/0055-isolated-multi-user-chat-runtime/" class="md-nav__link">
         
   
@@ -3705,6 +3769,62 @@
     
   
     ADR-0055 Isolated multi-user chat runtime
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0057-github-hosted-ci-runners/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0057 GitHub-hosted CI runners
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0058-local-copilot-sdk-financial-analysis/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0058 Local Copilot SDK financial analysis over Penge MCP
   
 
     
@@ -4031,10 +4151,17 @@ are recorded in ADR-0036.</p>
   GitHub linkage, the backend feature gate, and exact <code>hydrafusion</code> availability
   from <code>GET &lt;base&gt;/v1/auth/status</code>; the interface labels Copilot Fusion as
   experimental and shows its exact model ID. It never derives identity or
-  entitlement in the browser. Linking navigates to <code>&lt;base&gt;/oauth/github/start</code>,
-  and linked or expired accounts can be unlinked without reauthorization using
-  <code>DELETE &lt;base&gt;/v1/auth/github</code>. Bounded questions (maximum 8,000 characters)
-  stream from <code>POST &lt;base&gt;/v1/chat</code>. Concurrent status refreshes
+  entitlement in the browser. In <code>isolated</code> OAuth mode (<code>authMode</code> omitted or
+  <code>"oauth"</code>), <code>model.id</code> must be <code>"hydrafusion"</code>, linking navigates to
+  <code>&lt;base&gt;/oauth/github/start</code>, and linked or expired accounts can be unlinked
+  without reauthorization using <code>DELETE &lt;base&gt;/v1/auth/github</code>. In explicit
+  local owner mode (<code>authMode: "local"</code>, <a href="../../decisions/0058-local-copilot-sdk-financial-analysis/">ADR-0058</a>),
+  the workbench accepts the configured Copilot SDK model ID (<code>"auto"</code> or any
+  selected model), displays local Copilot SDK authentication status without
+  OAuth redirect actions, and connects over Vite's same-origin <code>/ask/api/</code>
+  loopback proxy via <code>just chat-local</code> + <code>just web-ui-ask-local</code>. Bounded
+  questions (maximum 8,000 characters) stream from <code>POST &lt;base&gt;/v1/chat</code>.
+  Concurrent status refreshes
   cannot overwrite a newer unlink result. Unlink requests cannot overlap, and
   a successful unlink is followed by a status refresh. Status and unlink each
   have a 15-second deadline that covers the response body. A timeout uses the

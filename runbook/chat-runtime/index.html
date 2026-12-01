@@ -1826,10 +1826,21 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#enablement-gate" class="md-nav__link">
+  <a href="#local-owner-operations-penge_chat_runtime_modelocal" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Enablement gate
+        Local owner operations (PENGE_CHAT_RUNTIME_MODE=local)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#isolated-nas-enablement-gate-penge_chat_runtime_modeisolated" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Isolated NAS enablement gate (PENGE_CHAT_RUNTIME_MODE=isolated)
       
     </span>
   </a>
@@ -2327,6 +2338,14 @@
       
         
           
+        
+      
+        
+      
+        
+      
+        
+      
         
       
         
@@ -3652,6 +3671,62 @@
   
   
     <li class="md-nav__item">
+      <a href="../../decisions/0053-hydrafusion-chat-security-boundary/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0053 Secure Copilot Fusion chat service boundary
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0054-private-ask-chat-deployment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0054 Fail-closed deployment for private Ask Penge chat
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../decisions/0055-isolated-multi-user-chat-runtime/" class="md-nav__link">
         
   
@@ -3660,6 +3735,62 @@
     
   
     ADR-0055 Isolated multi-user chat runtime
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0057-github-hosted-ci-runners/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0057 GitHub-hosted CI runners
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0058-local-copilot-sdk-financial-analysis/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0058 Local Copilot SDK financial analysis over Penge MCP
   
 
     
@@ -3761,10 +3892,21 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#enablement-gate" class="md-nav__link">
+  <a href="#local-owner-operations-penge_chat_runtime_modelocal" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Enablement gate
+        Local owner operations (PENGE_CHAT_RUNTIME_MODE=local)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#isolated-nas-enablement-gate-penge_chat_runtime_modeisolated" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Isolated NAS enablement gate (PENGE_CHAT_RUNTIME_MODE=isolated)
       
     </span>
   </a>
@@ -3841,9 +3983,20 @@
 
 
 <h1 id="chat-runtime-operations">Chat runtime operations<a class="headerlink" href="#chat-runtime-operations" title="Permanent link">&para;</a></h1>
-<p>The Ask Penge chat service is local-only and feature-disabled by default.
-It must not be enabled merely because configuration exists.</p>
-<h2 id="enablement-gate">Enablement gate<a class="headerlink" href="#enablement-gate" title="Permanent link">&para;</a></h2>
+<p>The Ask Penge chat service supports two explicit runtime modes:</p>
+<ul>
+<li><strong>Default <code>isolated</code> mode (<code>PENGE_CHAT_RUNTIME_MODE=isolated</code> or unset):</strong> multi-user NAS mode (<a href="../../decisions/0055-isolated-multi-user-chat-runtime/">ADR-0055</a>), feature-disabled by default unless all enablement gates below pass.</li>
+<li><strong>Local owner mode (<code>PENGE_CHAT_RUNTIME_MODE=local</code>):</strong> single-owner local financial analysis (<a href="../../decisions/0058-local-copilot-sdk-financial-analysis/">ADR-0058</a>) over loopback TCP or CLI (<code>just ask</code>, <code>just chat-local</code>, <code>just web-ui-ask-local</code>) using local GitHub Copilot authentication, unrestricted model selection (<code>PENGE_CHAT_MODEL=auto</code> or an explicit Copilot model ID), and the deterministic read-only <code>@penge/mcp</code> server.</li>
+</ul>
+<h2 id="local-owner-operations-penge_chat_runtime_modelocal">Local owner operations (<code>PENGE_CHAT_RUNTIME_MODE=local</code>)<a class="headerlink" href="#local-owner-operations-penge_chat_runtime_modelocal" title="Permanent link">&para;</a></h2>
+<ol>
+<li>Ensure local PostgreSQL is running (<code>just up</code>) and migrated/built (<code>just migrate-up</code>, <code>just refresh-net-worth</code> or dbt build).</li>
+<li>Ensure local GitHub Copilot authentication is active (<code>gh auth status</code> / Copilot CLI login or <code>COPILOT_GITHUB_TOKEN</code>).</li>
+<li>Run terminal analysis directly with <code>just ask "&lt;question&gt;"</code> (pass <code>--model &lt;id&gt;</code> to select a specific model, <code>--verify-mcp</code> to verify the 17-tool MCP contract before running, or <code>--json</code> for structured output).</li>
+<li>For browser use, start <code>just chat-local</code> (<code>127.0.0.1:3000</code>) and <code>just web-ui-ask-local</code> (<code>http://127.0.0.1:5173/ask</code>).</li>
+<li>Never expose a <code>PENGE_CHAT_RUNTIME_MODE=local</code> listener beyond loopback; non-loopback <code>PENGE_CHAT_HTTP_HOST</code> values are rejected at startup.</li>
+</ol>
+<h2 id="isolated-nas-enablement-gate-penge_chat_runtime_modeisolated">Isolated NAS enablement gate (<code>PENGE_CHAT_RUNTIME_MODE=isolated</code>)<a class="headerlink" href="#isolated-nas-enablement-gate-penge_chat_runtime_modeisolated" title="Permanent link">&para;</a></h2>
 <p>For each linked household actor:</p>
 <ol>
 <li>Complete GitHub OAuth using that person's own GitHub identity.</li>

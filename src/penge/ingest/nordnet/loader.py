@@ -218,6 +218,19 @@ def _check_empty_snapshots_have_prior_securities(
             )
 
 
+def _record_isin_mapping(
+    mapping: dict[str, str],
+    *,
+    name: str,
+    isin: str,
+    conflict_message: str,
+) -> None:
+    current = mapping.get(name)
+    if current is not None and current != isin:
+        raise ValueError(conflict_message)
+    mapping[name] = isin
+
+
 def _holding_instrument_maps(
     conn: Connection,
     tables: dict[str, Table],
@@ -228,6 +241,7 @@ def _holding_instrument_maps(
     """Resolve holdings names from same-account trades, snapshots, then this upload."""
     account = tables["account"]
     instrument = tables["instrument"]
+    explicit_by_account: dict[str, dict[str, str]] = {}
     result: dict[tuple[str, date], dict[str, str]] = {}
     for hf in holdings:
         snapshot_key = (hf.account_number, hf.as_of)
@@ -253,18 +267,37 @@ def _holding_instrument_maps(
                     )
                     .distinct()
                 )
-                for name, isin in conn.execute(stmt):
-                    current = mapping.get(name)
-                    if current is not None and current != isin.strip():
-                        raise ValueError("ambiguous Nordnet holding instrument in account history")
-                    mapping[name] = isin.strip()
+                for raw_name, raw_isin in conn.execute(stmt):
+                    _record_isin_mapping(
+                        mapping,
+                        name=str(raw_name),
+                        isin=str(raw_isin).strip(),
+                        conflict_message="ambiguous Nordnet holding instrument in account history",
+                    )
         for txn in transactions:
             if txn.account_number != hf.account_number or not txn.instrument_name or not txn.isin:
                 continue
-            current = mapping.get(txn.instrument_name)
-            if current is not None and current != txn.isin:
-                raise ValueError("conflicting Nordnet holding instrument in account history")
-            mapping[txn.instrument_name] = txn.isin
+            _record_isin_mapping(
+                mapping,
+                name=txn.instrument_name,
+                isin=txn.isin,
+                conflict_message="conflicting Nordnet holding instrument in account history",
+            )
+        account_explicit = explicit_by_account.setdefault(hf.account_number, {})
+        for h in hf.holdings:
+            if h.isin:
+                _record_isin_mapping(
+                    account_explicit,
+                    name=h.name,
+                    isin=h.isin,
+                    conflict_message="conflicting Nordnet holding instrument ISIN",
+                )
+                _record_isin_mapping(
+                    mapping,
+                    name=h.name,
+                    isin=h.isin,
+                    conflict_message="conflicting Nordnet holding instrument ISIN",
+                )
         if names - mapping.keys():
             raise ValueError("Nordnet holding has no ISIN mapping in this account's history")
         resolved = [mapping[h.name] for h in hf.holdings]
@@ -333,10 +366,10 @@ def _upsert_entities(conn: Connection, entity: Table, cfg: AccountsConfig) -> di
         if existing is not None:
             out[name] = str(existing)
             continue
-        new_id = conn.execute(
+        inserted_id: object = conn.execute(
             entity.insert().values(name=name, kind="person").returning(entity.c.id)
         ).scalar_one()
-        out[name] = str(new_id)
+        out[name] = str(inserted_id)
     return out
 
 
@@ -367,19 +400,19 @@ def _upsert_accounts(
     if not payload:
         return {}
 
-    stmt = pg_insert(account).values(payload)
-    stmt = stmt.on_conflict_do_update(
+    insert_stmt = pg_insert(account).values(payload)
+    returning_stmt = insert_stmt.on_conflict_do_update(
         constraint="ux_account__provider_external_id",
         set_={
-            "name": stmt.excluded.name,
-            "kind": stmt.excluded.kind,
-            "currency": stmt.excluded.currency,
-            "entity_id": stmt.excluded.entity_id,
+            "name": insert_stmt.excluded.name,
+            "kind": insert_stmt.excluded.kind,
+            "currency": insert_stmt.excluded.currency,
+            "entity_id": insert_stmt.excluded.entity_id,
             "updated_at": _now(),
         },
     ).returning(account.c.id, account.c.external_id)
-    rows = conn.execute(stmt).all()
-    return {r.external_id: str(r.id) for r in rows}
+    rows = conn.execute(returning_stmt).all()
+    return {str(r.external_id): str(r.id) for r in rows}
 
 
 # --------------------------------------------------------------------------- #
@@ -448,8 +481,8 @@ def _upsert_security_instruments(
     existing: dict[str, str] = {}
     if not update_existing:
         existing = {
-            isin.strip(): str(instrument_id)
-            for instrument_id, isin in conn.execute(
+            str(raw_isin).strip(): str(instrument_id)
+            for instrument_id, raw_isin in conn.execute(
                 select(instrument.c.id, instrument.c.isin).where(
                     instrument.c.isin.in_(names_by_isin)
                 )
@@ -459,18 +492,18 @@ def _upsert_security_instruments(
         if not payload:
             return existing
 
-    stmt = pg_insert(instrument).values(payload)
-    stmt = stmt.on_conflict_do_update(
+    insert_stmt = pg_insert(instrument).values(payload)
+    returning_stmt = insert_stmt.on_conflict_do_update(
         constraint="ux_instrument__isin",
         set_={
-            "name": stmt.excluded.name,
-            "currency": stmt.excluded.currency,
+            "name": insert_stmt.excluded.name,
+            "currency": insert_stmt.excluded.currency,
             "updated_at": _now(),
         },
     ).returning(instrument.c.id, instrument.c.isin)
-    rows = conn.execute(stmt).all()
+    rows = conn.execute(returning_stmt).all()
     # ``isin`` column is CHAR(12); strip just in case.
-    return {**existing, **{(r.isin or "").strip(): str(r.id) for r in rows}}
+    return {**existing, **{(str(r.isin) if r.isin else "").strip(): str(r.id) for r in rows}}
 
 
 def _upsert_cash_instruments(
@@ -497,7 +530,7 @@ def _upsert_cash_instruments(
         if existing is not None:
             out[ticker] = str(existing)
             continue
-        new_id = conn.execute(
+        inserted_id: object = conn.execute(
             instrument.insert()
             .values(
                 kind=CASH_INSTRUMENT_KIND,
@@ -508,7 +541,7 @@ def _upsert_cash_instruments(
             )
             .returning(instrument.c.id)
         ).scalar_one()
-        out[ticker] = str(new_id)
+        out[ticker] = str(inserted_id)
     return out
 
 

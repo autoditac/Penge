@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import textwrap
 import uuid
+from decimal import Decimal
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -21,6 +22,7 @@ from penge.ops.net_worth_refresh import exclusive_lock
 from tests.api.imports.conftest import DB_URL, REPO_ROOT, manual_json, upload
 from tests.ingest.nordnet._fixture_builders import (
     HLD_HEADER,
+    HLD_HEADER_WITH_ISIN,
     TXN_HEADER,
     hld_row,
     txn_row,
@@ -132,7 +134,7 @@ def test_nordnet_upload_commit_roundtrip(
     assert (tmp_path / "refresh-state" / "pending").exists()
 
     with engine.connect() as conn:
-        n_txns = conn.execute(text('select count(*) from "transaction"')).scalar_one()
+        n_txns: int = conn.execute(text('select count(*) from "transaction"')).scalar_one()
     assert n_txns == 2
 
 
@@ -310,7 +312,7 @@ def test_nordnet_holdings_stage_patch_commit_and_repeat(
                 "where i.isin = 'IE00B4L5Y983' and hs.as_of = '2026-05-07'"
             )
         ).all()
-        cash = conn.execute(
+        cash: int = conn.execute(
             text(
                 "select count(*) from holding_snapshot hs "
                 "join instrument i on i.id = hs.instrument_id where i.kind = 'cash'"
@@ -383,12 +385,57 @@ def test_nordnet_holdings_reject_unknown_account_and_date(
     for filename in (
         "Depotoversigt for kontonummer 00000000, 7.5.2026.csv",
         f"Depotoversigt for kontonummer {DEPOT}, 32.5.2026.csv",
+        f"Depotoversigt for kontonummer {DEPOT}, 2026-02-30.csv",
     ):
         path = write_nordnet_csv(
             tmp_path / filename,
             [HLD_HEADER, hld_row(name="Synthetic Fund", currency="EUR", quantity="2")],
         )
         assert upload(client, path).status_code == 422
+
+
+def test_nordnet_iso_dated_holdings_with_isin_commits_without_prior_history(
+    client: TestClient,
+    engine: Engine,
+    nordnet_accounts_yaml: Path,
+    tmp_path: Path,
+) -> None:
+    _ = nordnet_accounts_yaml
+    path = write_nordnet_csv(
+        tmp_path / f"Depotoversigt for kontonummer {DEPOT}, 2026-12-01.csv",
+        [
+            HLD_HEADER_WITH_ISIN,
+            hld_row(
+                name="Synthetic Global ETF",
+                currency="EUR",
+                quantity="10",
+                avg_cost="13,8948",
+                last_price="16,862",
+                value_dkk="1260,145",
+                isin="IE00B4L5Y983",
+                market="Xetra",
+            ),
+        ],
+    )
+    created = upload(client, path)
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert body["source"] == "nordnet_holdings"
+    assert body["params"]["as_of"] == "2026-12-01"
+    assert body["rows"][0]["payload"]["isin"] == "IE00B4L5Y983"
+
+    committed = client.post(f"/imports/{body['id']}/commit")
+    assert committed.status_code == 200, committed.text
+    assert committed.json()["counts"]["holding_snapshots"] == 1
+    with engine.connect() as conn:
+        saved = conn.execute(
+            text(
+                "select trim(i.isin) as isin, hs.quantity "
+                "from holding_snapshot hs join instrument i on i.id = hs.instrument_id "
+                "where hs.as_of = '2026-12-01'"
+            )
+        ).one()
+    assert (saved.isin, saved.quantity) == ("IE00B4L5Y983", Decimal("10"))
 
 
 def test_nordnet_empty_complete_snapshot_zeros_security_and_can_be_corrected(
@@ -454,7 +501,7 @@ def test_nordnet_empty_complete_snapshot_zeros_security_and_can_be_corrected(
                 "where i.isin = 'IE00B4L5Y983' and hs.as_of = '2026-05-07'"
             )
         ).one()
-        cash = conn.execute(
+        cash: int = conn.execute(
             text(
                 "select count(*) from holding_snapshot hs "
                 "join instrument i on i.id = hs.instrument_id where i.kind = 'cash'"
@@ -479,7 +526,7 @@ def test_nordnet_empty_complete_snapshot_zeros_security_and_can_be_corrected(
     correction = upload(client, empty).json()
     assert client.post(f"/imports/{correction['id']}/commit").status_code == 200
     with engine.connect() as conn:
-        restored = conn.execute(
+        restored: object = conn.execute(
             text(
                 "select hs.quantity from holding_snapshot hs "
                 "join instrument i on i.id = hs.instrument_id "
@@ -521,10 +568,10 @@ def test_nordnet_header_only_requires_prior_security_in_same_account(
 ) -> None:
     _ = nordnet_accounts_yaml
     with engine.begin() as conn:
-        other_entity = conn.execute(
+        other_entity: object = conn.execute(
             text("insert into entity (name, kind) values ('Other owner', 'person') returning id")
         ).scalar_one()
-        other_account = conn.execute(
+        other_account: object = conn.execute(
             text(
                 "insert into account (entity_id, provider, external_id, name, kind, currency) "
                 "values (:owner, 'nordnet', '99999991', 'Other', 'aktiedepot', 'DKK') "
@@ -532,7 +579,7 @@ def test_nordnet_header_only_requires_prior_security_in_same_account(
             ),
             {"owner": other_entity},
         ).scalar_one()
-        instrument = conn.execute(
+        instrument: object = conn.execute(
             text(
                 "insert into instrument (name, kind, currency, isin) "
                 "values ('Synthetic Fund', 'security', 'EUR', 'IE00B4L5Y983') returning id"
@@ -598,7 +645,7 @@ def test_growney_upload_commit_roundtrip(client: TestClient, engine: Engine) -> 
     assert counts["holding_snapshots"] > 0
 
     with engine.connect() as conn:
-        n_accounts = conn.execute(
+        n_accounts: int = conn.execute(
             text("select count(*) from account where provider = 'growney'")
         ).scalar_one()
     assert n_accounts == 1
@@ -617,7 +664,7 @@ def test_pfa_upload_commit_roundtrip(client: TestClient, engine: Engine) -> None
     assert committed.json()["counts"]["holding_snapshots"] > 0
 
     with engine.connect() as conn:
-        n_accounts = conn.execute(
+        n_accounts: int = conn.execute(
             text("select count(*) from account where provider = 'pfa'")
         ).scalar_one()
     assert n_accounts > 0
@@ -694,7 +741,7 @@ def test_manual_balances_error_row_patch_and_commit(
     assert committed.json()["counts"]["holding_snapshots"] == 2
 
     with engine.connect() as conn:
-        n_snapshots = conn.execute(text("select count(*) from holding_snapshot")).scalar_one()
+        n_snapshots: int = conn.execute(text("select count(*) from holding_snapshot")).scalar_one()
     assert n_snapshots == 2
 
 
@@ -737,7 +784,7 @@ def test_manual_balances_excluded_row_is_skipped(
     assert committed.json()["counts"]["holding_snapshots"] == 1
 
     with engine.connect() as conn:
-        n_snapshots = conn.execute(text("select count(*) from holding_snapshot")).scalar_one()
+        n_snapshots: int = conn.execute(text("select count(*) from holding_snapshot")).scalar_one()
     assert n_snapshots == 1
 
 

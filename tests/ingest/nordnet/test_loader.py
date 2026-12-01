@@ -39,6 +39,7 @@ from penge.ingest.nordnet.loader import (
 from penge.ingest.nordnet.parser import parse_holdings_file
 from tests.ingest.nordnet._fixture_builders import (
     HLD_HEADER,
+    HLD_HEADER_WITH_ISIN,
     TXN_HEADER,
     hld_row,
     txn_row,
@@ -316,7 +317,7 @@ def test_load_writes_canonical_records(
         assert [r.ticker for r in cash] == [f"{CASH_TICKER_PREFIX}DKK"]
 
         # one cash holding_snapshot per account
-        cash_hldgs = conn.execute(
+        cash_hldgs: int = conn.execute(
             text(
                 "select count(*) from holding_snapshot hs "
                 "join instrument i on i.id = hs.instrument_id "
@@ -855,3 +856,113 @@ def test_header_only_requires_prior_security_not_just_existing_account(
             ).scalar_one()
             == 0
         )
+
+
+def test_holdings_with_explicit_isin_loads_without_prior_history_and_rejects_conflict(
+    engine: Engine,
+    accounts_config: AccountsConfig,
+    tmp_path: Path,
+) -> None:
+    iso_holdings = write_nordnet_csv(
+        tmp_path / "Depotoversigt for kontonummer 99999990, 2026-12-01.csv",
+        [
+            HLD_HEADER_WITH_ISIN,
+            hld_row(
+                name="Synthetic Global ETF",
+                currency="EUR",
+                quantity="345",
+                avg_cost="13,8948",
+                last_price="16,862",
+                value_dkk="43475,0018682",
+                return_pct="21,23",
+                return_dkk="7613,7097645",
+                isin="IE00B4L5Y983",
+                market="Xetra",
+            ),
+        ],
+    )
+    result = load_records(
+        engine,
+        transactions=[],
+        holdings=[parse_holdings_file(iso_holdings)],
+        accounts_config=accounts_config,
+    )
+    assert result.accounts == 1
+    assert result.instruments == 1
+    assert result.holding_snapshots == 1
+    with engine.connect() as conn:
+        row = conn.execute(
+            text(
+                "select trim(i.isin) as isin, hs.as_of, hs.quantity, hs.market_value, hs.price "
+                "from holding_snapshot hs join instrument i on i.id = hs.instrument_id "
+                "join account a on a.id = hs.account_id where a.external_id = '99999990'"
+            )
+        ).one()
+    assert row.isin == "IE00B4L5Y983"
+    assert row.as_of.isoformat() == "2026-12-01"
+    assert row.quantity == Decimal("345")
+    assert row.market_value == Decimal("43475.0019")
+    assert row.price == Decimal("16.8620")
+
+    conflicting = write_nordnet_csv(
+        tmp_path / "Depotoversigt for kontonummer 99999990, 2026-12-02.csv",
+        [
+            HLD_HEADER_WITH_ISIN,
+            hld_row(
+                name="Synthetic Global ETF",
+                currency="EUR",
+                quantity="345",
+                isin="IE00B3RBWM25",
+                market="Xetra",
+            ),
+        ],
+    )
+    with pytest.raises(ValueError, match="conflicting Nordnet holding instrument ISIN"):
+        load_records(
+            engine,
+            transactions=[],
+            holdings=[parse_holdings_file(conflicting)],
+            accounts_config=accounts_config,
+        )
+
+
+def test_multi_date_explicit_isin_conflict_on_fresh_account_rejects_atomically(
+    engine: Engine,
+    accounts_config: AccountsConfig,
+    tmp_path: Path,
+) -> None:
+    first = write_nordnet_csv(
+        tmp_path / "Depotoversigt for kontonummer 99999990, 2026-12-01.csv",
+        [
+            HLD_HEADER_WITH_ISIN,
+            hld_row(
+                name="Synthetic Global ETF",
+                currency="EUR",
+                quantity="10",
+                isin="IE00B4L5Y983",
+                market="Xetra",
+            ),
+        ],
+    )
+    second = write_nordnet_csv(
+        tmp_path / "Depotoversigt for kontonummer 99999990, 2026-12-02.csv",
+        [
+            HLD_HEADER_WITH_ISIN,
+            hld_row(
+                name="Synthetic Global ETF",
+                currency="EUR",
+                quantity="12",
+                isin="IE00B3RBWM25",
+                market="Xetra",
+            ),
+        ],
+    )
+    with pytest.raises(ValueError, match="conflicting Nordnet holding instrument ISIN"):
+        load_records(
+            engine,
+            transactions=[],
+            holdings=[parse_holdings_file(first), parse_holdings_file(second)],
+            accounts_config=accounts_config,
+        )
+    with engine.connect() as conn:
+        assert conn.execute(text("select count(*) from holding_snapshot")).scalar_one() == 0

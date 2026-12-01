@@ -34,6 +34,7 @@ from penge.ingest.nordnet import (
 )
 from tests.ingest.nordnet._fixture_builders import (
     HLD_HEADER,
+    HLD_HEADER_WITH_ISIN,
     TXN_HEADER,
     hld_row,
     txn_row,
@@ -326,6 +327,12 @@ def test_empty_holdings_requires_complete_header_and_no_hidden_positions(tmp_pat
     path = write_nordnet_csv(tmp_path / filename, [HLD_HEADER])
     assert parse_holdings_file(path).holdings == ()
 
+    iso_path = write_nordnet_csv(
+        tmp_path / "Depotoversigt for kontonummer 99999990, 2026-12-01.csv",
+        [HLD_HEADER_WITH_ISIN],
+    )
+    assert parse_holdings_file(iso_path).holdings == ()
+
     write_nordnet_csv(path, [("Navn", "Valuta", "Antal", *([""] * 7))])
     with pytest.raises(ValueError, match="complete header"):
         parse_holdings_file(path)
@@ -338,15 +345,86 @@ def test_empty_holdings_requires_complete_header_and_no_hidden_positions(tmp_pat
         parse_holdings_file(path)
 
 
+def test_parse_holdings_with_isin_and_market_columns(tmp_path: Path) -> None:
+    rows = [
+        HLD_HEADER_WITH_ISIN,
+        hld_row(
+            name="Synthetic Global Tech ETF",
+            currency="EUR",
+            quantity="345",
+            avg_cost="13,8948",
+            today_pct="1,03",
+            last_price="16,862",
+            loan_value_dkk="34780,0014946",
+            value_dkk="43475,0018682",
+            return_pct="21,23",
+            return_dkk="7613,7097645",
+            isin="IE00B4L5Y983",
+            market="Xetra",
+        ),
+    ]
+    csv_path = write_nordnet_csv(
+        tmp_path / "Depotoversigt for kontonummer 99999990, 2026-12-01.csv",
+        rows,
+    )
+    bundle = parse_holdings_file(csv_path)
+    assert bundle.account_number == "99999990"
+    assert bundle.as_of == date(2026, 12, 1)
+    assert bundle.holdings == (
+        ParsedHolding(
+            name="Synthetic Global Tech ETF",
+            currency="EUR",
+            quantity=Decimal("345"),
+            avg_cost=Decimal("13.8948"),
+            last_price=Decimal("16.862"),
+            market_value_dkk=Decimal("43475.0018682"),
+            return_pct=Decimal("21.23"),
+            return_dkk=Decimal("7613.7097645"),
+            isin="IE00B4L5Y983",
+        ),
+    )
+
+
+def test_parse_holdings_rejects_malformed_isin(tmp_path: Path) -> None:
+    for invalid_isin in ("NOT-AN-ISIN", "IE00B4L5Y984"):
+        rows = [
+            HLD_HEADER_WITH_ISIN,
+            hld_row(
+                name="Synthetic Fund",
+                currency="EUR",
+                quantity="1",
+                isin=invalid_isin,
+                market="Xetra",
+            ),
+        ]
+        csv_path = write_nordnet_csv(tmp_path / "h.csv", rows)
+        with pytest.raises(ValueError, match="invalid ISIN"):
+            parse_holdings(csv_path)
+
+
 def test_parse_holdings_filename() -> None:
     account, as_of = parse_holdings_filename("Depotoversigt for kontonummer 60109543, 7.5.2026.csv")
     assert account == "60109543"
     assert as_of == date(2026, 5, 7)
 
+    iso_account, iso_as_of = parse_holdings_filename(
+        "Depotoversigt for kontonummer 99999990, 2026-12-01.csv"
+    )
+    assert iso_account == "99999990"
+    assert iso_as_of == date(2026, 12, 1)
+
+    dup_account, dup_as_of = parse_holdings_filename(
+        "Depotoversigt for kontonummer 99999990, 2026-12-01 (2).csv"
+    )
+    assert dup_account == "99999990"
+    assert dup_as_of == date(2026, 12, 1)
+
 
 def test_parse_holdings_filename_rejects_non_match() -> None:
     with pytest.raises(ValueError, match="not a Nordnet holdings filename"):
         parse_holdings_filename("transactions.csv")
+    with pytest.raises(ValueError, match=r"month must be in 1\.\.12"):
+        parse_holdings_filename("Depotoversigt for kontonummer 99999990, 2026-13-01.csv")
 
 
 def test_parse_holdings_file_bundles_metadata(tmp_path: Path) -> None:

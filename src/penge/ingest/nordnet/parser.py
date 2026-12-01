@@ -56,7 +56,7 @@ _TXN_COLS_REQUIRED = 30
 
 _TXN_HEADER_FIRST = "Id"
 
-# Holdings CSV — 10 columns.
+# Holdings CSV — 10 columns (legacy) or 12 columns (with ISIN and Market).
 _HLD_COL_NAME = 0
 _HLD_COL_CURRENCY = 1
 _HLD_COL_QUANTITY = 2
@@ -65,6 +65,7 @@ _HLD_COL_LAST_PRICE = 5
 _HLD_COL_VALUE_DKK = 7
 _HLD_COL_RETURN_PCT = 8
 _HLD_COL_RETURN_DKK = 9
+_HLD_COL_ISIN = 10
 _HLD_COLS_REQUIRED = 10
 
 _HLD_HEADER_FIRST = "Navn"
@@ -80,11 +81,17 @@ _HLD_HEADER = (
     "Afkast",
     "Afkast DKK",
 )
+_HLD_HEADER_WITH_ISIN = (*_HLD_HEADER, "ISIN", "Market")
+_HLD_VALID_HEADERS = (_HLD_HEADER, _HLD_HEADER_WITH_ISIN)
 
-# Filename like: "Depotoversigt for kontonummer 60109543, 7.5.2026.csv"
+# Filename like:
+# - "Depotoversigt for kontonummer 60109543, 7.5.2026.csv"
+# - "Depotoversigt for kontonummer 60109543, 2026-12-01.csv"
 _HOLDINGS_FILENAME_RE = re.compile(
     r"^Depotoversigt for kontonummer\s+(?P<account>\d+),\s*"
-    r"(?P<day>\d{1,2})\.(?P<month>\d{1,2})\.(?P<year>\d{4})\.csv$"
+    r"(?:(?P<day>\d{1,2})\.(?P<month>\d{1,2})\.(?P<year>\d{4})"
+    r"|(?P<iso_year>\d{4})-(?P<iso_month>\d{2})-(?P<iso_day>\d{2}))"
+    r"(?:\s*\(\d+\))?\.csv$"
 )
 
 # Internal-transfer counter-account, e.g. "Internal from 60109543"
@@ -141,6 +148,8 @@ def parse_holdings(source: str | Path | IO[str]) -> tuple[ParsedHolding, ...]:
         raise ValueError(
             f"unexpected holdings header: {len(header)} columns, expected {_HLD_COLS_REQUIRED}"
         )
+    has_isin = len(header) > _HLD_COL_ISIN and header[_HLD_COL_ISIN].strip() == "ISIN"
+    required_cols = _HLD_COL_ISIN + 1 if has_isin else _HLD_COLS_REQUIRED
 
     out: list[ParsedHolding] = []
     for row in rows:
@@ -148,8 +157,8 @@ def parse_holdings(source: str | Path | IO[str]) -> tuple[ParsedHolding, ...]:
             if any(cell.strip() for cell in row):
                 raise ValueError("Nordnet holdings row has values but no Navn")
             continue
-        padded_row = [*row, *([""] * max(0, _HLD_COLS_REQUIRED - len(row)))]
-        out.append(_row_to_holding(padded_row))
+        padded_row = [*row, *([""] * max(0, required_cols - len(row)))]
+        out.append(_row_to_holding(padded_row, has_isin=has_isin))
     return tuple(out)
 
 
@@ -157,7 +166,8 @@ def parse_holdings_filename(filename: str | Path) -> tuple[str, date]:
     """Extract ``(account_number, as_of)`` from a holdings filename.
 
     Filenames look like ``Depotoversigt for kontonummer 60109543,
-    7.5.2026.csv``. Raises :class:`ValueError` on a non-matching name.
+    7.5.2026.csv`` or ``Depotoversigt for kontonummer 60109543,
+    2026-12-01.csv``. Raises :class:`ValueError` on a non-matching name.
     """
 
     name = Path(filename).name
@@ -165,7 +175,14 @@ def parse_holdings_filename(filename: str | Path) -> tuple[str, date]:
     if m is None:
         raise ValueError(f"not a Nordnet holdings filename: {name!r}")
     account = m.group("account")
-    as_of = date(int(m.group("year")), int(m.group("month")), int(m.group("day")))
+    if m.group("iso_year") is not None:
+        as_of = date(
+            int(m.group("iso_year")),
+            int(m.group("iso_month")),
+            int(m.group("iso_day")),
+        )
+    else:
+        as_of = date(int(m.group("year")), int(m.group("month")), int(m.group("day")))
     return account, as_of
 
 
@@ -178,7 +195,8 @@ def parse_holdings_file(path: str | Path) -> ParsedHoldingsFile:
         # An empty export clears all prior securities. Require the exact
         # Nordnet header and only blank rows before treating it as complete.
         rows = _iter_csv_rows(path, expected_first_header=_HLD_HEADER_FIRST)
-        if tuple(next(rows, ())) != _HLD_HEADER or any(
+        header_tuple = tuple(cell.strip() for cell in next(rows, ()))
+        if header_tuple not in _HLD_VALID_HEADERS or any(
             any(cell.strip() for cell in row) for row in rows
         ):
             raise ValueError("empty Nordnet holdings export lacks a complete header")
@@ -334,7 +352,7 @@ def _row_to_transaction(row: list[str]) -> ParsedTransaction:
     )
 
 
-def _row_to_holding(row: list[str]) -> ParsedHolding:
+def _row_to_holding(row: list[str], *, has_isin: bool = False) -> ParsedHolding:
     qty = _decimal_or_none(row[_HLD_COL_QUANTITY])
     if qty is None:
         raise ValueError(f"holding row {row[_HLD_COL_NAME]!r} has no Antal")
@@ -347,6 +365,7 @@ def _row_to_holding(row: list[str]) -> ParsedHolding:
         market_value_dkk=_decimal_or_none(row[_HLD_COL_VALUE_DKK]),
         return_pct=_decimal_or_none(row[_HLD_COL_RETURN_PCT]),
         return_dkk=_decimal_or_none(row[_HLD_COL_RETURN_DKK]),
+        isin=_opt_str(row[_HLD_COL_ISIN]) if has_isin else None,
     )
 
 

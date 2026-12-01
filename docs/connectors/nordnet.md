@@ -16,14 +16,16 @@ In the Nordnet web UI:
    as `YYYYMMDD-nordnet-transactions-and-notes-export.csv`.
 2. **Min portefølje → Beholdninger**, *for each account*, choose
    **Eksportér** → save the file as
-   `Depotoversigt for kontonummer <KONTO>, <D.M.YYYY>.csv` (this
-   is Nordnet's default; do not rename it — the parser reads the
+   `Depotoversigt for kontonummer <KONTO>, <YYYY-MM-DD>.csv` (legacy
+   `<D.M.YYYY>` filenames and browser duplicate suffixes like `(1)` are
+   also accepted; do not rename the prefix — the parser reads the
    account number and snapshot date from the filename).
 
 For staged API imports, upload each file separately and review it before committing.
-Import transaction history first; holdings-only uploads resolve instruments from
-previously ingested trades or holdings in the same account.
-An unmapped holding rejects the entire commit rather than dropping a position.
+Current 12-column Nordnet *Depotoversigt* exports carry `ISIN` (validated against ISO-6166
+check digits) and `Market` columns directly; legacy 10-column holdings exports without `ISIN`
+resolve instruments from previously ingested trades or holdings in the same account.
+An unmapped or conflicting holding rejects the entire commit rather than dropping a position.
 The CLI can still import a transaction export and holdings files together.
 
 ## Account-mapping config
@@ -165,14 +167,16 @@ are rejected rather than guessed.
 
 `POST /imports` auto-detects the UTF-16LE `Navn` header as `nordnet_holdings`
 (or accepts that explicit `source`).
-Keep the Nordnet `Depotoversigt for kontonummer <KONTO>, <D.M.YYYY>.csv`
-filename: the account and snapshot date come from it and the account must be
-present in `PENGE_NORDNET_ACCOUNTS_CONFIG`.
+Keep the Nordnet `Depotoversigt for kontonummer <KONTO>, <YYYY-MM-DD>.csv`
+(or `<D.M.YYYY>.csv`) filename: the account and snapshot date come from it and
+the account must be present in `PENGE_NORDNET_ACCOUNTS_CONFIG`.
 The response contains one reviewable `holding` row per position; use
 `PATCH /imports/{id}/rows/{row_id}` to correct or exclude positions, then
 `POST /imports/{id}/commit` to write snapshots.
-If a name has no unambiguous account-scoped ISIN mapping, commit returns `409`
-without writing anything; import the missing trade history first.
+12-column exports resolve each holding directly from its `ISIN` column (verifying
+consistency with any same-account history); if a 10-column holding has no
+unambiguous account-scoped ISIN mapping, commit returns `409` without writing
+anything — import the missing trade history first.
 Re-uploading the same account/date is an idempotent snapshot upsert.
 See [ADR-0049](../decisions/0049-nordnet-holdings-only-imports.md).
 

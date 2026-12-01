@@ -7,10 +7,28 @@ and `holding_snapshot` tables.
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+_ISIN_RE = re.compile(r"^[A-Z]{2}[A-Z0-9]{9}[0-9]$")
+_ISIN_ALPHA_OFFSET = 55
+_LUHN_BASE = 10
+
+
+def _has_valid_isin_check_digit(isin: str) -> bool:
+    """Validate the ISO-6166 modulus-10 (double-add-double) check digit."""
+    digits = "".join(ch if ch.isdigit() else str(ord(ch) - _ISIN_ALPHA_OFFSET) for ch in isin)
+    total = 0
+    for idx, ch in enumerate(reversed(digits)):
+        val = int(ch)
+        if idx % 2 == 1:
+            tens, ones = divmod(val * 2, _LUHN_BASE)
+            val = tens + ones
+        total += val
+    return total % _LUHN_BASE == 0
 
 
 class _Frozen(BaseModel):
@@ -64,6 +82,24 @@ class ParsedHolding(_Frozen):
     market_value_dkk: Decimal | None = Field(None, description="Værdi DKK.")
     return_pct: Decimal | None = Field(None, description="Afkast (%).")
     return_dkk: Decimal | None = Field(None, description="Afkast DKK.")
+    isin: str | None = Field(
+        default=None,
+        description="ISIN, when present in 12-column exports.",
+    )
+
+    @field_validator("isin", mode="before")
+    @classmethod
+    def _validate_isin(cls, value: object) -> str | None:
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise ValueError("ISIN must be a string")
+        cleaned = value.strip().upper()
+        if not cleaned:
+            return None
+        if not _ISIN_RE.fullmatch(cleaned) or not _has_valid_isin_check_digit(cleaned):
+            raise ValueError(f"invalid ISIN {value!r}")
+        return cleaned
 
 
 class ParsedHoldingsFile(_Frozen):

@@ -79,14 +79,33 @@ required today.
 
 Before starting `penge-chat.service` for the first time on a self-hosted server:
 
-1. Create `/etc/penge/penge-chat.env` (`root:root`, `0600`) with your external
+1. Provision a dedicated read-only PostgreSQL role (`penge_chat_ro`) in the
+   finance database with `USAGE` and `SELECT` across `public`,
+   `analytics_staging`, and `analytics_marts`, plus database-wide default
+   privileges for role `penge` so shadow-schema dbt promotions
+   (`analytics_refresh_staging` -> `analytics_staging`,
+   `analytics_refresh_marts` -> `analytics_marts`) preserve read access across
+   refreshes while keeping `bank_connection` and `alembic_version` unreadable:
+
+   ```sql
+   CREATE ROLE penge_chat_ro LOGIN PASSWORD '<strong-random-password>';
+   ALTER ROLE penge_chat_ro SET default_transaction_read_only = on;
+   GRANT CONNECT ON DATABASE penge TO penge_chat_ro;
+   GRANT USAGE ON SCHEMA public, analytics_staging, analytics_marts TO penge_chat_ro;
+   GRANT SELECT ON ALL TABLES IN SCHEMA public, analytics_staging, analytics_marts TO penge_chat_ro;
+   REVOKE SELECT ON TABLE public.bank_connection, public.alembic_version FROM penge_chat_ro;
+   ALTER DEFAULT PRIVILEGES FOR ROLE penge GRANT USAGE ON SCHEMAS TO penge_chat_ro;
+   ALTER DEFAULT PRIVILEGES FOR ROLE penge GRANT SELECT ON TABLES TO penge_chat_ro;
+   ```
+
+2. Create `/etc/penge/penge-chat.env` (`root:root`, `0600`) with your external
    HTTPS origin (and optional model override):
 
    ```ini
    PENGE_CHAT_PUBLIC_APP_ORIGIN=https://penge.example.test
    ```
 
-2. Create the read-only finance database URL secret and GitHub Copilot token
+3. Create the read-only finance database URL secret and GitHub Copilot token
    secret (`uid=1000,gid=1000` is mounted by the Quadlet):
 
    ```bash

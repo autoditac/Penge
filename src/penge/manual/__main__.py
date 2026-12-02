@@ -2,11 +2,11 @@
 
 Subcommands::
 
-    penge-manual add-balance --entity Rouven --account "DKB Tagesgeld" \\
+    penge-manual add-balance --entity Alex --account "DKB Tagesgeld" \\
         --currency EUR --balance 12345.67
 
-    penge-manual mark-property --entity Rouven \\
-        --account "Nederbyvej 36" --property "Nederbyvej 36 (DK)" \\
+    penge-manual mark-property --entity Alex \\
+        --account "Eksempelvej 1" --property "Eksempelvej 1 (DK)" \\
         --currency DKK --valuation 4500000
 
 Reads ``DATABASE_URL`` (or assembled ``POSTGRES_*``) just like Alembic.
@@ -85,7 +85,7 @@ def _root(
 
 @app.command("add-balance")
 def add_balance(
-    entity: Annotated[str, typer.Option("--entity", help="Account owner name (e.g. 'Rouven').")],
+    entity: Annotated[str, typer.Option("--entity", help="Account owner name (e.g. 'Alex').")],
     account: Annotated[str, typer.Option("--account", help="Human account name.")],
     currency: Annotated[str, typer.Option("--currency", help="ISO-4217 3-letter code.")],
     balance: Annotated[str, typer.Option("--balance", help="Balance as decimal, e.g. 1234.56.")],

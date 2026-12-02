@@ -38,7 +38,7 @@ We use the [MADR](https://adr.github.io/madr/) template — see [`adr-template.m
 | [0041](0041-connections-sync-history-window-fallback.md) | Connections sync history-window fallback | Accepted |
 | [0042](0042-nordnet-interest-suffix-fallback.md) | Nordnet interest types: `…RENTE` suffix fallback to `cash_interest` | Accepted |
 | [0043](0043-enable-banking-dateless-balance-fallback.md) | Enable Banking balances without a reference date: stamp with the sync date | Accepted |
-| [0044](0044-continuous-image-publishing-and-nas-auto-deploy.md) | Continuous image publishing and NAS auto-deploy | Accepted |
+| [0044](0044-continuous-image-publishing-and-host-auto-deploy.md) | Continuous image publishing and self-hosted auto-deploy | Accepted |
 | [0045](0045-mui-core-webui-design-system.md) | MUI Core with a custom Penge theme for the WebUI design system | Proposed |
 | [0046](0046-scheduled-enable-banking-net-worth-refresh.md) | Scheduled Enable Banking sync and guarded net-worth refresh | Proposed |
 | [0047](0047-per-account-bank-metadata-corrections.md) | Per-account bank metadata corrections | Proposed |
@@ -52,3 +52,4 @@ We use the [MADR](https://adr.github.io/madr/) template — see [`adr-template.m
 | [0055](0055-isolated-multi-user-chat-runtime.md) | Isolated multi-user chat runtime | Proposed |
 | [0057](0057-github-hosted-ci-runners.md) | GitHub-hosted CI runners | Proposed |
 | [0058](0058-local-copilot-sdk-financial-analysis.md) | Local Copilot SDK financial analysis over Penge MCP | Accepted |
+| [0059](0059-self-hosted-copilot-sdk-chat-container.md) | Self-hosted Copilot SDK chat container and public repository sanitization | Proposed |

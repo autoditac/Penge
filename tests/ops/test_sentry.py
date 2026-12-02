@@ -88,7 +88,7 @@ def test_before_send_redacts_top_level_keys() -> None:
             "tax_id": "1234567890",
             "tax-id": "alt-form",
             "cpr": "010199-1234",
-            "name": "Rouven Sacha",
+            "name": "Alex Example",
             "email": "user@example.com",
             "safe": "ok",
         }

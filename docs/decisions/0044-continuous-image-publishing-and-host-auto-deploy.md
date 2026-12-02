@@ -1,4 +1,4 @@
-# 0044 — Continuous image publishing and NAS auto-deploy
+# 0044 — Continuous image publishing and self-hosted auto-deploy
 
 - **Status:** Accepted
 - **Date:** 2026-09-20
@@ -14,12 +14,12 @@ GHCR when a GitHub Release was published. In practice this means the
 `push: false` and discards the result — a plain merge to `main` produces no
 deployable artifact.
 
-The NAS instance (`penge.eigmueller.de`) runs the API from a hand-built
+The self-hosted server (`penge.example.test`) runs the API from a hand-built
 `localhost/penge/api:dev` image, transferred with `podman save | ssh | podman
-load` and restarted manually. `podman-auto-update.timer` is enabled on the NAS
+load` and restarted manually. `podman-auto-update.timer` is enabled on the host
 but is a no-op: the quadlet has no `AutoUpdate=registry` label and the image
 reference is local, not a registry pull. Every merge that changes the API
-(e.g. #227) has required a manual rebuild-and-restart on the NAS, which is
+(e.g. #227) has required a manual rebuild-and-restart on the server, which is
 slow, error-prone, and easy to forget.
 
 Every merge to `main` already passes the full CI suite (pytest, dbt build,
@@ -31,13 +31,13 @@ reviewed, they just aren't tagged as a release.
 
 ## Decision Drivers
 
-- Reduce the operational toil and error surface of manual NAS deploys (#227).
+- Reduce the operational toil and error surface of manual host deploys (#227).
 - Keep every image traceable to a reviewed, CI-green commit.
 - No registry secrets in the repository; no real financial data ever crosses
   a build context (unchanged from ADR-0034).
 - Reuse the existing release-time GHCR publish/SBOM/attestation pattern
   instead of inventing a second one.
-- Prefer the NAS's existing `podman-auto-update.timer` machinery over adding
+- Prefer the host's existing `podman-auto-update.timer` machinery over adding
   a bespoke deploy runner or webhook receiver.
 - Rollback must stay possible without re-triggering CI (pin the quadlet to
   a previously-recorded manifest digest, temporarily overriding
@@ -48,9 +48,9 @@ reviewed, they just aren't tagged as a release.
 1. **Keep release-gated publishing only** — no CI change; deploy remains a
    manual, release-triggered process.
 2. **Publish `:main` and `:<sha>` tags to GHCR on every merge to `main`**,
-   and switch the NAS quadlet to pull `ghcr.io/autoditac/penge/api:main` via
+   and switch the host quadlet to pull `ghcr.io/autoditac/penge/api:main` via
    `podman-auto-update.timer` (`AutoUpdate=registry` label).
-3. **Push-based deploy**: a self-hosted GitHub Actions runner on the NAS runs
+3. **Push-based deploy**: a self-hosted GitHub Actions runner on the server runs
    a `deploy` job after the images job, pulls the new digest, and restarts
    the quadlet.
 
@@ -58,7 +58,7 @@ reviewed, they just aren't tagged as a release.
 
 We chose **option 2**: publish images on every merge to `main` (this ADR,
 implemented by #228 / the `publish-images` job in `ci.yml`), and switch the
-NAS `penge-api` quadlet to `podman-auto-update.timer`-driven pulls from
+host `penge-api` quadlet to `podman-auto-update.timer`-driven pulls from
 GHCR (#229, follow-up PR).
 
 `ci.yml` gains a `publish-images` job, gated with
@@ -91,7 +91,7 @@ any of them does not mean the just-built images are wrong.
 `publish-images` mirrors `release.yml`'s `images` job: Buildx build,
 SBOM request, GHCR push, and a build-provenance attestation for the pushed
 digest. Tags are `:main` (moving, "latest known-good") and `:<commit-sha>`
-(immutable, useful for pinning to a specific reviewed commit). The NAS
+(immutable, useful for pinning to a specific reviewed commit). The host
 rollback path implemented in #229 pins to the recorded manifest digest
 instead (see the "Update (implementation, #229)" note below), since it is
 exact and does not depend on a `release.yml`-only tag existing for the
@@ -102,7 +102,7 @@ additionally publish `<release-tag>` and `<commit-sha>` images with the same
 attestation, for consumers who want a stable version number rather than
 tracking `main`.
 
-Follow-up work (#229) updates the NAS `penge-api.container` quadlet to
+Follow-up work (#229) updates the host `penge-api.container` quadlet to
 reference `ghcr.io/autoditac/penge/api:main` with `AutoUpdate=registry`, so
 `podman-auto-update.timer` (already enabled, previously a no-op) resolves
 `:main` to its current digest on each poll and restarts the container when
@@ -126,7 +126,7 @@ since a digest never changes) until the quadlet is switched back to
 **Update (implementation, #229):** GHCR packages inherit their visibility
 from the repository, and `autoditac/Penge` is public, so
 `ghcr.io/autoditac/penge/{api,web}` are pullable anonymously (verified with
-an unauthenticated `skopeo inspect`). The NAS therefore needs **no** GHCR
+an unauthenticated `skopeo inspect`). The server therefore needs **no** GHCR
 credential for this pull path -- the fine-grained-PAT plan below was the
 default assumption before the images existed and publish visibility could
 be checked; it is kept here as the documented fallback if the repository or
@@ -136,14 +136,15 @@ containerized image; bringing it onto the same registry-pull path is out
 of scope for #229 and can be a later follow-up if desired.
 
 **Update (implementation, #273):** The deferred WebUI follow-up is complete.
-The NAS now runs the published `penge/web:main` image through a
+The server now runs the published `penge/web:main` image through a
 `penge-web.container` quadlet with the same registry auto-update, health-check,
 digest-log, and rollback properties as the API container.
 The host nginx remains the TLS and OAuth boundary and proxies authenticated SPA
 requests to the WebUI container over a loopback-only port.
 The WebUI Containerfile sets its overridable production build argument
-`VITE_PENGE_API_URL` to `https://penge.eigmueller.de`, so browser API requests
-return through that same authenticated host instead of targeting localhost.
+`VITE_PENGE_API_URL` to `same-origin` (see [ADR-0059](0059-self-hosted-copilot-sdk-chat-container.md)),
+so browser API requests return through that same authenticated host instead of
+targeting localhost or baking a private domain into the public image.
 This removes the separate, manually copied `/var/www/penge` deployment path.
 
 The self-hosted runner also accumulated orphaned Buildx builder containers and
@@ -166,7 +167,7 @@ attestation.
 
 - Every merge to `main` produces a deployable, SBOM'd, attested image within
   minutes, without waiting for a release.
-- The NAS converges to the latest `main` image automatically via existing
+- The server converges to the latest `main` image automatically via existing
   `podman-auto-update` machinery — no new runner or webhook to maintain.
 - Rollback is a one-line quadlet edit (pin `Image=` to a prior digest
   recorded in the unit's journal log) plus `systemctl restart`, with no
@@ -180,7 +181,7 @@ attestation.
   storage/quota usage over time (mitigated by GHCR's default retention and
   the option to prune old `:<sha>` tags later).
 - GHCR package visibility (public, inherited from the public repository) is
-  a soft dependency for anonymous NAS pulls; if it is ever tightened, a PAT
+  a soft dependency for anonymous host pulls; if it is ever tightened, a PAT
   must be provisioned before the next auto-update poll (see the
   implementation note above).
 - Auto-update means a merge to `main` reaches production without an
@@ -191,7 +192,7 @@ attestation.
 - Auto-update replaces the image only; it never runs Alembic. A PR that
   needs its migration applied before its API changes work correctly must
   not rely on deploy ordering -- see "Migration coordination" in the
-  [NAS deploy runbook](../runbook/nas-deploy.md) for the expand/contract
+  [self-hosted deploy runbook](../runbook/host-deploy.md) for the expand/contract
   and manual-migration-before-merge contract this requires.
 
 ### Neutral
@@ -209,22 +210,24 @@ Simplest, matches ADR-0034 exactly, but leaves the operational gap open
 indefinitely (issues #227 and #229) — deploys stay manual and error-prone,
 which is the problem this ADR exists to fix.
 
-### Push-based deploy via a self-hosted NAS runner
+### Push-based deploy via a self-hosted server runner
 
 Most flexible (explicit deploy job, environment protection rules,
 approval gates), but adds a new self-hosted runner to provision and secure
-on the NAS, and a second CI/CD surface parallel to `podman-auto-update`.
-Rejected for now given the NAS already has working auto-update timer
+on the deployment host, and a second CI/CD surface parallel to `podman-auto-update`.
+Rejected for now given the server already has working auto-update timer
 machinery that only needs a registry image to point at.
 
 ## Links
 
 - [ADR-0034 Application container images in CI and releases](0034-application-container-images.md)
+- [ADR-0059 Self-hosted Copilot SDK chat container](0059-self-hosted-copilot-sdk-chat-container.md)
 - [Container images runbook](../runbook/container-images.md)
-- [NAS deploy and rollback runbook](../runbook/nas-deploy.md)
+- [Self-hosted deploy and rollback runbook](../runbook/host-deploy.md)
 - `.github/workflows/ci.yml` (`publish-images` job)
 - `.github/workflows/release.yml`
-- `deploy/nas/penge-api.container` (tracked quadlet)
-- `deploy/nas/penge-web.container` (tracked quadlet)
-- `deploy/nas/penge.eigmueller.de.conf` (tracked host proxy)
-- Issue #227, #228, #229, #273
+- `deploy/host/penge-api.container` (tracked quadlet)
+- `deploy/host/penge-web.container` (tracked quadlet)
+- `deploy/host/penge-chat.container` (tracked quadlet)
+- `deploy/host/penge.nginx.conf` (tracked host proxy template)
+- Issue #227, #228, #229, #273, #410

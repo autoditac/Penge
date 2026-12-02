@@ -173,12 +173,12 @@ describe("suggestForRow — counterparty normalization", () => {
   it("redacts account numbers from free text and skips redaction-only values", () => {
     const withText = txnRow({
       canonical_kind: "internal_transfer",
-      text: "Internal from 60109543",
+      text: "Internal from 99999990",
     });
     const counterparty = suggestForRow("nordnet_transactions", withText as never).find(
       (s) => s.field === "counterparty",
     );
-    expect(counterparty!.value).not.toMatch(/60109543/);
+    expect(counterparty!.value).not.toMatch(/99999990/);
     expect(counterparty!.value).toContain("[REDACTED]");
 
     const onlyDigits = txnRow({ canonical_kind: "deposit", text: "12345678" });
@@ -254,7 +254,7 @@ describe("suggest_import_mapping — end to end", () => {
           },
           0,
         ),
-        txnRow({ canonical_kind: "internal_transfer", text: "Internal from 60109543" }, 1),
+        txnRow({ canonical_kind: "internal_transfer", text: "Internal from 99999990" }, 1),
       ],
     );
     const tool = suggestImportMappingTool({ runner });

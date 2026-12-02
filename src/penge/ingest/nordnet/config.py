@@ -10,8 +10,8 @@ YAML shape:
 
 ```yaml
 accounts:
-  - number: "60109543"
-    entity: "Rouven"
+  - number: "99999990"
+    entity: "Alex"
     kind: aktiedepot
     currency: DKK
     name: "Aktiedepot"
@@ -27,6 +27,8 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from penge.ingest.nordnet.constants import ACCOUNT_KINDS
+
+ISO_CURRENCY_CODE_LENGTH = 3
 
 
 class AccountConfig(BaseModel):
@@ -50,7 +52,7 @@ class AccountConfig(BaseModel):
     @field_validator("currency")
     @classmethod
     def _currency_is_iso4217_ish(cls, v: str) -> str:
-        if len(v) != 3 or not v.isalpha() or not v.isupper():
+        if len(v) != ISO_CURRENCY_CODE_LENGTH or not v.isalpha() or not v.isupper():
             raise ValueError(f"currency must be a 3-letter ISO code, got {v!r}")
         return v
 

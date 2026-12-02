@@ -657,7 +657,7 @@ low-confidence guess just to fill space.
 Every suggested `value` and `reason` passes through the same value-
 pattern redaction as vault excerpts (`redact.ts`): IBANs, DK CPR
 numbers, and long digit runs become `[REDACTED]`. Nordnet free text
-like `Internal from 60109543` therefore yields
+like `Internal from 99999990` therefore yields
 `Internal from [REDACTED]` as a counterparty suggestion, and values
 that are only redaction markers are dropped entirely.
 

@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 # Matches the API container's committed dbt project layout
-# (deploy/nas/penge-net-worth-refresh.service, ADR-0046).
+# (deploy/host/penge-net-worth-refresh.service, ADR-0046).
 _CONTAINER_DBT_DIR = Path("/app/dbt")
 # Repo checkout layout used by `just api-dev` and local pytest runs.
 _REPO_ROOT = Path(__file__).resolve().parents[3]

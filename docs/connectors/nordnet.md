@@ -112,7 +112,7 @@ cfg   = load_accounts_config("config/nordnet-accounts.yaml")
 txns  = list(parse_transactions("20260507-nordnet-transactions-and-notes-export.csv"))
 isin  = instrument_map_from_transactions(txns)        # Navn -> ISIN
 cash  = derive_cash_balances(txns)                    # per (account, ccy)
-hld   = parse_holdings_file("Depotoversigt for kontonummer 60109543, 7.5.2026.csv")
+hld   = parse_holdings_file("Depotoversigt for kontonummer 99999990, 7.5.2026.csv")
 ```
 
 The parser is pure (no DB writes). To upsert into Postgres use
@@ -128,7 +128,7 @@ result = load_files(
     engine,
     transactions_csv="20260507-nordnet-transactions-and-notes-export.csv",
     holdings_csvs=[
-        "Depotoversigt for kontonummer 60109543, 7.5.2026.csv",
+        "Depotoversigt for kontonummer 99999990, 7.5.2026.csv",
         "Depotoversigt for kontonummer 60183456, 7.5.2026.csv",
     ],
     accounts_config=load_accounts_config("config/nordnet-accounts.yaml"),
@@ -187,7 +187,7 @@ After `uv sync`:
 ```sh
 uv run --group db penge-nordnet \
     --transactions 20260507-nordnet-transactions-and-notes-export.csv \
-    --holdings "Depotoversigt for kontonummer 60109543, 7.5.2026.csv" \
+    --holdings "Depotoversigt for kontonummer 99999990, 7.5.2026.csv" \
     --holdings "Depotoversigt for kontonummer 60183456, 7.5.2026.csv" \
     --accounts-config config/nordnet-accounts.yaml
 ```

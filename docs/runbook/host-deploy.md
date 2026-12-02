@@ -1,33 +1,42 @@
-# NAS deploy and rollback
+# Self-hosted deploy and rollback
 
-How the `penge-api` and `penge-web` containers and the scheduled
-`penge-net-worth-refresh` worker on the NAS
-(`penge.eigmueller.de`) stay current with `main`, and how to roll them back.
-See [ADR-0044](../decisions/0044-continuous-image-publishing-and-nas-auto-deploy.md)
+How the `penge-api`, `penge-web`, and `penge-chat` containers and the scheduled
+`penge-net-worth-refresh` worker on a self-hosted Penge server
+(`penge.example.test`) stay current with `main`, and how to roll them back.
+See [ADR-0044](../decisions/0044-continuous-image-publishing-and-host-auto-deploy.md)
+and [ADR-0059](../decisions/0059-self-hosted-copilot-sdk-chat-container.md)
 for the design rationale.
 
 ## How it works
 
-Every merge to `main` publishes `ghcr.io/autoditac/penge/{api,web}:main` and
-`ghcr.io/autoditac/penge/{api,web}:<commit-sha>` (see the
+Every merge to `main` publishes `ghcr.io/autoditac/penge/{api,web,chat}:main` and
+`ghcr.io/autoditac/penge/{api,web,chat}:<commit-sha>` (see the
 [container images runbook](container-images.md)).
 
-The NAS quadlets at `/etc/containers/systemd/penge-{api,web}.container`
-(tracked in this repo under `deploy/nas/`) reference the moving `:main` tags
+The server quadlets at `/etc/containers/systemd/penge-{api,web,chat}.container`
+(tracked in this repo under `deploy/host/`) reference the moving `:main` tags
 and carry `AutoUpdate=registry`.
-The private Ask Penge chat has a separate, fail-closed rootless deployment
-seam at `deploy/nas/penge-chat.container.in`.
-It is not deployable until the contracts and acceptance gates in the
+`penge-chat.container` runs `@penge/chat` in single-owner `local` Copilot SDK
+mode ([ADR-0058](../decisions/0058-local-copilot-sdk-financial-analysis.md),
+[ADR-0059](../decisions/0059-self-hosted-copilot-sdk-chat-container.md)) on
+`127.0.0.1:8002` with `ReadOnly=true` and Podman secrets for
+`penge-chat-finance-db-url` and `penge-chat-github-token`, plus
+`PENGE_CHAT_PUBLIC_APP_ORIGIN` in `/etc/penge/penge-chat.env`.
+The multi-user `isolated` Ask Penge chat retains its separate, fail-closed
+rootless deployment seam at `deploy/host/penge-chat.container.in`, which is not
+deployable until the contracts and acceptance gates in the
 [private Ask chat runbook](private-ask-chat.md) are resolved.
-The host nginx configuration, tracked at
-`deploy/nas/penge.eigmueller.de.conf`, keeps TLS and OAuth on the host,
-proxies API routes to the API container on `127.0.0.1:8001`, proxies the
-SPA to the WebUI container on `127.0.0.1:8082`, and explicitly denies the
-unresolved `/ask` surface.
-The WebUI image is built with `VITE_PENGE_API_URL=https://penge.eigmueller.de`,
-so its browser requests return through the same host and OAuth gate.
+The host nginx configuration template, tracked at
+`deploy/host/penge.nginx.conf` (substitute `penge.example.test` with your
+deployment FQDN in `/etc/nginx/conf.d/` on the host, never in git), keeps TLS
+and OAuth on the host, proxies API routes to `127.0.0.1:8001`, proxies the SPA
+(including `/ask`) to `127.0.0.1:8082`, proxies `/ask/api/` to `127.0.0.1:8002/`
+with SSE buffering and logging disabled, and explicitly denies `/ask/api/oauth/`.
+The WebUI image is built with `VITE_PENGE_API_URL=same-origin` and
+`VITE_PENGE_CHAT_BASE_URL=/ask/api/`, so browser requests return through the
+same host and OAuth gate without baking operator domains into the image.
 
-`podman-auto-update.timer` (already enabled on the NAS, runs daily) resolves
+`podman-auto-update.timer` (enabled on the server, runs daily) resolves
 `:main` to its current digest on each poll.
 If the digest changed, it pulls the new image, restarts the container, and
 watches the `HealthCmd` result.
@@ -45,9 +54,9 @@ journal (`ExecStartPost` in the quadlet) — see "Finding the running
 digest" below. This is the deploy log required for reproducibility: which
 digest ran, and since when.
 
-The GHCR packages (`penge/api`, `penge/web`) inherit public visibility from
-the public `autoditac/Penge` repository, so the NAS pulls anonymously — no
-registry credential is stored or rotated on the NAS for this path.
+The GHCR packages (`penge/api`, `penge/web`, `penge/chat`) inherit public visibility from
+the public `autoditac/Penge` repository, so the server pulls anonymously — no
+registry credential is stored or rotated on the server for this path.
 If the repository or its packages are ever made private, a read-only,
 `read:packages`-scoped fine-grained PAT would need to be added to the
 system's `containers-auth.json` (`podman login ghcr.io`); this is not
@@ -55,25 +64,49 @@ required today.
 
 ## Applying a quadlet change
 
-1. Edit the applicable files in `deploy/nas/`, open a PR, get it reviewed and
+1. Edit the applicable files in `deploy/host/`, open a PR, get it reviewed and
    merged (same DoD as any other change).
-2. Copy the merged quadlets to `/etc/containers/systemd/` and the nginx
-   configuration to `/etc/nginx/conf.d/penge.eigmueller.de.conf` (root-owned).
+2. Copy the merged quadlets to `/etc/containers/systemd/` and merge any route
+   changes from `deploy/host/penge.nginx.conf` into your host's `/etc/nginx/conf.d/`
+   virtual-host file (root-owned, substituting your real FQDN for `penge.example.test`).
 3. `systemctl daemon-reload`
 4. Validate nginx with `nginx -t`, then restart the changed
-   `penge-{api,web}.service` units and reload nginx.
-5. Confirm both containers report `healthy` with
-   `podman inspect penge-api penge-web --format '{{.Name}} {{.State.Health.Status}}'`.
+   `penge-{api,web,chat}.service` units and reload nginx.
+5. Confirm all containers report `healthy` with
+   `podman inspect penge-api penge-web penge-chat --format '{{.Name}} {{.State.Health.Status}}'`.
+
+## Provisioning `penge-chat` secrets and environment
+
+Before starting `penge-chat.service` for the first time on a self-hosted server:
+
+1. Create `/etc/penge/penge-chat.env` (`root:root`, `0600`) with your external
+   HTTPS origin (and optional model override):
+
+   ```ini
+   PENGE_CHAT_PUBLIC_APP_ORIGIN=https://penge.example.test
+   ```
+
+2. Create the read-only finance database URL secret and GitHub Copilot token
+   secret (`uid=1000,gid=1000` is mounted by the Quadlet):
+
+   ```bash
+   umask 077
+   podman secret create penge-chat-finance-db-url /secure/path/finance-readonly-db-url
+   podman secret create penge-chat-github-token /secure/path/copilot-github-token
+   sudo install -d -o 1000 -g 1000 -m 0755 /var/lib/penge/chat/vault
+   ```
+
+   Remove the temporary secret files immediately after `podman secret create`.
 
 ## Scheduled Enable Banking and net-worth refresh
 
 [ADR-0046](../decisions/0046-scheduled-enable-banking-net-worth-refresh.md)
 adds a one-shot worker and timer:
 
-- `deploy/nas/penge-net-worth-refresh.service`
-- `deploy/nas/penge-net-worth-refresh.timer`
+- `deploy/host/penge-net-worth-refresh.service`
+- `deploy/host/penge-net-worth-refresh.timer`
 
-The timer runs at 02:17, 08:17, 14:17, and 20:17 in the NAS's local time,
+The timer runs at 02:17, 08:17, 14:17, and 20:17 in the host's local time,
 plus a randomized delay of up to 15 minutes.
 Missed runs fire after the host returns because the timer is persistent.
 
@@ -85,7 +118,7 @@ sync CLIs, and the scheduled worker with the same lock and pending marker.
 
 ## Household proxy routing
 
-The tracked `deploy/nas/penge.eigmueller.de.conf` routes household API
+The tracked `deploy/host/penge.nginx.conf` routes household API
 children (for example `/household/transactions`) and `/vendors` endpoints to
 the API upstream while keeping bare `/household` and `/household/` on the SPA.
 Both upstreams retain the same OAuth authentication gate.
@@ -108,8 +141,8 @@ Direct loopback API checks alone do not verify public proxy routing.
 The public-only NSI refresh uses a separate daily systemd timer and runs inside
 the same health-gated API container:
 
-- `deploy/nas/penge-merchant-reference-refresh.service`
-- `deploy/nas/penge-merchant-reference-refresh.timer`
+- `deploy/host/penge-merchant-reference-refresh.service`
+- `deploy/host/penge-merchant-reference-refresh.timer`
 
 It checks the npm registry release metadata each day and downloads the exact
 versioned package only when it differs from the active generation.
@@ -125,8 +158,8 @@ After the PR is merged and the API image containing the worker is deployed:
 
 ```bash
 sudo install -o root -g root -m 0644 \
-  deploy/nas/penge-merchant-reference-refresh.service \
-  deploy/nas/penge-merchant-reference-refresh.timer \
+  deploy/host/penge-merchant-reference-refresh.service \
+  deploy/host/penge-merchant-reference-refresh.timer \
   /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now penge-merchant-reference-refresh.timer
@@ -161,11 +194,11 @@ After the PR is merged and the health-gated API update has deployed the worker:
 ```bash
 sudo install -d -o 1000 -g 1000 -m 0700 /var/lib/penge/refresh
 sudo rm -f /etc/containers/systemd/penge-net-worth-refresh.container
-sudo install -o root -g root -m 0644 deploy/nas/penge-api.container \
+sudo install -o root -g root -m 0644 deploy/host/penge-api.container \
   /etc/containers/systemd/
 sudo install -o root -g root -m 0644 \
-  deploy/nas/penge-net-worth-refresh.service \
-  deploy/nas/penge-net-worth-refresh.timer \
+  deploy/host/penge-net-worth-refresh.service \
+  deploy/host/penge-net-worth-refresh.timer \
   /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl restart penge-api.service
@@ -173,7 +206,7 @@ sudo systemctl enable --now penge-net-worth-refresh.timer
 sudo systemctl list-timers penge-net-worth-refresh.timer --no-pager
 ```
 
-Reinstalling `deploy/nas/penge-api.container` mounts the state volume, and the
+Reinstalling `deploy/host/penge-api.container` mounts the state volume, and the
 API restart applies it before the timer is enabled. The host directory owns
 the cross-process advisory lock and must be writable by the image's UID/GID
 1000 runtime user.
@@ -258,7 +291,7 @@ sudo podman exec penge-db \
 ```
 
 The loopback endpoint bypasses the public OAuth proxy but remains reachable
-only from the trusted NAS host.
+only from the trusted server host.
 
 ### Disable and rollback
 
@@ -295,7 +328,7 @@ without making changes.
 ## Finding the running digest
 
 ```bash
-journalctl -u penge-api.service -u penge-web.service -g 'digest=' --no-pager | tail -20
+journalctl -u penge-api.service -u penge-web.service -u penge-chat.service -g 'digest=' --no-pager | tail -20
 ```
 
 Each line looks like:
@@ -312,7 +345,7 @@ ever being reused or repointed.
 
 Auto-deploy only replaces container images; it never runs Alembic.
 A merge that changes both the schema and the API in the same PR
-can therefore roll out to the NAS **before** its migration has been
+can therefore roll out to the server **before** its migration has been
 applied, because the image update and the DB migration are not gated on
 each other.
 
@@ -322,15 +355,15 @@ Instead:
 
 - Prefer the expand/contract pattern: land the migration (additive,
   backward-compatible with the *currently deployed* API) in its own PR
-  first, apply it to the NAS (see below), confirm the running `:main`
+  first, apply it to the server (see below), confirm the running `:main`
   image still works against the new schema, and only then merge the PR
   that starts relying on it. Drop/narrow migrations (the "contract" step)
   follow once no deployed image reads the old shape anymore.
 - If a single PR cannot reasonably be split that way, apply the migration
-  to the NAS **manually, before merging**, using the workstation-over-SSH-tunnel
+  to the server **manually, before merging**, using the workstation-over-SSH-tunnel
   method already documented in the
   [Enable Banking consent runbook](enable-banking-consent.md) (`DATABASE_URL=... uv run --group db alembic upgrade head`
-  against the tunnelled NAS Postgres) -- the NAS has no repo checkout to
+  against the tunnelled host Postgres) -- the server has no repo checkout to
   run Alembic locally.
 
 This is a manual, reviewed step by design: schema changes already require
@@ -351,7 +384,7 @@ needed):
 
 1. Find the last known-good digest with the `journalctl` command above
    (the entry from before the bad deploy).
-2. On the NAS, edit the affected `penge-{api,web}.container` file and change
+2. On the server, edit the affected `penge-{api,web,chat}.container` file and change
    its `Image=...:main` reference to `Image=...@<digest>` (for example,
    `ghcr.io/autoditac/penge/web@sha256:28beeef4...`).
 3. Run `systemctl daemon-reload` and restart the affected service.
@@ -364,6 +397,6 @@ merged and republished, to resume automatic updates.
 
 ## Scope
 
-This covers the `penge-api` and `penge-web` containers.
+This covers the `penge-api`, `penge-web`, and `penge-chat` containers.
 PostgreSQL remains a host-managed quadlet pinned to a versioned image digest;
 database upgrades follow the migration procedure above and are never automatic.

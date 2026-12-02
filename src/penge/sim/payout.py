@@ -56,7 +56,7 @@ class PayoutConfig(pydantic.BaseModel):
     """Parameters that drive a single-entity decumulation computation.
 
     Args:
-        entity: Identifier for the person/entity (e.g. ``"rouven"``).
+        entity: Identifier for the person/entity (e.g. ``"alex"``).
         pension_balance_eur: Total pension account balance at retirement, in
             EUR.  Typically taken from :attr:`~penge.sim.cashflow.YearlyFlow
             .cumulative_pension_eur` at the chosen retirement year.

@@ -64,7 +64,7 @@ class SalaryRule(pydantic.BaseModel):
     """Salary stream that grows with inflation plus optional real wage growth.
 
     Args:
-        entity: Identifier for the person/entity (e.g. ``"rouven"``).
+        entity: Identifier for the person/entity (e.g. ``"alex"``).
         currency: Currency the *gross_annual* amount is expressed in.
         gross_annual: Base-year gross salary in *currency*.
         real_wage_growth: Annual real wage growth above CPI (fraction,
@@ -388,7 +388,7 @@ class CashflowProjection(pydantic.BaseModel):
         Raises:
             KeyError: If there is no flow for ``config.entity`` in *year*.
         """
-        from penge.sim.payout import (  # noqa: PLC0415
+        from penge.sim.payout import (
             compute_payout,  # deferred to avoid circular import
         )
 

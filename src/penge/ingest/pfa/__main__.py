@@ -2,7 +2,7 @@
 
 Usage::
 
-    penge-pfa --entity-name "Rouven Sacha" path/to/pensionsoversigt.pdf
+    penge-pfa --entity-name "Example Owner" path/to/pensionsoversigt.pdf
 
 Multiple PDFs can be passed; they are loaded in the order given
 inside a single DB transaction. The CLI reads ``DATABASE_URL``

@@ -16,10 +16,10 @@ if [[ $(id -u) -eq 0 ]]; then
 fi
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-template="$root/deploy/nas/penge-chat.container.in"
-nginx_template="$root/deploy/nas/penge-chat.nginx.conf.in"
-database_template="$root/deploy/nas/penge-chat-db-role.sql.in"
-contract_env_template="$root/deploy/nas/private-ask-chat.contract.env.in"
+template="$root/deploy/host/penge-chat.container.in"
+nginx_template="$root/deploy/host/penge-chat.nginx.conf.in"
+database_template="$root/deploy/host/penge-chat-db-role.sql.in"
+contract_env_template="$root/deploy/host/private-ask-chat.contract.env.in"
 config_home="$HOME/.config"
 unit_dir="$config_home/containers/systemd"
 contract_dir="$config_home/penge"

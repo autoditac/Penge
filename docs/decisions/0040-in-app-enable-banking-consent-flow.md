@@ -36,7 +36,7 @@ boundary (ADR-0005) or leaking the EB private key.
 - **Debuggability.** Failed link/authorize/sync must leave a visible,
   sanitised trace, not just CLI stdout.
 - **Trust boundary.** The EB RSA private key signs every request and must live
-  only where the API runs. The public NAS instance must not silently expose a
+  only where the API runs. A self-hosted instance must not silently expose a
   bank-linking surface if it has no key.
 - **No new LLM data path.** This is plumbing, not analysis; it must not route
   raw statement data through any LLM (ADR-0005 stays intact).
@@ -49,7 +49,7 @@ boundary (ADR-0005) or leaking the EB private key.
    Store the session id and metadata server-side; expose a `/connections`
    surface; gate the whole feature on the presence of the signing key.
 2. **Keep the CLIs, only add a session cache file.** Persist the session id to
-   a local file the CLIs read. No UI, no API, no NAS story.
+   a local file the CLIs read. No UI, no API, no self-hosted server story.
 3. **Full in-app OAuth-style callback listener.** Register an HTTP callback in
    the API that receives the `code` directly, removing the copy-paste step.
 
@@ -98,11 +98,11 @@ revoked by the bank/user. Normal re-syncs reuse the persisted session.
   before the first sync.
 - Failed imports leave a sanitised, queryable `last_error` (step, status code,
   EB error code, message, timestamp) surfaced directly in the UI.
-- The public NAS instance stays safe by default: no key → `503`, no surface.
+- The hosted instance stays safe by default: no key → `503`, no surface.
 
 ### Negative
 
-- To enable on the NAS, the EB private key must be mounted into the
+- To enable on a self-hosted server, the EB private key must be mounted into the
   `penge-api` container (podman secret) and `ENABLEBANKING_*` env set — a
   deliberate, documented operational step, not a default.
 - The copy-paste callback is still manual; a smoother in-app callback is
@@ -118,7 +118,7 @@ revoked by the bank/user. Normal re-syncs reuse the persisted session.
 
 ### Option 2 — session cache file for the CLIs
 
-Smallest change, but leaves the flow CLI-only, gives no UI/NAS story, and a
+Smallest change, but leaves the flow CLI-only, gives no UI/server story, and a
 flat file is a poor home for a per-connection credential with status and error
 history. Rejected.
 

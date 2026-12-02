@@ -1,5 +1,5 @@
 import type { CopilotClientOptions, SessionEvent } from "@github/copilot-sdk";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -365,4 +365,100 @@ describe("local Copilot SDK mode", () => {
       rmSync(tempDir, { recursive: true, force: true });
     }
   }, 15_000);
+
+  it("supports PENGE_CHAT_GITHUB_TOKEN_FILE, container wildcard bind in local mode only, and strict external HTTPS origin checks", async () => {
+    const tempDir = mkdtempSync(join(tmpdir(), "penge-local-container-test-"));
+    const tokenPath = join(tempDir, "copilot-token");
+    writeFileSync(tokenPath, "ghu_synthetic_token_value\n", { mode: 0o600 });
+
+    try {
+      const containerCfg = loadConfig({
+        PENGE_CHAT_RUNTIME_MODE: "local",
+        PENGE_CHAT_ALLOW_CONTAINER_BIND: "1",
+        PENGE_CHAT_HTTP_HOST: "0.0.0.0",
+        PENGE_CHAT_PUBLIC_APP_ORIGIN: "https://penge.example.test",
+        PENGE_CHAT_PUBLIC_API_BASE: "https://penge.example.test/ask/api/",
+        PENGE_CHAT_GITHUB_TOKEN_FILE: tokenPath,
+        PENGE_DB_URL: "postgresql://penge:synthetic@127.0.0.1:5432/penge",
+        PENGE_CHAT_MCP_WORKING_DIRECTORY: "/srv/penge",
+      });
+      expect(containerCfg.httpHost).toBe("0.0.0.0");
+      expect(containerCfg.localGitHubToken).toBe("ghu_synthetic_token_value");
+
+      expect(() =>
+        loadConfig({
+          PENGE_CHAT_RUNTIME_MODE: "local",
+          PENGE_CHAT_HTTP_HOST: "0.0.0.0",
+          PENGE_DB_URL: "postgresql://penge:synthetic@127.0.0.1:5432/penge",
+        }),
+      ).toThrow(/must be a loopback host/);
+
+      expect(() =>
+        loadConfig({
+          PENGE_CHAT_RUNTIME_MODE: "local",
+          PENGE_CHAT_GITHUB_TOKEN: "ghu_inline",
+          PENGE_CHAT_GITHUB_TOKEN_FILE: tokenPath,
+          PENGE_DB_URL: "postgresql://penge:synthetic@127.0.0.1:5432/penge",
+        }),
+      ).toThrow(/not both/);
+
+      const store = new InMemoryChatStore();
+      const server = await startChatServer(
+        { ...containerCfg, httpHost: "127.0.0.1", httpPort: 0 },
+        {
+          runtime: new ChatRuntime(
+            containerCfg,
+            {
+              createRun: async () => ({
+                send: async () => undefined,
+                abort: async () => undefined,
+                close: async () => undefined,
+              }),
+            },
+            new LocalTokenService(),
+            store,
+          ),
+          oauth: new LocalCopilotAuthFlow(
+            containerCfg,
+            async () => ({ state: "linked", login: "owner" }),
+            () => undefined,
+          ),
+          logger: pino({ enabled: false }),
+        },
+      );
+      try {
+        const missingOrigin = await fetch(`${server.origin}/v1/chat/stop`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ sessionId: "00000000-0000-4000-8000-000000000001" }),
+        });
+        expect(missingOrigin.status).toBe(403);
+
+        const wrongOrigin = await fetch(`${server.origin}/v1/chat/stop`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            origin: "https://evil.example.test",
+          },
+          body: JSON.stringify({ sessionId: "00000000-0000-4000-8000-000000000001" }),
+        });
+        expect(wrongOrigin.status).toBe(403);
+
+        const matchingOrigin = await fetch(`${server.origin}/v1/chat/stop`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            origin: "https://penge.example.test",
+          },
+          body: JSON.stringify({ sessionId: "00000000-0000-4000-8000-000000000001" }),
+        });
+        expect(matchingOrigin.status).toBe(404);
+      } finally {
+        await server.close();
+        await store.close();
+      }
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
 });

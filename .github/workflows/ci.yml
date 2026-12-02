@@ -275,7 +275,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [web, api]
+        app: [web, api, chat]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Buildx
@@ -298,25 +298,30 @@ jobs:
           context: .
           file: apps/${{ matrix.app }}/Containerfile
           push: false
-          # Load the API image into the local daemon so the boot
-          # smoke-test below can run it. Single-platform build, so `load`
+          # Load backend images into the local daemon so the boot
+          # smoke-test below can run them. Single-platform build, so `load`
           # is safe. Web needs no boot test, so skip the extra load there.
-          load: ${{ matrix.app == 'api' }}
+          load: ${{ matrix.app != 'web' }}
           # Build-only verification: BuildKit's default provenance
           # attestation is wasted work here (nothing is published).
           provenance: false
           tags: ${{ env.CI_IMAGE_TAG }}
-      - name: Boot smoke-test (api)
-        if: matrix.app == 'api'
+      - name: Boot smoke-test (${{ matrix.app }})
+        if: matrix.app != 'web'
         # A successful `docker build` does not prove the app can import:
         # runtime dependencies missing from the image only surface when the
-        # process starts. Importing the ASGI app exercises the full import
-        # graph (including the connections router -> Enable Banking client)
-        # without needing a database, so a missing runtime dep fails CI
-        # instead of crash-looping in production. Guards #232.
+        # process starts. Importing the runtime entrypoints exercises the
+        # full dependency graph without needing a live database, so a
+        # missing runtime dep fails CI instead of crash-looping in prod.
         run: |
+          if [[ "${{ matrix.app }}" == "api" ]]; then
+            SMOKE_CMD=(python -c "import penge.api.app; print('api import OK')")
+          else
+            SMOKE_JS="Promise.all([import('./apps/chat/dist/src/server.js'), import('./apps/mcp/dist/server.js'), import('./apps/mcp/dist/tools/index.js')])"
+            SMOKE_CMD=(node -e "${SMOKE_JS}.then(() => console.log('chat+mcp import OK'))")
+          fi
           docker run --rm "$CI_IMAGE_TAG" \
-            python -c "import penge.api.app; print('api import OK')"
+            "${SMOKE_CMD[@]}"
       - name: Remove Buildx builder and build artefacts
         # Scoped to this job's own builder and image only -- never a blanket
         # prune, which would destroy a concurrent job's cache. Keyed on the
@@ -361,6 +366,10 @@ jobs:
       - gitleaks
       - bootstrap-smoke
       - web-ui
+      - mcp
+      - chat
+      - chat-feasibility
+      - chat-migrations
       - container-images
       - alembic-roundtrip
       - pytest
@@ -382,7 +391,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [web, api]
+        app: [web, api, chat]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Buildx

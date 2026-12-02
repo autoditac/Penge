@@ -23,7 +23,7 @@ function connection(overrides: Partial<Connection> = {}): Connection {
     aspsp_name: "GLS Gemeinschaftsbank",
     created_at: "2026-06-01T09:00:00Z",
     data_role: "cash_account",
-    entity_name: "Rouven",
+    entity_name: "Alex",
     id: "00000000-0000-0000-0000-000000000001",
     last_error: null,
     last_sync_at: null,
@@ -69,13 +69,13 @@ describe("connections client", () => {
     );
     vi.stubGlobal("fetch", fetchMock);
 
-    const result = await startConnectionLink("gls", "Rouven");
+    const result = await startConnectionLink("gls", "Alex");
 
     expect(result.consent_url).toBe("https://auth.example/start");
     const [, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
     expect(JSON.parse(String(init.body))).toStrictEqual({
       provider: "gls",
-      entity_name: "Rouven",
+      entity_name: "Alex",
     });
   });
 
@@ -128,7 +128,7 @@ describe("connections demo store", () => {
       "paypal",
     ]);
 
-    const link = store.demoStartLink("gls", "Rouven");
+    const link = store.demoStartLink("gls", "Alex");
     expect(link.consent_url).toContain(link.state);
 
     const authorized = store.demoAuthorize({ code: "demo-code", state: link.state });
@@ -142,7 +142,7 @@ describe("connections demo store", () => {
 
   it("keeps PayPal sync in the detail-only lane", async () => {
     const store = await import("../src/demo/connectionsStore");
-    const link = store.demoStartLink("paypal", "Rouven");
+    const link = store.demoStartLink("paypal", "Alex");
     const authorized = store.demoAuthorize({ code: "demo-code", state: link.state });
 
     expect(authorized.data_role).toBe("payment_detail");
@@ -155,6 +155,6 @@ describe("connections demo store", () => {
 
   it("rejects an unknown provider", async () => {
     const store = await import("../src/demo/connectionsStore");
-    expect(() => store.demoStartLink("monzo", "Rouven")).toThrow();
+    expect(() => store.demoStartLink("monzo", "Alex")).toThrow();
   });
 });

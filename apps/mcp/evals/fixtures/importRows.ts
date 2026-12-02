@@ -51,8 +51,8 @@ export const IMPORT_ROWS: ReadonlyArray<Record<string, unknown>> = [
       canonical_kind: "internal_transfer",
       amount: "500.00",
       amount_currency: "DKK",
-      text: "Internal from 60109543",
-      counter_account: "60109543",
+      text: "Internal from 99999990",
+      counter_account: "99999990",
     },
   },
 ];

@@ -16,14 +16,18 @@ RUN corepack enable && corepack prepare pnpm@11.0.9 --activate
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY patches patches
 COPY apps/mcp/package.json apps/mcp/package.json
+COPY apps/chat/package.json apps/chat/package.json
+COPY apps/chat-feasibility/package.json apps/chat-feasibility/package.json
 COPY apps/web/package.json apps/web/package.json
 
 RUN pnpm install --frozen-lockfile
 
 COPY apps/web apps/web
 
-ARG VITE_PENGE_API_URL=https://penge.eigmueller.de
+ARG VITE_PENGE_API_URL=same-origin
 ENV VITE_PENGE_API_URL=${VITE_PENGE_API_URL}
+ARG VITE_PENGE_CHAT_BASE_URL=/ask/api/
+ENV VITE_PENGE_CHAT_BASE_URL=${VITE_PENGE_CHAT_BASE_URL}
 
 RUN pnpm --filter @penge/web build
 

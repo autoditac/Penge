@@ -48,14 +48,14 @@ ci-browser-deps:
 test:
     uv run pytest tests/ -q
 
-# Validate the fail-closed private Ask Penge deployment seam.
-# This intentionally does not claim image, NAS, HydraFusion, or two-user
-# readiness while #343-#346 integration and production contracts remain incomplete.
+# Validate the fail-closed private Ask Penge isolated deployment seam.
+# This intentionally does not claim multi-user HydraFusion or two-user
+# readiness while #343-#346 isolated OAuth contracts remain unresolved.
 private-ask-chat-deploy-check:
-    ./deploy/nas/validate-private-ask-chat.sh --seam
+    ./deploy/host/validate-private-ask-chat.sh --seam
     uv run --group dev pytest \
         tests/deploy/test_private_ask_chat_deploy.py \
-        tests/deploy/test_nas_deploy.py -q
+        tests/deploy/test_host_deploy.py -q
 
 # Validate the isolated chat package without starting external services.
 chat-check:
@@ -113,15 +113,15 @@ docs-build:
 
 # Record a cash-account balance. All flags forwarded to penge-manual add-balance.
 # Example:
-#   just manual-add-balance --entity Rouven --account "DKB Tagesgeld" \
+#   just manual-add-balance --entity Alex --account "DKB Tagesgeld" \
 #       --currency EUR --balance 12345.67
 manual-add-balance *FLAGS:
     uv run --group db --group manual penge-manual add-balance {{FLAGS}}
 
 # Record a real-estate valuation. Flags forwarded to penge-manual mark-property.
 # Example:
-#   just manual-mark-property --entity Rouven --account "Nederbyvej 36" \
-#       --property "Nederbyvej 36 (DK)" --currency DKK --valuation 4500000
+#   just manual-mark-property --entity Alex --account "Eksempelvej 1" \
+#       --property "Eksempelvej 1 (DK)" --currency DKK --valuation 4500000
 manual-mark-property *FLAGS:
     uv run --group db --group manual penge-manual mark-property {{FLAGS}}
 
@@ -159,7 +159,7 @@ ingest-lunar *FLAGS:
 
 # Sync every eligible connection and refresh net worth only after data writes.
 # The local lock lives under the ignored .cache directory; production uses
-# the host-mounted path configured by deploy/nas/penge-api.container.
+# the host-mounted path configured by deploy/host/penge-api.container.
 refresh-net-worth *FLAGS:
     uv run --group dbt dbt deps --project-dir dbt --profiles-dir dbt
     uv run --group db --group http --group enablebanking --group dbt \

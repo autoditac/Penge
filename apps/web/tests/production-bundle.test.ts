@@ -18,6 +18,11 @@ it("reads production assets when the checkout path contains spaces", async () =>
     await writeFile(join(assets, "index.js"), "synthetic safe bundle");
 
     expect(() => execFileSync(process.execPath, [script], { encoding: "utf8" })).not.toThrow();
+
+    await writeFile(join(assets, "index.js"), "https://forbidden-private-host.internal/api");
+    expect(() => execFileSync(process.execPath, [script], { encoding: "utf8" })).toThrow(
+      /forbidden private host token/,
+    );
   } finally {
     await rm(root, { recursive: true, force: true });
   }

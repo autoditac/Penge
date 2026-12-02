@@ -16,14 +16,14 @@ The repository is private and hosted under a personal GitHub account. Actions mi
 
 - CI must be available without depending on GitHub-hosted minutes billing.
 - Workflows use `services: postgres`, `sudo apt-get`, PGDG apt repos, and `tesseract-ocr` — all Ubuntu-specific tooling.
-- The runner host (`192.168.2.238`, CentOS Stream 8) cannot run the workflows natively due to OS mismatch.
+- The hypervisor host (`198.51.100.10`, CentOS Stream 8) cannot run the workflows natively due to OS mismatch.
 - A containerized runner (Docker-in-Docker) cannot cleanly handle `services:` blocks that inject sidecar containers.
 - An Ubuntu 24.04 KVM VM on the existing host provides native apt, Docker CE, and full service container support.
 
 ## Considered Options
 
 1. **GitHub-hosted runners (ubuntu-latest)** — current/default
-2. **Native runner on CentOS host** — runner binary on `192.168.2.238` directly
+2. **Native runner on CentOS host** — runner binary on the hypervisor host directly
 3. **Containerized runner (rootless podman)** — `myoung34/github-runner` image
 4. **Ubuntu 24.04 KVM VM on CentOS host** — runner binary inside Ubuntu guest
 
@@ -48,7 +48,7 @@ We chose **Option 4** (Ubuntu 24.04 KVM VM), because:
 
 ### Negative
 
-- Runner availability depends on home-lab uptime (`192.168.2.238`).
+- Runner availability depends on home-lab hypervisor uptime.
 - No auto-scaling: if multiple jobs queue simultaneously they execute serially.
 - VM consumes ~2 GB RAM and ~5 GB disk permanently on the host.
 - Re-registration requires a new registration token (short-lived); a PAT with `repo` scope or fine-grained "Administration: Write" can automate this via `config.sh --pat`.
@@ -100,5 +100,5 @@ Runner `myoung34/github-runner` works well for simple jobs but cannot run `servi
 - [actions/runner v2.334.0](https://github.com/actions/runner/releases/tag/v2.334.0)
 - [myoung34/github-runner](https://github.com/myoung34/docker-github-actions-runner) — Option 3, not chosen
 - [GitHub docs: self-hosted runners](https://docs.github.com/en/actions/hosting-your-own-runners/managing-self-hosted-runners/about-self-hosted-runners)
-- Runner host: `192.168.2.238` (`nederby.eigmueller.de`), VM: `192.168.122.50`
+- Runner host: `runner-host.example.test` (`198.51.100.10`), VM: `198.51.100.20`
 - VM disk: `/data/vms/gh-runner-ubuntu.qcow2` (overlay on Ubuntu 24.04 cloud image)

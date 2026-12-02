@@ -5,6 +5,7 @@ import type { AuditEvent, ChatStore, LockedOAuthActorStore, OAuthLink } from "..
 export function syntheticConfig(overrides: Partial<ChatConfig> = {}): ChatConfig {
   return {
     runtimeMode: "isolated",
+    allowContainerBind: false,
     httpHost: "127.0.0.1",
     httpPort: 0,
     publicApiBase: "https://penge.example.test/api/",

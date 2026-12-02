@@ -18,7 +18,7 @@ def test_ci_workflows_use_github_hosted_runners() -> None:
         assert all(runner == "ubuntu-24.04" for runner in runners), path
 
 
-def test_host_maintenance_does_not_run_on_nas_or_on_a_schedule() -> None:
+def test_host_maintenance_does_not_run_on_podman_host_or_on_a_schedule() -> None:
     workflow = (ROOT / ".github/workflows/runner-maintenance.yml").read_text()
 
     assert "runs-on: [self-hosted, linux, x64, penge, ubuntu-vm]" in workflow
@@ -178,8 +178,8 @@ def test_image_matrix_jobs_isolate_docker_configuration() -> None:
     assert release.count(attest_home) == 1
 
 
-def test_nas_web_container_is_loopback_only_and_auto_updated() -> None:
-    quadlet = (ROOT / "deploy/nas/penge-web.container").read_text()
+def test_host_web_container_is_loopback_only_and_auto_updated() -> None:
+    quadlet = (ROOT / "deploy/host/penge-web.container").read_text()
 
     assert "Image=ghcr.io/autoditac/penge/web:main" in quadlet
     assert "AutoUpdate=registry" in quadlet
@@ -187,11 +187,39 @@ def test_nas_web_container_is_loopback_only_and_auto_updated() -> None:
     assert "Notify=healthy" in quadlet
 
 
-def test_nas_nginx_routes_spa_to_web_container_and_api_separately() -> None:
-    nginx = (ROOT / "deploy/nas/penge.eigmueller.de.conf").read_text()
+def test_host_chat_container_is_loopback_only_read_only_and_local_mode() -> None:
+    quadlet = (ROOT / "deploy/host/penge-chat.container").read_text()
 
+    assert "Image=ghcr.io/autoditac/penge/chat:main" in quadlet
+    assert "AutoUpdate=registry" in quadlet
+    assert "PublishPort=127.0.0.1:8002:3000" in quadlet
+    assert "Environment=PENGE_CHAT_RUNTIME_MODE=local" in quadlet
+    assert "Environment=PENGE_CHAT_ALLOW_CONTAINER_BIND=1" in quadlet
+    assert "EnvironmentFile=/etc/penge/penge-chat.env" in quadlet
+    assert "ReadOnly=true" in quadlet
+    assert "NoNewPrivileges=true" in quadlet
+    assert "DropCapability=all" in quadlet
+    assert "Notify=healthy" in quadlet
+
+
+def test_image_matrices_build_and_publish_web_api_and_chat() -> None:
+    ci = (ROOT / ".github/workflows/ci.yml").read_text()
+    release = (ROOT / ".github/workflows/release.yml").read_text()
+
+    assert ci.count("app: [web, api, chat]") == 2
+    assert release.count("app: [web, api, chat]") == 1
+    assert "import('./apps/chat/dist/src/server.js')" in ci
+    assert "import('./apps/mcp/dist/server.js')" in ci
+    assert "import('./apps/mcp/dist/tools/index.js')" in ci
+
+
+def test_host_nginx_routes_spa_to_web_container_and_api_separately() -> None:
+    nginx = (ROOT / "deploy/host/penge.nginx.conf").read_text()
+
+    assert "server_name penge.example.test;" in nginx
     assert "proxy_pass http://127.0.0.1:8082;" in nginx
     assert "proxy_pass http://$penge_api_upstream;" in nginx
+    assert "proxy_pass http://127.0.0.1:8002/;" in nginx
     assert "root  /var/www/penge;" not in nginx
 
 
@@ -216,8 +244,8 @@ def test_nas_nginx_routes_spa_to_web_container_and_api_separately() -> None:
         ("/", False),
     ],
 )
-def test_nas_nginx_routes_household_api_without_shadowing_spa(path: str, is_api: bool) -> None:
-    nginx = (ROOT / "deploy/nas/penge.eigmueller.de.conf").read_text()
+def test_host_nginx_routes_household_api_without_shadowing_spa(path: str, is_api: bool) -> None:
+    nginx = (ROOT / "deploy/host/penge.nginx.conf").read_text()
     location = re.search(r"location ~ (\S+) \{([^}]+)\}", nginx)
     assert location is not None
     assert bool(re.search(location.group(1), path)) is is_api
@@ -239,10 +267,10 @@ def test_nas_nginx_routes_household_api_without_shadowing_spa(path: str, is_api:
         "application/json,text/html",
     ],
 )
-def test_nas_household_shared_urls_distinguish_document_and_api_requests(
+def test_host_household_shared_urls_distinguish_document_and_api_requests(
     path: str, accept: str
 ) -> None:
-    nginx = (ROOT / "deploy/nas/penge.eigmueller.de.conf").read_text()
+    nginx = (ROOT / "deploy/host/penge.nginx.conf").read_text()
     accept_map = re.search(r"map \$http_accept \$penge_household_upstream \{([^}]+)\}", nginx)
     uri_map = re.search(r"map \$uri \$penge_api_upstream \{([^}]+)\}", nginx)
     assert accept_map is not None
@@ -262,16 +290,22 @@ def test_nas_household_shared_urls_distinguish_document_and_api_requests(
     assert "default 127.0.0.1:8001;" in uri_map.group(1)
 
 
-def test_web_image_targets_the_production_api_origin() -> None:
+def test_web_image_uses_same_origin_and_ask_api_defaults() -> None:
     containerfile = (ROOT / "apps/web/Containerfile").read_text()
 
-    assert "ARG VITE_PENGE_API_URL=https://penge.eigmueller.de" in containerfile
+    assert "ARG VITE_PENGE_API_URL=same-origin" in containerfile
     assert "ENV VITE_PENGE_API_URL=${VITE_PENGE_API_URL}" in containerfile
+    assert "ARG VITE_PENGE_CHAT_BASE_URL=/ask/api/" in containerfile
+    assert "ENV VITE_PENGE_CHAT_BASE_URL=${VITE_PENGE_CHAT_BASE_URL}" in containerfile
 
 
-def test_private_ask_route_remains_closed_until_contracts_are_resolved() -> None:
-    nginx = (ROOT / "deploy/nas/penge.eigmueller.de.conf").read_text()
+def test_ask_routes_proxy_authenticated_api_and_block_multiuser_oauth() -> None:
+    nginx = (ROOT / "deploy/host/penge.nginx.conf").read_text()
 
-    assert "location = /ask" in nginx
-    assert "location ^~ /ask/" in nginx
+    assert "location = /ask {" in nginx
+    assert "location ^~ /ask/api/oauth/ {" in nginx
+    assert "location ^~ /ask/api/ {" in nginx
+    assert "proxy_pass http://127.0.0.1:8002/;" in nginx
+    assert "proxy_buffering off;" in nginx
+    assert "proxy_request_buffering off;" in nginx
     assert "proxy_pass http://127.0.0.1:8123;" not in nginx

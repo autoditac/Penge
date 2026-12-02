@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 def _link(client: TestClient, provider: str = "gls") -> dict[str, object]:
     resp = client.post(
         "/connections/link",
-        json={"provider": provider, "entity_name": "Rouven"},
+        json={"provider": provider, "entity_name": "Alex"},
     )
     assert resp.status_code == 200, resp.text
     body: dict[str, object] = resp.json()
@@ -523,7 +523,7 @@ def test_authorize_stale_error_state_does_not_consume_code(
 def test_unknown_provider_rejected(client: TestClient) -> None:
     resp = client.post(
         "/connections/link",
-        json={"provider": "monzo", "entity_name": "Rouven"},
+        json={"provider": "monzo", "entity_name": "Alex"},
     )
     assert resp.status_code == 400
     assert "unknown provider" in resp.json()["detail"]

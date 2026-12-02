@@ -2,7 +2,7 @@
 
 The in-app consent flow needs the Enable Banking RSA private key in
 the API process to sign requests. That key is **not** mounted in every
-deployment (the read-only NAS API historically had no key), so the
+deployment (a read-only API deployment may omit the key), so the
 feature is gated: endpoints return HTTP 503 unless a usable key is
 configured. See ADR-0040 for the trust-boundary rationale.
 """
@@ -15,8 +15,9 @@ from pathlib import Path
 
 # Production callback is served from a dedicated un-gated nginx path
 # (docs/runbook/enable-banking-consent.md). The bank redirects the
-# browser here with ``?code=...&state=...``.
-DEFAULT_REDIRECT_URL = "https://penge.eigmueller.de/eb/callback"
+# browser here with ``?code=...&state=...``. Override per host via
+# ``PENGE_EB_REDIRECT_URL`` in ``/etc/penge/penge-api.env``.
+DEFAULT_REDIRECT_URL = "https://penge.example.test/eb/callback"
 
 _FALSEY = frozenset({"0", "false", "no", "off"})
 
@@ -37,8 +38,8 @@ class ConnectionsConfig:
         ``ENABLEBANKING_APPLICATION_ID`` and ``ENABLEBANKING_KEY_PATH``
         are set and the key file exists. Setting
         ``PENGE_CONNECTIONS_ENABLED`` to a falsey value force-disables
-        it even when a key is present (kill switch for the public NAS
-        instance).
+        it even when a key is present (kill switch for read-only
+        deployments).
         """
         resolved = env if env is not None else dict(os.environ)
         app_id = resolved.get("ENABLEBANKING_APPLICATION_ID")

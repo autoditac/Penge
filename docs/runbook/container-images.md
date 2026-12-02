@@ -5,11 +5,13 @@ Application images are built from `apps/<name>/Containerfile`:
 ```text
 apps/web/Containerfile   # WebUI (nginx serving the Vite build)
 apps/api/Containerfile   # FastAPI read API (uv-built virtualenv)
+apps/chat/Containerfile  # Ask Penge chat (@penge/chat + @penge/mcp)
 ```
 
 CI builds application images on pull requests without pushing them.
 Every merge to `main` publishes fresh `:main` and `:<commit-sha>` images to
-GHCR (see [ADR-0044](../decisions/0044-continuous-image-publishing-and-nas-auto-deploy.md)).
+GHCR (see [ADR-0044](../decisions/0044-continuous-image-publishing-and-host-auto-deploy.md)
+and [ADR-0059](../decisions/0059-self-hosted-copilot-sdk-chat-container.md)).
 Published releases additionally push `<release-tag>` images to GHCR and
 attach supply-chain metadata.
 
@@ -21,11 +23,12 @@ Release images use this naming convention:
 ghcr.io/autoditac/penge/<app>
 ```
 
-For the WebUI and the read API:
+For the WebUI, read API, and Ask chat service:
 
 ```text
 ghcr.io/autoditac/penge/web
 ghcr.io/autoditac/penge/api
+ghcr.io/autoditac/penge/chat
 ```
 
 Release builds tag each image with the release tag and commit SHA.

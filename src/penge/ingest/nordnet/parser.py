@@ -85,8 +85,8 @@ _HLD_HEADER_WITH_ISIN = (*_HLD_HEADER, "ISIN", "Market")
 _HLD_VALID_HEADERS = (_HLD_HEADER, _HLD_HEADER_WITH_ISIN)
 
 # Filename like:
-# - "Depotoversigt for kontonummer 60109543, 7.5.2026.csv"
-# - "Depotoversigt for kontonummer 60109543, 2026-12-01.csv"
+# - "Depotoversigt for kontonummer 99999990, 7.5.2026.csv"
+# - "Depotoversigt for kontonummer 99999990, 2026-12-01.csv"
 _HOLDINGS_FILENAME_RE = re.compile(
     r"^Depotoversigt for kontonummer\s+(?P<account>\d+),\s*"
     r"(?:(?P<day>\d{1,2})\.(?P<month>\d{1,2})\.(?P<year>\d{4})"
@@ -94,7 +94,7 @@ _HOLDINGS_FILENAME_RE = re.compile(
     r"(?:\s*\(\d+\))?\.csv$"
 )
 
-# Internal-transfer counter-account, e.g. "Internal from 60109543"
+# Internal-transfer counter-account, e.g. "Internal from 99999990"
 # or "Internal to 67130203".
 _INTERNAL_COUNTER_RE = re.compile(
     r"\bInternal\s+(?:from|to)\s+(?P<account>\d+)\b",
@@ -165,8 +165,8 @@ def parse_holdings(source: str | Path | IO[str]) -> tuple[ParsedHolding, ...]:
 def parse_holdings_filename(filename: str | Path) -> tuple[str, date]:
     """Extract ``(account_number, as_of)`` from a holdings filename.
 
-    Filenames look like ``Depotoversigt for kontonummer 60109543,
-    7.5.2026.csv`` or ``Depotoversigt for kontonummer 60109543,
+    Filenames look like ``Depotoversigt for kontonummer 99999990,
+    7.5.2026.csv`` or ``Depotoversigt for kontonummer 99999990,
     2026-12-01.csv``. Raises :class:`ValueError` on a non-matching name.
     """
 

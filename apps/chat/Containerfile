@@ -1,0 +1,61 @@
+# Chat backend image (@penge/chat + @penge/mcp).
+#
+# Base image digest resolved with:
+#   skopeo inspect docker://node:22-bookworm-slim
+
+FROM docker.io/library/node:22-bookworm-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee AS build
+
+WORKDIR /workspace
+
+ENV PNPM_HOME=/pnpm
+ENV PATH="${PNPM_HOME}:${PATH}"
+
+RUN corepack enable && corepack prepare pnpm@11.0.9 --activate
+
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY patches patches
+COPY apps/mcp/package.json apps/mcp/package.json
+COPY apps/chat/package.json apps/chat/package.json
+COPY apps/chat-feasibility/package.json apps/chat-feasibility/package.json
+COPY apps/web/package.json apps/web/package.json
+
+RUN pnpm install --frozen-lockfile
+
+COPY apps/mcp apps/mcp
+COPY apps/chat apps/chat
+
+RUN pnpm --filter @penge/mcp build \
+    && pnpm --filter @penge/chat build \
+    && CI=true pnpm install --prod --frozen-lockfile
+
+FROM docker.io/library/node:22-bookworm-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee
+
+LABEL org.opencontainers.image.title="Penge Chat"
+LABEL org.opencontainers.image.description="Copilot SDK + read-only MCP financial chat backend."
+LABEL org.opencontainers.image.source="https://github.com/autoditac/Penge"
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && install -d -o node -g node -m 0750 /data/duckdb /data/vault
+
+WORKDIR /workspace
+
+ENV NODE_ENV=production
+ENV HOME=/tmp
+
+COPY --from=build --chown=node:node /workspace/package.json ./package.json
+COPY --from=build --chown=node:node /workspace/pnpm-workspace.yaml ./pnpm-workspace.yaml
+COPY --from=build --chown=node:node /workspace/node_modules ./node_modules
+COPY --from=build --chown=node:node /workspace/apps/mcp/package.json ./apps/mcp/package.json
+COPY --from=build --chown=node:node /workspace/apps/mcp/node_modules ./apps/mcp/node_modules
+COPY --from=build --chown=node:node /workspace/apps/mcp/dist ./apps/mcp/dist
+COPY --from=build --chown=node:node /workspace/apps/chat/package.json ./apps/chat/package.json
+COPY --from=build --chown=node:node /workspace/apps/chat/node_modules ./apps/chat/node_modules
+COPY --from=build --chown=node:node /workspace/apps/chat/dist ./apps/chat/dist
+
+USER node
+
+EXPOSE 3000
+
+CMD ["node", "apps/chat/dist/src/main.js"]

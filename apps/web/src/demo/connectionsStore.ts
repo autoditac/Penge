@@ -77,7 +77,7 @@ function seed(): void {
       aspsp_name: "Lunar",
       aspsp_country: "DK",
       data_role: "cash_account",
-      entity_name: "Rouven",
+      entity_name: "Alex",
       status: "authorized",
       valid_until: DEMO_VALID_UNTIL,
       accounts: [

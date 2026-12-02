@@ -10,7 +10,7 @@
 The household owner runs Penge locally against their own PostgreSQL instance and
 wants to analyze their full financial dataset directly through the GitHub
 Copilot SDK (`@github/copilot-sdk@1.0.16`) without the multi-user deployment
-restrictions designed for shared NAS hosting in
+restrictions designed for shared server hosting in
 [ADR-0053](0053-hydrafusion-chat-security-boundary.md) and
 [ADR-0055](0055-isolated-multi-user-chat-runtime.md).
 
@@ -46,7 +46,7 @@ constraints designed for multi-tenant network hosting:
   (`PENGE_CHAT_RUNTIME_MODE=local`).
 - Support both terminal workflows (`just ask "..."`) and the local Ask Penge
   WebUI (`just chat-local` + `just web-ui-ask-local`) over loopback HTTP/SSE.
-- Leave the default `isolated` NAS deployment contract
+- Leave the default `isolated` multi-user deployment contract
   ([ADR-0054](0054-private-ask-chat-deployment.md),
   [ADR-0055](0055-isolated-multi-user-chat-runtime.md)) untouched and
   fail-closed when `PENGE_CHAT_RUNTIME_MODE` is unset or `isolated`.
@@ -60,7 +60,7 @@ constraints designed for multi-tenant network hosting:
    because LLM-authored SQL breaks numeric determinism, tax rules, and EUR/DKK
    valuation invariants ([ADR-0005](0005-llm-access-via-mcp-only.md)).
 3. **Remove `isolated` mode and replace all of `apps/chat` with a local-only
-   server** — rejected because NAS multi-user isolation contracts and deployment
+   server** — rejected because multi-user isolation contracts and deployment
    verification in [ADR-0054](0054-private-ask-chat-deployment.md) and
    [ADR-0055](0055-isolated-multi-user-chat-runtime.md) remain valuable for
    hosted household deployment.
@@ -73,7 +73,7 @@ default `isolated` mode across `@penge/mcp`, `@penge/chat`, and `@penge/web`.
 ### 1. Local Copilot SDK runtime (`PENGE_CHAT_RUNTIME_MODE=local`)
 
 - `@penge/chat` defaults to `PENGE_CHAT_RUNTIME_MODE=isolated`, preserving every
-  existing NAS security, Unix-socket, OAuth, keyring, advisory-lock, and exact
+  existing hosted security, Unix-socket, OAuth, keyring, advisory-lock, and exact
   `hydrafusion` invariant by default.
 - When `PENGE_CHAT_RUNTIME_MODE=local` is set explicitly:
   - The listener binds only to loopback TCP (`127.0.0.1`, `localhost`, or `::1`,
@@ -137,7 +137,7 @@ default `isolated` mode across `@penge/mcp`, `@penge/chat`, and `@penge/web`.
   exclusively from Penge's deterministic Python/Postgres/MCP layer.
 - Unmasked local merchant/counterparty text and multi-year transaction windows
   make category, merchant, and cashflow investigations practical.
-- Zero regression to `isolated` multi-user NAS security gates.
+- Zero regression to `isolated` multi-user deployment security gates.
 
 ### Negative
 
@@ -164,7 +164,7 @@ local text visibility.
 ### Option 3: Replace `isolated` mode altogether
 
 Replacing `isolated` mode would discard the verified multi-user OAuth, advisory
-lock, and Unix-socket deployment architecture built for shared household NAS
+lock, and Unix-socket deployment architecture built for shared household server
 operation. Keeping `isolated` as the default and gating local behavior behind
 `PENGE_CHAT_RUNTIME_MODE=local` cleanly serves both environments.
 

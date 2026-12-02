@@ -102,7 +102,7 @@ nav:
       - "Container images": runbook/container-images.md
       - "Dependency updates": runbook/dependency-updates.md
       - "Runner maintenance": runbook/runner-maintenance.md
-      - "NAS deploy and rollback": runbook/nas-deploy.md
+      - "Self-hosted deploy and rollback": runbook/host-deploy.md
       - "ABIS yearly refresh": runbook/abis-yearly-refresh.md
       - "Branch protection": runbook/branch-protection.md
       - "Vault watcher": runbook/vault-watcher.md
@@ -147,6 +147,7 @@ nav:
       - "ADR-0038 Import mapping suggestions": decisions/0038-import-mapping-suggestions-via-mcp.md
       - "ADR-0039 Returns engine (TWR/MWR)": decisions/0039-returns-engine-twr-mwr.md
       - "ADR-0040 In-app Enable Banking consent flow": decisions/0040-in-app-enable-banking-consent-flow.md
+      - "ADR-0044 Continuous image publishing and host auto-deploy": decisions/0044-continuous-image-publishing-and-host-auto-deploy.md
       - "ADR-0045 MUI Core WebUI design system": decisions/0045-mui-core-webui-design-system.md
       - "ADR-0046 Scheduled Enable Banking net-worth refresh": decisions/0046-scheduled-enable-banking-net-worth-refresh.md
       - "ADR template": decisions/adr-template.md
@@ -158,6 +159,7 @@ nav:
       - "ADR-0055 Isolated multi-user chat runtime": decisions/0055-isolated-multi-user-chat-runtime.md
       - "ADR-0057 GitHub-hosted CI runners": decisions/0057-github-hosted-ci-runners.md
       - "ADR-0058 Local Copilot SDK financial analysis over Penge MCP": decisions/0058-local-copilot-sdk-financial-analysis.md
+      - "ADR-0059 Self-hosted Copilot SDK chat container": decisions/0059-self-hosted-copilot-sdk-chat-container.md
   - Privacy: privacy.md
   - Terms: terms.md
 

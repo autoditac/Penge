@@ -40,17 +40,19 @@ class TestEntityTaxRegimeValidation:
         assert r.salary_income_tax_rate == Decimal("0.42")
 
     def test_coerces_from_string(self) -> None:
-        r = EntityTaxRegime(
-            salary_income_tax_rate="0.42",
-            pension_return_tax_rate="0.153",
-            pension_drawdown_tax_rate="0.37",
-            capital_gains_effective_rate="0.27",
+        r = EntityTaxRegime.model_validate(
+            {
+                "salary_income_tax_rate": "0.42",
+                "pension_return_tax_rate": "0.153",
+                "pension_drawdown_tax_rate": "0.37",
+                "capital_gains_effective_rate": "0.27",
+            }
         )
         assert r.pension_return_tax_rate == Decimal("0.153")
 
     def test_frozen(self) -> None:
         with pytest.raises(pydantic.ValidationError):
-            DK_DEFAULT.salary_income_tax_rate = Decimal("0")  # type: ignore[misc]  # intentional mutation to assert frozen-model immutability
+            DK_DEFAULT.salary_income_tax_rate = Decimal("0")
 
     def test_negative_rate_rejected(self) -> None:
         with pytest.raises(pydantic.ValidationError):
@@ -116,7 +118,7 @@ class TestTaxConfig:
     def test_frozen(self) -> None:
         tc = TaxConfig()
         with pytest.raises(pydantic.ValidationError):
-            tc.enabled = False  # type: ignore[misc]  # intentional mutation to assert frozen-model immutability
+            tc.enabled = False
 
 
 # ---------------------------------------------------------------------------
@@ -295,7 +297,7 @@ class TestApplyTaxMultiEntity:
             eur_per_dkk=Decimal("0.134"),
             salaries=(
                 SalaryRule(
-                    entity="rouven",
+                    entity="alex",
                     gross_annual=Decimal("100000"),
                     currency="EUR",
                     real_wage_growth=Decimal("0"),
@@ -314,11 +316,11 @@ class TestApplyTaxMultiEntity:
     def test_per_entity_rates_applied(self) -> None:
         cfg = self._two_entity_config()
         proj = project(cfg)
-        tc = TaxConfig(regimes={"rouven": DK_DEFAULT, "frau": DE_DEFAULT})
+        tc = TaxConfig(regimes={"alex": DK_DEFAULT, "frau": DE_DEFAULT})
         net = apply_tax(proj, tc)
         flows = {f.entity: f for f in net.flows}
-        # rouven: 100_000 * (1 - 0.42) = 58_000
-        assert flows["rouven"].gross_salary_eur == Decimal("58000.00")
+        # alex: 100_000 * (1 - 0.42) = 58_000
+        assert flows["alex"].gross_salary_eur == Decimal("58000.00")
         # frau: 80_000 * (1 - 0.33) = 53_600
         assert flows["frau"].gross_salary_eur == Decimal("53600.00")
 
@@ -326,7 +328,7 @@ class TestApplyTaxMultiEntity:
         """Entity not in regimes dict is passed through with no modification."""
         cfg = self._two_entity_config()
         proj = project(cfg)
-        tc = TaxConfig(regimes={"rouven": DK_DEFAULT})  # frau has no regime
+        tc = TaxConfig(regimes={"alex": DK_DEFAULT})  # frau has no regime
         net = apply_tax(proj, tc)
         flows = {f.entity: f for f in net.flows}
         # frau: unchanged
@@ -341,8 +343,8 @@ class TestApplyTaxMultiEntity:
 class TestNetPensionDrawdown:
     def test_dk_drawdown_rate(self) -> None:
         """DK: 30_000 * (1 - 0.37) = 18_900."""
-        tc = TaxConfig(regimes={"rouven": DK_DEFAULT})
-        result = net_pension_drawdown(Decimal("30000"), "rouven", tc)
+        tc = TaxConfig(regimes={"alex": DK_DEFAULT})
+        result = net_pension_drawdown(Decimal("30000"), "alex", tc)
         assert result == Decimal("18900.00")
 
     def test_de_drawdown_rate(self) -> None:
@@ -352,8 +354,8 @@ class TestNetPensionDrawdown:
         assert result == Decimal("13400.00")
 
     def test_disabled_returns_gross(self) -> None:
-        tc = TaxConfig(enabled=False, regimes={"rouven": DK_DEFAULT})
-        result = net_pension_drawdown(Decimal("30000"), "rouven", tc)
+        tc = TaxConfig(enabled=False, regimes={"alex": DK_DEFAULT})
+        result = net_pension_drawdown(Decimal("30000"), "alex", tc)
         assert result == Decimal("30000")
 
     def test_entity_without_regime_returns_gross(self) -> None:

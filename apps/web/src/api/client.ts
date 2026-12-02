@@ -60,7 +60,24 @@ import type {
   SyncResponse,
 } from "./schemas";
 
-export const apiBaseUrl: string = import.meta.env.VITE_PENGE_API_URL ?? "http://127.0.0.1:8000";
+export function resolveApiBaseUrl(configured: string | undefined, browserOrigin?: string): string {
+  const trimmed = configured?.trim() ?? "";
+  if (trimmed === "same-origin") {
+    if (browserOrigin !== undefined && browserOrigin !== "") {
+      return browserOrigin;
+    }
+    if (typeof window !== "undefined" && window.location.origin !== "") {
+      return window.location.origin;
+    }
+    return "http://127.0.0.1:8000";
+  }
+  if (trimmed !== "") {
+    return trimmed;
+  }
+  return "http://127.0.0.1:8000";
+}
+
+export const apiBaseUrl: string = resolveApiBaseUrl(import.meta.env.VITE_PENGE_API_URL);
 
 /** True when the UI serves deterministic synthetic fixtures instead of the API. */
 export const demoMode: boolean = import.meta.env.VITE_PENGE_DEMO === "true";

@@ -20,8 +20,8 @@ GLS-specific glue.
    `~/.config/penge/enablebanking-sandbox.pem`.
 3. Configure the redirect URL on the application — it must match the
    `--redirect-url` you'll pass to `penge-gls link`. In **production**
-   (Enable Banking requires HTTPS), use the hosted callback
-   `https://penge.eigmueller.de/eb/callback`. For local sandbox
+   (Enable Banking requires HTTPS), use your hosted callback
+   `https://penge.example.test/eb/callback`. For local sandbox
    testing, `http://localhost:8765/callback` is fine.
 4. Export environment:
 
@@ -38,11 +38,11 @@ you can run each step interactively.
 
 ```fish
 # 1. Get the consent URL
-penge-gls link --redirect-url https://penge.eigmueller.de/eb/callback --days 180
+penge-gls link --redirect-url https://penge.example.test/eb/callback --days 180
 # → prints { "consent_url": "...", "authorization_id": "..." }
 # Open consent_url in a browser, log in to GLS, approve.
 # After approval the browser is redirected to:
-#   https://penge.eigmueller.de/eb/callback?code=<CODE>&state=...
+#   https://penge.example.test/eb/callback?code=<CODE>&state=...
 # That page (un-gated, no Google login) shows <CODE> for copy/paste.
 # For local sandbox testing, use http://localhost:8765/callback instead.
 

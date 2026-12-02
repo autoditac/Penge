@@ -128,7 +128,7 @@ describe("loadConfig", () => {
       loadConfig({
         PENGE_DB_URL: new URL("http://localhost").toString(),
         PENGE_DUCKDB_PATH: "x.duckdb",
-        PENGE_MCP_ACTOR_ID: "Rouven123",
+        PENGE_MCP_ACTOR_ID: "Alex123",
       }),
     ).toThrow(ConfigError);
   });

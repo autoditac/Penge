@@ -1,7 +1,7 @@
 # Runner maintenance (`gh-runner-ubuntu`)
 
 CI and release jobs use GitHub-hosted runners.
-This runbook describes the legacy self-hosted Docker VM, not the NAS Podman runners.
+This runbook describes the legacy self-hosted Docker VM, not production Podman servers.
 The maintenance workflow is manual-only and targets the `ubuntu-vm` label.
 The ECB import remains self-hosted because its database may be private; do not
 expose the database to GitHub-hosted runners without a separate networking decision.
@@ -260,5 +260,5 @@ why the systemd timer — not this workflow — is the authoritative schedule.
 ## Related
 
 - [Container images](container-images.md) — what CI builds and publishes.
-- [NAS deploy and rollback](nas-deploy.md) — the *deployment* host, a
+- [Self-hosted deploy and rollback](host-deploy.md) — the *deployment* host, a
   different machine with its own podman auto-update lifecycle.

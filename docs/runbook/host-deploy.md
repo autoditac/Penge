@@ -80,22 +80,41 @@ required today.
 Before starting `penge-chat.service` for the first time on a self-hosted server:
 
 1. Provision a dedicated read-only PostgreSQL role (`penge_chat_ro`) in the
-   finance database with `USAGE` and `SELECT` across `public`,
-   `analytics_staging`, and `analytics_marts`, plus database-wide default
-   privileges for role `penge` so shadow-schema dbt promotions
-   (`analytics_refresh_staging` -> `analytics_staging`,
-   `analytics_refresh_marts` -> `analytics_marts`) preserve read access across
-   refreshes while keeping `bank_connection` and `alembic_version` unreadable:
+   finance database with explicit `SELECT` grants limited to the approved
+   operational tables in `public` (excluding `bank_connection`,
+   `alembic_version`, and any future/recreated tables in `public`) plus
+   `analytics_staging` and `analytics_marts`. Do **not** set database-wide
+   `ALTER DEFAULT PRIVILEGES` for role `penge`; instead, `dbt/dbt_project.yml`'s
+   `on-run-end` hook automatically re-grants `USAGE` and `SELECT` on the target
+   `*_staging` and `*_marts` schemas during direct and shadow-schema refreshes:
 
    ```sql
    CREATE ROLE penge_chat_ro LOGIN PASSWORD '<strong-random-password>';
    ALTER ROLE penge_chat_ro SET default_transaction_read_only = on;
    GRANT CONNECT ON DATABASE penge TO penge_chat_ro;
    GRANT USAGE ON SCHEMA public, analytics_staging, analytics_marts TO penge_chat_ro;
-   GRANT SELECT ON ALL TABLES IN SCHEMA public, analytics_staging, analytics_marts TO penge_chat_ro;
-   REVOKE SELECT ON TABLE public.bank_connection, public.alembic_version FROM penge_chat_ro;
-   ALTER DEFAULT PRIVILEGES FOR ROLE penge GRANT USAGE ON SCHEMAS TO penge_chat_ro;
-   ALTER DEFAULT PRIVILEGES FOR ROLE penge GRANT SELECT ON TABLES TO penge_chat_ro;
+   GRANT SELECT ON TABLE
+     public.account,
+     public.fx_rate,
+     public.holding_snapshot,
+     public.household_allocation,
+     public.household_audit,
+     public.household_category,
+     public.household_classification,
+     public.household_merchant,
+     public.household_merchant_alias,
+     public.household_payment_detail,
+     public.household_payment_detail_link,
+     public.household_rule,
+     public.import_row,
+     public.import_session,
+     public.merchant_reference,
+     public.merchant_reference_alias,
+     public.merchant_reference_generation,
+     public.merchant_reference_refresh_state,
+     public.transaction
+   TO penge_chat_ro;
+   GRANT SELECT ON ALL TABLES IN SCHEMA analytics_staging, analytics_marts TO penge_chat_ro;
    ```
 
 2. Create `/etc/penge/penge-chat.env` (`root:root`, `0600`) with your external

@@ -205,6 +205,7 @@ def test_host_chat_container_is_loopback_only_read_only_and_local_mode() -> None
     assert "ReadOnly=true" in quadlet
     assert "NoNewPrivileges=true" in quadlet
     assert "DropCapability=all" in quadlet
+    assert "Tmpfs=/run/secrets:rw,nosuid,nodev,noexec,mode=0755,size=1m" in quadlet
     assert "Notify=healthy" in quadlet
 
 

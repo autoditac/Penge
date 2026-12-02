@@ -86,6 +86,8 @@ grep -q '^Environment=PENGE_CHAT_MCP_SIM_INPUTS_DIR=/data/sim$' "$local_quadlet"
   || fail "tracked host chat Quadlet must set PENGE_CHAT_MCP_SIM_INPUTS_DIR=/data/sim"
 grep -q '^Environment=PENGE_CHAT_MCP_TAX_INPUTS_DIR=/data/tax$' "$local_quadlet" \
   || fail "tracked host chat Quadlet must set PENGE_CHAT_MCP_TAX_INPUTS_DIR=/data/tax"
+grep -q '^Tmpfs=/run/secrets:rw,nosuid,nodev,noexec,mode=0755,size=1m$' "$local_quadlet" \
+  || fail "tracked host chat Quadlet must mount /run/secrets tmpfs for ReadOnly=true Podman secrets"
 if grep -Eq 'PENGE_CHAT_RUNTIME_MODE=isolated|penge_chat_oauth|PENGE_CHAT_MIGRATION_DATABASE_URL_FILE' \
   "$local_quadlet"; then
   fail "tracked host chat Quadlet must not activate isolated multi-user OAuth contracts"

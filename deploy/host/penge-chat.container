@@ -45,6 +45,7 @@ ReadOnly=true
 NoNewPrivileges=true
 DropCapability=all
 Tmpfs=/tmp:rw,nosuid,nodev,size=128m
+Tmpfs=/run/secrets:rw,nosuid,nodev,noexec,mode=0755,size=1m
 HealthCmd=node -e "fetch('http://127.0.0.1:3000/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 HealthInterval=30s
 HealthRetries=3

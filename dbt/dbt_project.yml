@@ -37,3 +37,23 @@ models:
     marts:
       +materialized: table
       +schema: marts
+
+# When the self-hosted read-only Ask Penge role (`penge_chat_ro`) exists,
+# re-apply USAGE + SELECT strictly on the built analytics staging/marts schemas
+# (both `analytics_*` and shadow `analytics_refresh_*` before atomic promotion)
+# so `public` never needs database-wide default privileges.
+on-run-end:
+  - >-
+    DO $$
+    DECLARE
+      schema_name text;
+    BEGIN
+      IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'penge_chat_ro') THEN
+        FOREACH schema_name IN ARRAY ARRAY['{{ target.schema }}_staging', '{{ target.schema }}_marts'] LOOP
+          IF to_regnamespace(quote_ident(schema_name)) IS NOT NULL THEN
+            EXECUTE format('GRANT USAGE ON SCHEMA %I TO penge_chat_ro', schema_name);
+            EXECUTE format('GRANT SELECT ON ALL TABLES IN SCHEMA %I TO penge_chat_ro', schema_name);
+          END IF;
+        END LOOP;
+      END IF;
+    END $$;

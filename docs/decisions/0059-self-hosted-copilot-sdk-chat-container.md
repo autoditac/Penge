@@ -1,6 +1,6 @@
 # 0059 — Self-hosted Copilot SDK chat container and public repository sanitization
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-01
 - **Deciders:** @autoditac
 - **Tags:** chat, mcp, web, infra, security

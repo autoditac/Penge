@@ -4277,6 +4277,8 @@ first names.</p>
 <li><code>deploy/host/penge-chat.container</code> runs <code>ghcr.io/autoditac/penge/chat:main</code>
   with <code>AutoUpdate=registry</code>, <code>PublishPort=127.0.0.1:8002:3000</code>, <code>ReadOnly=true</code>,
   <code>NoNewPrivileges=true</code>, <code>DropCapability=all</code>, <code>Tmpfs=/tmp:rw,nosuid,nodev,size=128m</code>,
+  <code>Tmpfs=/run/secrets:rw,nosuid,nodev,noexec,mode=0755,size=1m</code> (providing the
+  <code>/run/secrets</code> mountpoint inside Podman's read-only <code>/run</code> tmpfs),
   read-only <code>/var/lib/penge/chat/{vault,sim,tax}</code> mounts into
   <code>/data/{vault,sim,tax}</code> (<code>PENGE_CHAT_MCP_VAULT_ROOT=/data/vault</code>,
   <code>PENGE_CHAT_MCP_SIM_INPUTS_DIR=/data/sim</code>,
@@ -4287,10 +4289,10 @@ first names.</p>
   the container network namespace; host exposure remains restricted to
   <code>127.0.0.1:8002</code> by Podman port publishing.</li>
 <li>When <code>PENGE_CHAT_PUBLIC_APP_ORIGIN</code> is set to an external HTTPS origin in
-  <code>/etc/penge/penge-chat.env</code>, <code>@penge/chat</code> accepts <code>POST /v1/chat</code> and
-  <code>POST /v1/chat/stop</code> from that exact <code>Origin</code> (as well as loopback origins for
-  local health/CLI checks) and rejects missing or mismatched <code>Origin</code> headers
-  with <code>403 origin_rejected</code>.</li>
+  <code>/etc/penge/penge-chat.env</code>, <code>@penge/chat</code> requires that exact <code>Origin</code> on
+  <code>POST /v1/chat</code> and <code>POST /v1/chat/stop</code> and rejects missing or mismatched
+  <code>Origin</code> headers with <code>403 origin_rejected</code>, while read-only <code>GET /health</code>
+  and <code>GET /v1/auth/status</code> remain directly queryable on loopback.</li>
 <li><code>deploy/host/penge.nginx.conf</code> gates <code>/ask</code> and <code>/ask/api/</code> behind
   <code>/_penge_chat_auth</code> (<code>oauth2-proxy</code>), suppresses access and error logging on
   <code>/_penge_chat_auth</code>, <code>@penge_ask_sign_in</code>, <code>/ask</code>, <code>/ask/</code>, <code>/ask/api/</code>, and

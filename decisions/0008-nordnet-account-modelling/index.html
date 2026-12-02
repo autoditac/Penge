@@ -2016,14 +2016,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../../runbook/nas-deploy/" class="md-nav__link">
+      <a href="../../runbook/host-deploy/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    NAS deploy and rollback
+    Self-hosted deploy and rollback
   
 
     
@@ -2225,6 +2225,10 @@
       
         
           
+        
+      
+        
+      
         
       
         
@@ -3642,6 +3646,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../0044-continuous-image-publishing-and-host-auto-deploy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0044 Continuous image publishing and host auto-deploy
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../0045-mui-core-webui-design-system/" class="md-nav__link">
         
   
@@ -3930,6 +3962,34 @@
     
   
     ADR-0058 Local Copilot SDK financial analysis over Penge MCP
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0059-self-hosted-copilot-sdk-chat-container/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0059 Self-hosted Copilot SDK chat container
   
 
     
@@ -4310,7 +4370,7 @@ analytics marts (#24) all interpret the same data identically.</p>
   computation, but auditing it requires the per-year Nordnet-issued
   <code>AFKASTSKAT ASK</code> and <code>SKATTEINDBETALING ASK</code> rows to remain
   individually addressable.</li>
-<li>Multi-owner: PoA accounts (Monika, Carlotta) sit under separate
+<li>Multi-owner: PoA accounts (spouse and child accounts) sit under separate
   <code>entity</code> rows, so account modelling must work with the existing
   <code>account.entity_id</code> FK without per-owner branching.</li>
 </ul>
@@ -4372,7 +4432,7 @@ instrument exists per ISO-4217 currency we ever encounter
 (e.g. <code>CASH:DKK</code>, <code>CASH:EUR</code>, <code>CASH:USD</code>).</p>
 <p>Rationale:</p>
 <ul>
-<li>Keeps the canonical "what does Rouven hold" query a single union
+<li>Keeps the canonical "what does an account owner hold" query a single union
   of <code>holding_snapshot</code>, with cash and securities side by side.</li>
 <li>Avoids a new table (Option 3) and the migration cost.</li>
 <li>Avoids fake account numbers (Option 1) and the artificial

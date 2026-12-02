@@ -1837,10 +1837,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#isolated-nas-enablement-gate-penge_chat_runtime_modeisolated" class="md-nav__link">
+  <a href="#isolated-multi-user-enablement-gate-penge_chat_runtime_modeisolated" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Isolated NAS enablement gate (PENGE_CHAT_RUNTIME_MODE=isolated)
+        Isolated multi-user enablement gate (PENGE_CHAT_RUNTIME_MODE=isolated)
       
     </span>
   </a>
@@ -2131,14 +2131,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../nas-deploy/" class="md-nav__link">
+      <a href="../host-deploy/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    NAS deploy and rollback
+    Self-hosted deploy and rollback
   
 
     
@@ -2338,6 +2338,10 @@
       
         
           
+        
+      
+        
+      
         
       
         
@@ -3503,6 +3507,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../decisions/0044-continuous-image-publishing-and-host-auto-deploy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0044 Continuous image publishing and host auto-deploy
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../decisions/0045-mui-core-webui-design-system/" class="md-nav__link">
         
   
@@ -3804,6 +3836,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0059-self-hosted-copilot-sdk-chat-container/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0059 Self-hosted Copilot SDK chat container
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -3903,10 +3963,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#isolated-nas-enablement-gate-penge_chat_runtime_modeisolated" class="md-nav__link">
+  <a href="#isolated-multi-user-enablement-gate-penge_chat_runtime_modeisolated" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Isolated NAS enablement gate (PENGE_CHAT_RUNTIME_MODE=isolated)
+        Isolated multi-user enablement gate (PENGE_CHAT_RUNTIME_MODE=isolated)
       
     </span>
   </a>
@@ -3985,18 +4045,18 @@
 <h1 id="chat-runtime-operations">Chat runtime operations<a class="headerlink" href="#chat-runtime-operations" title="Permanent link">&para;</a></h1>
 <p>The Ask Penge chat service supports two explicit runtime modes:</p>
 <ul>
-<li><strong>Default <code>isolated</code> mode (<code>PENGE_CHAT_RUNTIME_MODE=isolated</code> or unset):</strong> multi-user NAS mode (<a href="../../decisions/0055-isolated-multi-user-chat-runtime/">ADR-0055</a>), feature-disabled by default unless all enablement gates below pass.</li>
-<li><strong>Local owner mode (<code>PENGE_CHAT_RUNTIME_MODE=local</code>):</strong> single-owner local financial analysis (<a href="../../decisions/0058-local-copilot-sdk-financial-analysis/">ADR-0058</a>) over loopback TCP or CLI (<code>just ask</code>, <code>just chat-local</code>, <code>just web-ui-ask-local</code>) using local GitHub Copilot authentication, unrestricted model selection (<code>PENGE_CHAT_MODEL=auto</code> or an explicit Copilot model ID), and the deterministic read-only <code>@penge/mcp</code> server.</li>
+<li><strong>Default <code>isolated</code> mode (<code>PENGE_CHAT_RUNTIME_MODE=isolated</code> or unset):</strong> multi-user hosted mode (<a href="../../decisions/0055-isolated-multi-user-chat-runtime/">ADR-0055</a>), feature-disabled by default unless all enablement gates below pass.</li>
+<li><strong>Local owner mode (<code>PENGE_CHAT_RUNTIME_MODE=local</code>):</strong> single-owner financial analysis (<a href="../../decisions/0058-local-copilot-sdk-financial-analysis/">ADR-0058</a>, <a href="../../decisions/0059-self-hosted-copilot-sdk-chat-container/">ADR-0059</a>) over loopback TCP, CLI (<code>just ask</code>, <code>just chat-local</code>, <code>just web-ui-ask-local</code>), or the loopback-published <code>penge-chat</code> container behind host <code>oauth2-proxy</code> using GitHub Copilot authentication, unrestricted model selection (<code>PENGE_CHAT_MODEL=auto</code> or an explicit Copilot model ID), and the deterministic read-only <code>@penge/mcp</code> server.</li>
 </ul>
 <h2 id="local-owner-operations-penge_chat_runtime_modelocal">Local owner operations (<code>PENGE_CHAT_RUNTIME_MODE=local</code>)<a class="headerlink" href="#local-owner-operations-penge_chat_runtime_modelocal" title="Permanent link">&para;</a></h2>
 <ol>
 <li>Ensure local PostgreSQL is running (<code>just up</code>) and migrated/built (<code>just migrate-up</code>, <code>just refresh-net-worth</code> or dbt build).</li>
-<li>Ensure local GitHub Copilot authentication is active (<code>gh auth status</code> / Copilot CLI login or <code>COPILOT_GITHUB_TOKEN</code>).</li>
+<li>Ensure local GitHub Copilot authentication is active (<code>gh auth status</code> / Copilot CLI login, <code>COPILOT_GITHUB_TOKEN</code>, or <code>PENGE_CHAT_GITHUB_TOKEN_FILE</code> inside <code>penge-chat.container</code>).</li>
 <li>Run terminal analysis directly with <code>just ask "&lt;question&gt;"</code> (pass <code>--model &lt;id&gt;</code> to select a specific model, <code>--verify-mcp</code> to verify the 17-tool MCP contract before running, or <code>--json</code> for structured output).</li>
 <li>For browser use, start <code>just chat-local</code> (<code>127.0.0.1:3000</code>) and <code>just web-ui-ask-local</code> (<code>http://127.0.0.1:5173/ask</code>).</li>
-<li>Never expose a <code>PENGE_CHAT_RUNTIME_MODE=local</code> listener beyond loopback; non-loopback <code>PENGE_CHAT_HTTP_HOST</code> values are rejected at startup.</li>
+<li>Never expose a <code>PENGE_CHAT_RUNTIME_MODE=local</code> listener directly to a LAN or WAN; non-loopback <code>PENGE_CHAT_HTTP_HOST</code> values are rejected at startup unless <code>PENGE_CHAT_ALLOW_CONTAINER_BIND=1</code> is set inside a loopback-published container (<code>PublishPort=127.0.0.1:8002:3000</code>) behind an authenticated reverse proxy (<a href="../../decisions/0059-self-hosted-copilot-sdk-chat-container/">ADR-0059</a>).</li>
 </ol>
-<h2 id="isolated-nas-enablement-gate-penge_chat_runtime_modeisolated">Isolated NAS enablement gate (<code>PENGE_CHAT_RUNTIME_MODE=isolated</code>)<a class="headerlink" href="#isolated-nas-enablement-gate-penge_chat_runtime_modeisolated" title="Permanent link">&para;</a></h2>
+<h2 id="isolated-multi-user-enablement-gate-penge_chat_runtime_modeisolated">Isolated multi-user enablement gate (<code>PENGE_CHAT_RUNTIME_MODE=isolated</code>)<a class="headerlink" href="#isolated-multi-user-enablement-gate-penge_chat_runtime_modeisolated" title="Permanent link">&para;</a></h2>
 <p>For each linked household actor:</p>
 <ol>
 <li>Complete GitHub OAuth using that person's own GitHub identity.</li>

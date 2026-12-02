@@ -16,7 +16,7 @@
         <link rel="prev" href="../dependency-updates/">
       
       
-        <link rel="next" href="../nas-deploy/">
+        <link rel="next" href="../host-deploy/">
       
       
         
@@ -2187,14 +2187,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../nas-deploy/" class="md-nav__link">
+      <a href="../host-deploy/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    NAS deploy and rollback
+    Self-hosted deploy and rollback
   
 
     
@@ -2394,6 +2394,10 @@
       
         
           
+        
+      
+        
+      
         
       
         
@@ -3559,6 +3563,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../decisions/0044-continuous-image-publishing-and-host-auto-deploy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0044 Continuous image publishing and host auto-deploy
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../decisions/0045-mui-core-webui-design-system/" class="md-nav__link">
         
   
@@ -3860,6 +3892,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0059-self-hosted-copilot-sdk-chat-container/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0059 Self-hosted Copilot SDK chat container
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -4096,7 +4156,7 @@
 
 <h1 id="runner-maintenance-gh-runner-ubuntu">Runner maintenance (<code>gh-runner-ubuntu</code>)<a class="headerlink" href="#runner-maintenance-gh-runner-ubuntu" title="Permanent link">&para;</a></h1>
 <p>CI and release jobs use GitHub-hosted runners.
-This runbook describes the legacy self-hosted Docker VM, not the NAS Podman runners.
+This runbook describes the legacy self-hosted Docker VM, not production Podman servers.
 The maintenance workflow is manual-only and targets the <code>ubuntu-vm</code> label.
 The ECB import remains self-hosted because its database may be private; do not
 expose the database to GitHub-hosted runners without a separate networking decision.</p>
@@ -4393,7 +4453,7 @@ why the systemd timer — not this workflow — is the authoritative schedule.</
 <h2 id="related">Related<a class="headerlink" href="#related" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="../container-images/">Container images</a> — what CI builds and publishes.</li>
-<li><a href="../nas-deploy/">NAS deploy and rollback</a> — the <em>deployment</em> host, a
+<li><a href="../host-deploy/">Self-hosted deploy and rollback</a> — the <em>deployment</em> host, a
   different machine with its own podman auto-update lifecycle.</li>
 </ul>
 

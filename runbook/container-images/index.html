@@ -2109,14 +2109,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../nas-deploy/" class="md-nav__link">
+      <a href="../host-deploy/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    NAS deploy and rollback
+    Self-hosted deploy and rollback
   
 
     
@@ -2316,6 +2316,10 @@
       
         
           
+        
+      
+        
+      
         
       
         
@@ -3481,6 +3485,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../decisions/0044-continuous-image-publishing-and-host-auto-deploy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0044 Continuous image publishing and host auto-deploy
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../decisions/0045-mui-core-webui-design-system/" class="md-nav__link">
         
   
@@ -3782,6 +3814,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0059-self-hosted-copilot-sdk-chat-container/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0059 Self-hosted Copilot SDK chat container
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -3942,19 +4002,22 @@
 <p>Application images are built from <code>apps/&lt;name&gt;/Containerfile</code>:</p>
 <div class="highlight"><pre><span></span><code>apps/web/Containerfile   # WebUI (nginx serving the Vite build)
 apps/api/Containerfile   # FastAPI read API (uv-built virtualenv)
+apps/chat/Containerfile  # Ask Penge chat (@penge/chat + @penge/mcp)
 </code></pre></div>
 <p>CI builds application images on pull requests without pushing them.
 Every merge to <code>main</code> publishes fresh <code>:main</code> and <code>:&lt;commit-sha&gt;</code> images to
-GHCR (see <a href="../../decisions/0044-continuous-image-publishing-and-nas-auto-deploy/">ADR-0044</a>).
+GHCR (see <a href="../../decisions/0044-continuous-image-publishing-and-host-auto-deploy/">ADR-0044</a>
+and <a href="../../decisions/0059-self-hosted-copilot-sdk-chat-container/">ADR-0059</a>).
 Published releases additionally push <code>&lt;release-tag&gt;</code> images to GHCR and
 attach supply-chain metadata.</p>
 <h2 id="image-names">Image names<a class="headerlink" href="#image-names" title="Permanent link">&para;</a></h2>
 <p>Release images use this naming convention:</p>
 <div class="highlight"><pre><span></span><code>ghcr.io/autoditac/penge/&lt;app&gt;
 </code></pre></div>
-<p>For the WebUI and the read API:</p>
+<p>For the WebUI, read API, and Ask chat service:</p>
 <div class="highlight"><pre><span></span><code>ghcr.io/autoditac/penge/web
 ghcr.io/autoditac/penge/api
+ghcr.io/autoditac/penge/chat
 </code></pre></div>
 <p>Release builds tag each image with the release tag and commit SHA.
 Manual release workflow dispatches use a <code>manual-&lt;run-number&gt;</code> tag plus the

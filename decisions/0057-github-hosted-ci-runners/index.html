@@ -2016,14 +2016,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../../runbook/nas-deploy/" class="md-nav__link">
+      <a href="../../runbook/host-deploy/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    NAS deploy and rollback
+    Self-hosted deploy and rollback
   
 
     
@@ -2225,6 +2225,10 @@
       
         
           
+        
+      
+        
+      
         
       
         
@@ -3390,6 +3394,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../0044-continuous-image-publishing-and-host-auto-deploy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0044 Continuous image publishing and host auto-deploy
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../0045-mui-core-webui-design-system/" class="md-nav__link">
         
   
@@ -3860,6 +3892,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0059-self-hosted-copilot-sdk-chat-container/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0059 Self-hosted Copilot SDK chat container
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -4105,8 +4165,8 @@
 <p>ADR-0027 selected self-hosted CI when the repository was private and GitHub
 Actions billing prevented jobs from starting.
 Penge is now public, so standard GitHub-hosted runners are free.
-The NAS runners share storage with production services and their I/O load
-has delayed CI.</p>
+Self-hosted runners on the application server share storage with production
+services and their I/O load has delayed CI.</p>
 <h2 id="decision-drivers">Decision Drivers<a class="headerlink" href="#decision-drivers" title="Permanent link">&para;</a></h2>
 <ul>
 <li>Avoid running public pull-request code on persistent household infrastructure.</li>
@@ -4124,7 +4184,7 @@ image builds, and release jobs.
 The ECB database import remains self-hosted until its private connectivity
 has a separately reviewed replacement.
 Legacy Docker runner maintenance remains a manual-only operation scoped to
-the old VM label; it must not target NAS Podman runners.</p>
+the old VM label; it must not target production Podman hosts.</p>
 <p>This decision supersedes the general CI runner selection in
 <a href="../0027-self-hosted-actions-runner/">ADR-0027</a> when accepted.</p>
 <h2 id="consequences">Consequences<a class="headerlink" href="#consequences" title="Permanent link">&para;</a></h2>
@@ -4132,11 +4192,11 @@ the old VM label; it must not target NAS Podman runners.</p>
 <ul>
 <li>Standard hosted runners are free for public repositories and provide a fresh
   VM for each job.</li>
-<li>CI no longer competes with NAS services for CPU or disk I/O.</li>
+<li>CI no longer competes with self-hosted production services for CPU or disk I/O.</li>
 </ul>
 <h3 id="negative">Negative<a class="headerlink" href="#negative" title="Permanent link">&para;</a></h3>
 <ul>
-<li>GitHub-hosted jobs do not have direct access to private NAS services.</li>
+<li>GitHub-hosted jobs do not have direct access to private home-network services.</li>
 <li>Private repositories and larger runners can incur charges.</li>
 <li>The legacy maintenance and database-import workflows still need a compatible
   self-hosted runner when explicitly used.</li>
@@ -4149,7 +4209,7 @@ continued isolation and capacity management.</p>
 <ul>
 <li><a href="https://docs.github.com/en/billing/concepts/product-billing/github-actions">GitHub Actions billing</a></li>
 <li><a href="../../runbook/runner-maintenance/">Runner maintenance</a></li>
-<li><a href="../0044-continuous-image-publishing-and-nas-auto-deploy/">Continuous image publishing</a></li>
+<li><a href="../0044-continuous-image-publishing-and-host-auto-deploy/">Continuous image publishing</a></li>
 </ul>
 
 

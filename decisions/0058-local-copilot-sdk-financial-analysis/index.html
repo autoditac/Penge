@@ -16,7 +16,7 @@
         <link rel="prev" href="../0057-github-hosted-ci-runners/">
       
       
-        <link rel="next" href="../../privacy/">
+        <link rel="next" href="../0059-self-hosted-copilot-sdk-chat-container/">
       
       
         
@@ -2016,14 +2016,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../../runbook/nas-deploy/" class="md-nav__link">
+      <a href="../../runbook/host-deploy/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    NAS deploy and rollback
+    Self-hosted deploy and rollback
   
 
     
@@ -2225,6 +2225,10 @@
       
         
           
+        
+      
+        
+      
         
       
         
@@ -3390,6 +3394,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../0044-continuous-image-publishing-and-host-auto-deploy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0044 Continuous image publishing and host auto-deploy
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../0045-mui-core-webui-design-system/" class="md-nav__link">
         
   
@@ -3921,6 +3953,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0059-self-hosted-copilot-sdk-chat-container/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0059 Self-hosted Copilot SDK chat container
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -4227,7 +4287,7 @@
 <p>The household owner runs Penge locally against their own PostgreSQL instance and
 wants to analyze their full financial dataset directly through the GitHub
 Copilot SDK (<code>@github/copilot-sdk@1.0.16</code>) without the multi-user deployment
-restrictions designed for shared NAS hosting in
+restrictions designed for shared server hosting in
 <a href="../0053-hydrafusion-chat-security-boundary/">ADR-0053</a> and
 <a href="../0055-isolated-multi-user-chat-runtime/">ADR-0055</a>.</p>
 <p>Under <code>isolated</code> mode alone, local financial analysis was blocked by four
@@ -4262,7 +4322,7 @@ constraints designed for multi-tenant network hosting:</p>
   (<code>PENGE_CHAT_RUNTIME_MODE=local</code>).</li>
 <li>Support both terminal workflows (<code>just ask "..."</code>) and the local Ask Penge
   WebUI (<code>just chat-local</code> + <code>just web-ui-ask-local</code>) over loopback HTTP/SSE.</li>
-<li>Leave the default <code>isolated</code> NAS deployment contract
+<li>Leave the default <code>isolated</code> multi-user deployment contract
   (<a href="../0054-private-ask-chat-deployment/">ADR-0054</a>,
   <a href="../0055-isolated-multi-user-chat-runtime/">ADR-0055</a>) untouched and
   fail-closed when <code>PENGE_CHAT_RUNTIME_MODE</code> is unset or <code>isolated</code>.</li>
@@ -4276,7 +4336,7 @@ constraints designed for multi-tenant network hosting:</p>
    because LLM-authored SQL breaks numeric determinism, tax rules, and EUR/DKK
    valuation invariants (<a href="../0005-llm-access-via-mcp-only/">ADR-0005</a>).</li>
 <li><strong>Remove <code>isolated</code> mode and replace all of <code>apps/chat</code> with a local-only
-   server</strong> — rejected because NAS multi-user isolation contracts and deployment
+   server</strong> — rejected because multi-user isolation contracts and deployment
    verification in <a href="../0054-private-ask-chat-deployment/">ADR-0054</a> and
    <a href="../0055-isolated-multi-user-chat-runtime/">ADR-0055</a> remain valuable for
    hosted household deployment.</li>
@@ -4287,7 +4347,7 @@ default <code>isolated</code> mode across <code>@penge/mcp</code>, <code>@penge/
 <h3 id="1-local-copilot-sdk-runtime-penge_chat_runtime_modelocal">1. Local Copilot SDK runtime (<code>PENGE_CHAT_RUNTIME_MODE=local</code>)<a class="headerlink" href="#1-local-copilot-sdk-runtime-penge_chat_runtime_modelocal" title="Permanent link">&para;</a></h3>
 <ul>
 <li><code>@penge/chat</code> defaults to <code>PENGE_CHAT_RUNTIME_MODE=isolated</code>, preserving every
-  existing NAS security, Unix-socket, OAuth, keyring, advisory-lock, and exact
+  existing hosted security, Unix-socket, OAuth, keyring, advisory-lock, and exact
   <code>hydrafusion</code> invariant by default.</li>
 <li>When <code>PENGE_CHAT_RUNTIME_MODE=local</code> is set explicitly:</li>
 <li>The listener binds only to loopback TCP (<code>127.0.0.1</code>, <code>localhost</code>, or <code>::1</code>,
@@ -4350,7 +4410,7 @@ default <code>isolated</code> mode across <code>@penge/mcp</code>, <code>@penge/
   exclusively from Penge's deterministic Python/Postgres/MCP layer.</li>
 <li>Unmasked local merchant/counterparty text and multi-year transaction windows
   make category, merchant, and cashflow investigations practical.</li>
-<li>Zero regression to <code>isolated</code> multi-user NAS security gates.</li>
+<li>Zero regression to <code>isolated</code> multi-user deployment security gates.</li>
 </ul>
 <h3 id="negative">Negative<a class="headerlink" href="#negative" title="Permanent link">&para;</a></h3>
 <ul>
@@ -4373,7 +4433,7 @@ domain logic while removing every artificial restriction on model choice and
 local text visibility.</p>
 <h3 id="option-3-replace-isolated-mode-altogether">Option 3: Replace <code>isolated</code> mode altogether<a class="headerlink" href="#option-3-replace-isolated-mode-altogether" title="Permanent link">&para;</a></h3>
 <p>Replacing <code>isolated</code> mode would discard the verified multi-user OAuth, advisory
-lock, and Unix-socket deployment architecture built for shared household NAS
+lock, and Unix-socket deployment architecture built for shared household server
 operation. Keeping <code>isolated</code> as the default and gating local behavior behind
 <code>PENGE_CHAT_RUNTIME_MODE=local</code> cleanly serves both environments.</p>
 <h2 id="links">Links<a class="headerlink" href="#links" title="Permanent link">&para;</a></h2>

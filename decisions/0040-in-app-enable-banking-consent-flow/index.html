@@ -16,7 +16,7 @@
         <link rel="prev" href="../0039-returns-engine-twr-mwr/">
       
       
-        <link rel="next" href="../0045-mui-core-webui-design-system/">
+        <link rel="next" href="../0044-continuous-image-publishing-and-host-auto-deploy/">
       
       
         
@@ -2016,14 +2016,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../../runbook/nas-deploy/" class="md-nav__link">
+      <a href="../../runbook/host-deploy/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    NAS deploy and rollback
+    Self-hosted deploy and rollback
   
 
     
@@ -2225,6 +2225,10 @@
       
         
           
+        
+      
+        
+      
         
       
         
@@ -3581,6 +3585,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../0044-continuous-image-publishing-and-host-auto-deploy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0044 Continuous image publishing and host auto-deploy
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../0045-mui-core-webui-design-system/" class="md-nav__link">
         
   
@@ -3869,6 +3901,34 @@
     
   
     ADR-0058 Local Copilot SDK financial analysis over Penge MCP
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0059-self-hosted-copilot-sdk-chat-container/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0059 Self-hosted Copilot SDK chat container
   
 
     
@@ -4173,7 +4233,7 @@ boundary (ADR-0005) or leaking the EB private key.</p>
 <li><strong>Debuggability.</strong> Failed link/authorize/sync must leave a visible,
   sanitised trace, not just CLI stdout.</li>
 <li><strong>Trust boundary.</strong> The EB RSA private key signs every request and must live
-  only where the API runs. The public NAS instance must not silently expose a
+  only where the API runs. A self-hosted instance must not silently expose a
   bank-linking surface if it has no key.</li>
 <li><strong>No new LLM data path.</strong> This is plumbing, not analysis; it must not route
   raw statement data through any LLM (ADR-0005 stays intact).</li>
@@ -4186,7 +4246,7 @@ boundary (ADR-0005) or leaking the EB private key.</p>
    Store the session id and metadata server-side; expose a <code>/connections</code>
    surface; gate the whole feature on the presence of the signing key.</li>
 <li><strong>Keep the CLIs, only add a session cache file.</strong> Persist the session id to
-   a local file the CLIs read. No UI, no API, no NAS story.</li>
+   a local file the CLIs read. No UI, no API, no self-hosted server story.</li>
 <li><strong>Full in-app OAuth-style callback listener.</strong> Register an HTTP callback in
    the API that receives the <code>code</code> directly, removing the copy-paste step.</li>
 </ol>
@@ -4228,11 +4288,11 @@ revoked by the bank/user. Normal re-syncs reuse the persisted session.</p>
   before the first sync.</li>
 <li>Failed imports leave a sanitised, queryable <code>last_error</code> (step, status code,
   EB error code, message, timestamp) surfaced directly in the UI.</li>
-<li>The public NAS instance stays safe by default: no key → <code>503</code>, no surface.</li>
+<li>The hosted instance stays safe by default: no key → <code>503</code>, no surface.</li>
 </ul>
 <h3 id="negative">Negative<a class="headerlink" href="#negative" title="Permanent link">&para;</a></h3>
 <ul>
-<li>To enable on the NAS, the EB private key must be mounted into the
+<li>To enable on a self-hosted server, the EB private key must be mounted into the
   <code>penge-api</code> container (podman secret) and <code>ENABLEBANKING_*</code> env set — a
   deliberate, documented operational step, not a default.</li>
 <li>The copy-paste callback is still manual; a smoother in-app callback is
@@ -4246,7 +4306,7 @@ revoked by the bank/user. Normal re-syncs reuse the persisted session.</p>
 </ul>
 <h2 id="alternatives-in-detail">Alternatives in detail<a class="headerlink" href="#alternatives-in-detail" title="Permanent link">&para;</a></h2>
 <h3 id="option-2-session-cache-file-for-the-clis">Option 2 — session cache file for the CLIs<a class="headerlink" href="#option-2-session-cache-file-for-the-clis" title="Permanent link">&para;</a></h3>
-<p>Smallest change, but leaves the flow CLI-only, gives no UI/NAS story, and a
+<p>Smallest change, but leaves the flow CLI-only, gives no UI/server story, and a
 flat file is a poor home for a per-connection credential with status and error
 history. Rejected.</p>
 <h3 id="option-3-in-app-callback-listener">Option 3 — in-app callback listener<a class="headerlink" href="#option-3-in-app-callback-listener" title="Permanent link">&para;</a></h3>

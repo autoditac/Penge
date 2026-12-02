@@ -2012,14 +2012,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../../runbook/nas-deploy/" class="md-nav__link">
+      <a href="../../runbook/host-deploy/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    NAS deploy and rollback
+    Self-hosted deploy and rollback
   
 
     
@@ -2219,6 +2219,10 @@
       
         
           
+        
+      
+        
+      
         
       
         
@@ -3384,6 +3388,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../0044-continuous-image-publishing-and-host-auto-deploy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0044 Continuous image publishing and host auto-deploy
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../0045-mui-core-webui-design-system/" class="md-nav__link">
         
   
@@ -3685,6 +3717,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0059-self-hosted-copilot-sdk-chat-container/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0059 Self-hosted Copilot SDK chat container
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -3969,14 +4029,14 @@
 <ul>
 <li>CI must be available without depending on GitHub-hosted minutes billing.</li>
 <li>Workflows use <code>services: postgres</code>, <code>sudo apt-get</code>, PGDG apt repos, and <code>tesseract-ocr</code> — all Ubuntu-specific tooling.</li>
-<li>The runner host (<code>192.168.2.238</code>, CentOS Stream 8) cannot run the workflows natively due to OS mismatch.</li>
+<li>The hypervisor host (<code>198.51.100.10</code>, CentOS Stream 8) cannot run the workflows natively due to OS mismatch.</li>
 <li>A containerized runner (Docker-in-Docker) cannot cleanly handle <code>services:</code> blocks that inject sidecar containers.</li>
 <li>An Ubuntu 24.04 KVM VM on the existing host provides native apt, Docker CE, and full service container support.</li>
 </ul>
 <h2 id="considered-options">Considered Options<a class="headerlink" href="#considered-options" title="Permanent link">&para;</a></h2>
 <ol>
 <li><strong>GitHub-hosted runners (ubuntu-latest)</strong> — current/default</li>
-<li><strong>Native runner on CentOS host</strong> — runner binary on <code>192.168.2.238</code> directly</li>
+<li><strong>Native runner on CentOS host</strong> — runner binary on the hypervisor host directly</li>
 <li><strong>Containerized runner (rootless podman)</strong> — <code>myoung34/github-runner</code> image</li>
 <li><strong>Ubuntu 24.04 KVM VM on CentOS host</strong> — runner binary inside Ubuntu guest</li>
 </ol>
@@ -3999,7 +4059,7 @@
 </ul>
 <h3 id="negative">Negative<a class="headerlink" href="#negative" title="Permanent link">&para;</a></h3>
 <ul>
-<li>Runner availability depends on home-lab uptime (<code>192.168.2.238</code>).</li>
+<li>Runner availability depends on home-lab hypervisor uptime.</li>
 <li>No auto-scaling: if multiple jobs queue simultaneously they execute serially.</li>
 <li>VM consumes ~2 GB RAM and ~5 GB disk permanently on the host.</li>
 <li>Re-registration requires a new registration token (short-lived); a PAT with <code>repo</code> scope or fine-grained "Administration: Write" can automate this via <code>config.sh --pat</code>.</li>
@@ -4045,7 +4105,7 @@ revisited. Recommended mitigations at that point:</p>
 <li><a href="https://github.com/actions/runner/releases/tag/v2.334.0">actions/runner v2.334.0</a></li>
 <li><a href="https://github.com/myoung34/docker-github-actions-runner">myoung34/github-runner</a> — Option 3, not chosen</li>
 <li><a href="https://docs.github.com/en/actions/hosting-your-own-runners/managing-self-hosted-runners/about-self-hosted-runners">GitHub docs: self-hosted runners</a></li>
-<li>Runner host: <code>192.168.2.238</code> (<code>nederby.eigmueller.de</code>), VM: <code>192.168.122.50</code></li>
+<li>Runner host: <code>runner-host.example.test</code> (<code>198.51.100.10</code>), VM: <code>198.51.100.20</code></li>
 <li>VM disk: <code>/data/vms/gh-runner-ubuntu.qcow2</code> (overlay on Ubuntu 24.04 cloud image)</li>
 </ul>
 

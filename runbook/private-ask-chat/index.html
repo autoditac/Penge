@@ -2012,14 +2012,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../nas-deploy/" class="md-nav__link">
+      <a href="../host-deploy/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    NAS deploy and rollback
+    Self-hosted deploy and rollback
   
 
     
@@ -2219,6 +2219,10 @@
       
         
           
+        
+      
+        
+      
         
       
         
@@ -3384,6 +3388,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../decisions/0044-continuous-image-publishing-and-host-auto-deploy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0044 Continuous image publishing and host auto-deploy
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../decisions/0045-mui-core-webui-design-system/" class="md-nav__link">
         
   
@@ -3685,6 +3717,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0059-self-hosted-copilot-sdk-chat-container/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0059 Self-hosted Copilot SDK chat container
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -3773,10 +3833,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#current-status-blocked-and-fail-closed" class="md-nav__link">
+  <a href="#current-status-multi-user-oauth-seam-blocked-and-fail-closed" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Current status: blocked and fail closed
+        Current status: multi-user OAuth seam blocked and fail closed
       
     </span>
   </a>
@@ -3812,16 +3872,15 @@
 <p>This runbook owns only packaging, deployment, and acceptance for the private Ask Penge chat in #342.
 Application, WebUI, MCP source-coverage, and foundational security contracts belong to #343–#346.
 See <a href="../../decisions/0054-private-ask-chat-deployment/">ADR-0054</a>.</p>
-<h2 id="current-status-blocked-and-fail-closed">Current status: blocked and fail closed<a class="headerlink" href="#current-status-blocked-and-fail-closed" title="Permanent link">&para;</a></h2>
-<p>Do not deploy the chat from this branch.</p>
+<h2 id="current-status-multi-user-oauth-seam-blocked-and-fail-closed">Current status: multi-user OAuth seam blocked and fail closed<a class="headerlink" href="#current-status-multi-user-oauth-seam-blocked-and-fail-closed" title="Permanent link">&para;</a></h2>
+<p>Do not deploy the multi-user <code>isolated</code> chat mode from this seam (<code>ADR-0059</code> ships single-owner <code>local</code> mode separately via <code>deploy/host/penge-chat.container</code>).</p>
 <ul>
-<li><code>apps/chat</code> exists, but its container image and <code>apps/chat/Containerfile</code> do not.</li>
-<li><code>deploy/nas/penge-chat.container.in</code> is intentionally non-loadable.</li>
-<li><code>deploy/nas/penge-chat.nginx.conf.in</code> is intentionally non-loadable.</li>
-<li><code>deploy/nas/penge-chat-db-role.sql.in</code> is intentionally non-executable.</li>
-<li>The active nginx configuration returns <code>404</code> for exactly <code>/ask</code> and the bounded <code>/ask/</code> prefix.
-  Both closed blocks disable access and error logging, so a late or replayed OAuth callback cannot write its <code>code</code> or <code>state</code> to nginx logs while the route is closed.</li>
-<li><code>deploy/nas/validate-private-ask-chat.sh --ready</code> must fail while any <code>@@...@@</code> token remains.</li>
+<li><code>apps/chat/Containerfile</code> builds <code>ghcr.io/autoditac/penge/chat</code>, while the multi-user <code>.in</code> templates below remain intentionally unresolved.</li>
+<li><code>deploy/host/penge-chat.container.in</code> is intentionally non-loadable.</li>
+<li><code>deploy/host/penge-chat.nginx.conf.in</code> is intentionally non-loadable.</li>
+<li><code>deploy/host/penge-chat-db-role.sql.in</code> is intentionally non-executable.</li>
+<li>The active nginx configuration returns <code>404</code> for <code>/ask/api/oauth/</code> and disables access and error logging on <code>/_penge_chat_auth</code>, <code>/ask</code>, <code>/ask/api/</code>, and <code>/ask/api/oauth/</code>, so a late or replayed OAuth callback cannot write its <code>code</code> or <code>state</code> to nginx logs.</li>
+<li><code>deploy/host/validate-private-ask-chat.sh --ready</code> must fail while any <code>@@...@@</code> token remains.</li>
 <li>Even with all tokens resolved, <code>--ready</code> fails until container connectivity and isolation evidence are reviewed.</li>
 <li>
 <h1 id="346-has-fixed-the-backend-environment-and-credential-file-names-recorded-below-immutable-oauth2-proxy-subject-extraction-and-the-nginx-mounted-secret-include-mechanism-remain-unproven-so-their-activation-tokens-stay-unresolved">346 has fixed the backend environment and credential-file names recorded below; immutable oauth2-proxy subject extraction and the nginx mounted-secret include mechanism remain unproven, so their activation tokens stay unresolved.<a class="headerlink" href="#346-has-fixed-the-backend-environment-and-credential-file-names-recorded-below-immutable-oauth2-proxy-subject-extraction-and-the-nginx-mounted-secret-include-mechanism-remain-unproven-so-their-activation-tokens-stay-unresolved" title="Permanent link">&para;</a></h1>
@@ -3830,7 +3889,7 @@ See <a href="../../decisions/0054-private-ask-chat-deployment/">ADR-0054</a>.</p
 <li>Internal routes are <code>GET /v1/auth/status</code>, <code>GET /oauth/github/start</code>, <code>GET /oauth/github/callback</code>, <code>DELETE /v1/auth/github</code>, <code>POST /v1/chat</code> (SSE), <code>POST /v1/chat/stop</code>, and quota-free <code>/health</code>.</li>
 <li>The external OAuth callback must remain <code>/ask/api/oauth/github/callback</code>; the web SPA retains <code>/ask</code>, only <code>/ask/api/</code> proxies to chat with the prefix stripped, and no root-level OAuth route may be exposed.</li>
 <li>Nginx must overwrite lowercase-equivalent <code>x-penge-auth-issuer</code>, <code>x-penge-auth-subject</code>, and <code>x-penge-proxy-secret</code>; mutable user, email, login, and client-ID forwarding is not an identity contract. Keep immutable-subject extraction and proxy-secret include tokens unresolved until the integrated proxy, backend, and WebUI behavior is demonstrated and reviewed.</li>
-<li>No NAS deployment or authorized two-account live acceptance has been performed for this deployment seam.</li>
+<li>No multi-user host deployment or authorized two-account live acceptance has been performed for this deployment seam.</li>
 </ul>
 <p>The secure seam check is available through the repository task runner:</p>
 <div class="highlight"><pre><span></span><code>just<span class="w"> </span>private-ask-chat-deploy-check
@@ -3849,7 +3908,7 @@ It is not deployment or acceptance evidence.</p>
 <li>Answers are explanation-first and grounded in typed, bounded, read-only evidence.</li>
 <li>Production remains disabled until HydraFusion entitlement is verified externally for each authorized identity without recording private prompt or response content.</li>
 </ul>
-<p>The stable model assignment is tracked in <code>deploy/nas/private-ask-chat.contract.env.in</code>.
+<p>The stable model assignment is tracked in <code>deploy/host/private-ask-chat.contract.env.in</code>.
 Unknown environment names remain tokens instead of guessed defaults.
 The backend's required runtime paths (<code>PENGE_CHAT_MCP_WORKING_DIRECTORY</code>, <code>PENGE_CHAT_MCP_DUCKDB_PATH</code>, <code>PENGE_CHAT_MCP_VAULT_ROOT</code>, <code>PENGE_CHAT_MCP_LOG_DIR</code>, <code>PENGE_CHAT_COPILOT_BASE_DIRECTORY</code>) are assigned with unresolved container-path tokens.
 <code>--ready</code> requires each to be a normalized absolute container path; the reviewer must confirm the read-only image layout and that any writable log or Copilot directory is ephemeral, mounted by the approved Quadlet, and holds no transcripts.
@@ -3874,7 +3933,7 @@ The ready gate then requires all of the following:</p>
 Integrate the exact dependent contracts instead.</p>
 <h2 id="rootless-ownership-model">Rootless ownership model<a class="headerlink" href="#rootless-ownership-model" title="Permanent link">&para;</a></h2>
 <p>The chat is deliberately different from the existing root-managed API and WebUI Quadlets.
-It runs as a dedicated unprivileged NAS account and is managed with <code>systemctl --user</code> and rootless <code>podman</code>.
+It runs as a dedicated unprivileged host account and is managed with <code>systemctl --user</code> and rootless <code>podman</code>.
 The installer deliberately uses <code>$HOME/.config</code> for both rendered files and Quadlet <code>%h/.config</code> references; it does not honor <code>XDG_CONFIG_HOME</code>.</p>
 <p>A root administrator must enable and verify lingering once for the dedicated account so its user manager starts at boot and survives logout:</p>
 <div class="highlight"><pre><span></span><code>sudo<span class="w"> </span>loginctl<span class="w"> </span>enable-linger<span class="w"> </span>penge-chat
@@ -3902,7 +3961,7 @@ It uses a read-only root filesystem, a bounded temporary filesystem, default SEL
 There is no persistent transcript volume; OAuth data belongs in the separate chat database.</p>
 <p>The installer refuses root execution, mutable tags, wildcard binds, missing secrets, missing or stale approval, unsafe ownership or permissions, and unresolved contract tokens.
 Once the contracts are resolved and reviewed, render an exact image digest without the <code>sha256:</code> prefix:</p>
-<div class="highlight"><pre><span></span><code>deploy/nas/install-private-ask-chat-quadlet.sh<span class="w"> </span><span class="se">\</span>
+<div class="highlight"><pre><span></span><code>deploy/host/install-private-ask-chat-quadlet.sh<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 </code></pre></div>
 <p>This example digest is synthetic and must never be deployed.
@@ -3969,7 +4028,7 @@ podman<span class="w"> </span>secret<span class="w"> </span>create<span class="w
 podman<span class="w"> </span>secret<span class="w"> </span>create<span class="w"> </span>penge-chat-finance-mcp-database-url-v2<span class="w"> </span>/secure/path/finance-mcp-url-v2
 </code></pre></div>
 <p>Never pass a secret value on the command line, in an environment variable, or through shell history.
-Delete the source file from the NAS staging location after confirming the rootless secret exists.</p>
+Delete the source file from the host staging location after confirming the rootless secret exists.</p>
 <h3 id="aes-gcm-key-rotation">AES-GCM key rotation<a class="headerlink" href="#aes-gcm-key-rotation" title="Permanent link">&para;</a></h3>
 <ol>
 <li>Back up the active keyring through the approved encrypted secret-backup channel.</li>
@@ -3989,7 +4048,7 @@ Keep the previous secret until callback, state, PKCE, refresh, and separate-user
 It must not remove another user's link, finance data, audits, or shared source data.
 Use the backend-owned unlink operation; do not manipulate ciphertext manually.</p>
 <h2 id="dedicated-oauth-database-and-least-privilege-role">Dedicated OAuth database and least-privilege role<a class="headerlink" href="#dedicated-oauth-database-and-least-privilege-role" title="Permanent link">&para;</a></h2>
-<p><code>deploy/nas/penge-chat-db-role.sql.in</code> remains non-executable while deployment-specific identifiers are unresolved.
+<p><code>deploy/host/penge-chat-db-role.sql.in</code> remains non-executable while deployment-specific identifiers are unresolved.
 The resolved template must target a dedicated chat OAuth database and abort when connected to any other database.
 The resolved SQL may grant only:</p>
 <ul>
@@ -4060,7 +4119,7 @@ Use pseudonymous actor and session identifiers only.</p>
 <h2 id="backup-and-restore">Backup and restore<a class="headerlink" href="#backup-and-restore" title="Permanent link">&para;</a></h2>
 <p>The dedicated chat OAuth database requires its own encrypted logical backup.
 The existing finance-database backup does not include it.
-Store its URL in the NAS secret manager or an encrypted systemd credential readable only by the backup service account.
+Store its URL in the host secret manager or an encrypted systemd credential readable only by the backup service account.
 Use that mechanism to launch a restricted backup shell with <code>DATABASE_URL</code> already loaded for the child process; never type, paste, or interpolate the URL at the prompt.
 After #346 adds a collision-safe chat backup label/path, the visible command is only:</p>
 <div class="highlight"><pre><span></span><code>just<span class="w"> </span>backup<span class="w"> </span>--label<span class="w"> </span>chat-oauth-pre-change
@@ -4096,7 +4155,7 @@ The installer deliberately rejects every existing socket path, including one lef
 If a path remains after verified shutdown, follow the operator-recovery procedure in <a href="#rootless-ownership-model">Rootless ownership model</a>; never remove it automatically or infer staleness from ownership or file type.
 If listener shutdown cannot be verified, stop the rollback rather than invoking the installer or removing the path.
 Only after these checks may the approved rollback artifacts be installed and the service started:</p>
-<div class="highlight"><pre><span></span><code>deploy/nas/install-private-ask-chat-quadlet.sh<span class="w"> </span><span class="se">\</span>
+<div class="highlight"><pre><span></span><code>deploy/host/install-private-ask-chat-quadlet.sh<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 systemctl<span class="w"> </span>--user<span class="w"> </span>start<span class="w"> </span>penge-chat.service
 </code></pre></div>
@@ -4154,7 +4213,7 @@ The installer must reject any change to those artifacts.</p>
 <p>Perform the following only after the pre-deployment manifest has been approved and
 the rootless service has been installed.
 Record the resulting redacted evidence separately from the approval manifest.</p>
-<p>Run these only on the NAS after the gate is resolved:</p>
+<p>Run these only on the deployment host after the gate is resolved:</p>
 <div class="highlight"><pre><span></span><code>systemctl<span class="w"> </span>--user<span class="w"> </span>status<span class="w"> </span>penge-chat.service<span class="w"> </span>--no-pager
 podman<span class="w"> </span>port<span class="w"> </span>penge-chat
 ss<span class="w"> </span>-ltnp
@@ -4171,9 +4230,9 @@ podman<span class="w"> </span>diff<span class="w"> </span>penge-chat
 <li>socket-directory write access restricted to the trusted service identity, with nginx limited to traversal/connect access, and no transcript storage in that directory; and</li>
 <li>no transcript file created before or after a service restart.</li>
 </ul>
-<p>From a separate machine, scan the NAS and prove that chat and all MCP/runtime candidate ports are closed.
+<p>From a separate machine, scan the deployment host and prove that chat and all MCP/runtime candidate ports are closed.
 Record only port numbers and open/closed state.</p>
-<h2 id="nas-deployment-checklist">NAS deployment checklist<a class="headerlink" href="#nas-deployment-checklist" title="Permanent link">&para;</a></h2>
+<h2 id="host-deployment-checklist">Host deployment checklist<a class="headerlink" href="#host-deployment-checklist" title="Permanent link">&para;</a></h2>
 <p>Complete the pre-deployment artifact approval section before installation, then
 complete this live checklist after the service is running:</p>
 <ul>

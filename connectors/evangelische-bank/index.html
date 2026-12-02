@@ -2120,14 +2120,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../../runbook/nas-deploy/" class="md-nav__link">
+      <a href="../../runbook/host-deploy/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    NAS deploy and rollback
+    Self-hosted deploy and rollback
   
 
     
@@ -2327,6 +2327,10 @@
       
         
           
+        
+      
+        
+      
         
       
         
@@ -3492,6 +3496,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../decisions/0044-continuous-image-publishing-and-host-auto-deploy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0044 Continuous image publishing and host auto-deploy
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../decisions/0045-mui-core-webui-design-system/" class="md-nav__link">
         
   
@@ -3793,6 +3825,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0059-self-hosted-copilot-sdk-chat-container/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0059 Self-hosted Copilot SDK chat container
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -3981,8 +4041,8 @@ Bank-specific glue.</p>
    <code>~/.config/penge/enablebanking-sandbox.pem</code>.</li>
 <li>Configure the redirect URL on the application — it must match the
    <code>--redirect-url</code> you'll pass to <code>penge-ebank link</code>. In <strong>production</strong>
-   (Enable Banking requires HTTPS), use the hosted callback
-   <code>https://penge.eigmueller.de/eb/callback</code>. For local sandbox
+   (Enable Banking requires HTTPS), use your hosted callback
+   <code>https://penge.example.test/eb/callback</code>. For local sandbox
    testing, <code>http://localhost:8765/callback</code> is fine.</li>
 <li>Export environment:</li>
 </ol>
@@ -3996,11 +4056,11 @@ you do <strong>not</strong> need a separate app per bank.</p>
 the bank to authenticate. The CLI is split into three subcommands so
 you can run each step interactively.</p>
 <div class="highlight"><pre><span></span><code><span class="c"># 1. Get the consent URL</span>
-penge-ebank link --redirect-url https://penge.eigmueller.de/eb/callback --days 180
+penge-ebank link --redirect-url https://penge.example.test/eb/callback --days 180
 <span class="c"># → prints { "consent_url": "...", "authorization_id": "..." }</span>
 <span class="c"># Open consent_url in a browser, log in to Evangelische Bank, approve.</span>
 <span class="c"># After approval the browser is redirected to:</span>
-<span class="c">#   https://penge.eigmueller.de/eb/callback?code=&lt;CODE&gt;&amp;state=...</span>
+<span class="c">#   https://penge.example.test/eb/callback?code=&lt;CODE&gt;&amp;state=...</span>
 <span class="c"># That page (un-gated, no Google login) shows &lt;CODE&gt; for copy/paste.</span>
 <span class="c"># For local sandbox testing, use http://localhost:8765/callback instead.</span>
 

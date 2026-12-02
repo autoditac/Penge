@@ -2016,14 +2016,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../../runbook/nas-deploy/" class="md-nav__link">
+      <a href="../../runbook/host-deploy/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    NAS deploy and rollback
+    Self-hosted deploy and rollback
   
 
     
@@ -2225,6 +2225,10 @@
       
         
           
+        
+      
+        
+      
         
       
         
@@ -3581,6 +3585,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../0044-continuous-image-publishing-and-host-auto-deploy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0044 Continuous image publishing and host auto-deploy
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../0045-mui-core-webui-design-system/" class="md-nav__link">
         
   
@@ -3869,6 +3901,34 @@
     
   
     ADR-0058 Local Copilot SDK financial analysis over Penge MCP
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0059-self-hosted-copilot-sdk-chat-container/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0059 Self-hosted Copilot SDK chat container
   
 
     
@@ -4223,7 +4283,7 @@ attestation intent.</p>
 workflow with explicit review and merge gates.
 Rejected for now to avoid unreviewed deployment artefacts.</p>
 <blockquote>
-<p><strong>Update (2026-09-20):</strong> <a href="../0044-continuous-image-publishing-and-nas-auto-deploy/">ADR-0044</a>
+<p><strong>Update (2026-09-20):</strong> <a href="../0044-continuous-image-publishing-and-host-auto-deploy/">ADR-0044</a>
 revisits this rejection — every merge to <code>main</code> already passes the same
 review bar as a release (CI green, Copilot review threads resolved), so
 ADR-0044 adds a <code>main</code>-merge publish path alongside release publishing.
@@ -4233,7 +4293,7 @@ unchanged.</p>
 <h2 id="links">Links<a class="headerlink" href="#links" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="../0033-reporting-first-react-webui/">ADR-0033 Reporting-first React WebUI</a></li>
-<li><a href="../0044-continuous-image-publishing-and-nas-auto-deploy/">ADR-0044 Continuous image publishing and NAS auto-deploy</a></li>
+<li><a href="../0044-continuous-image-publishing-and-host-auto-deploy/">ADR-0044 Continuous image publishing and self-hosted auto-deploy</a></li>
 <li><a href="../../runbook/container-images/">Container images runbook</a></li>
 <li><code>apps/web/Containerfile</code></li>
 <li><code>.github/workflows/ci.yml</code></li>

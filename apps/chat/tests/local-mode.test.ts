@@ -1,5 +1,5 @@
 import type { CopilotClientOptions, SessionEvent } from "@github/copilot-sdk";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { runAskCli, parseAskCliArgs } from "../src/askCli.js";
 import { loadConfig } from "../src/config.js";
-import { verifyMcpServerContract } from "../src/mcp.js";
+import { buildMcpServerConfig, verifyMcpServerContract } from "../src/mcp.js";
 import { LocalCopilotAuthFlow, LocalTokenService } from "../src/oauth.js";
 import { ChatRuntime } from "../src/runtime.js";
 import { buildSessionConfig, GitHubCopilotRuntime } from "../src/sdk.js";
@@ -55,6 +55,25 @@ describe("local Copilot SDK mode", () => {
     const explicitSession = buildSessionConfig(explicitCfg, "local-owner", "session-explicit");
     expect(explicitSession.model).toBe("claude-sonnet-4.6");
     expect(explicitSession.allowedModels).toEqual(["claude-sonnet-4.6"]);
+
+    const previousPython = process.env.PENGE_PYTHON;
+    process.env.PENGE_PYTHON = "/opt/penge-venv/bin/python3";
+    try {
+      const containerSession = buildSessionConfig(autoCfg, "local-owner", "session-container");
+      const containerMcp = containerSession.mcpServers?.penge;
+      if (containerMcp === undefined || !("env" in containerMcp)) {
+        throw new Error("expected stdio MCP server configuration");
+      }
+      expect(containerMcp.env).toMatchObject({
+        PENGE_PYTHON: "/opt/penge-venv/bin/python3",
+      });
+    } finally {
+      if (previousPython === undefined) {
+        delete process.env.PENGE_PYTHON;
+      } else {
+        process.env.PENGE_PYTHON = previousPython;
+      }
+    }
   });
 
   it("uses logged-in Copilot auth without leaking Postgres credentials into the SDK runtime env", async () => {
@@ -365,4 +384,106 @@ describe("local Copilot SDK mode", () => {
       rmSync(tempDir, { recursive: true, force: true });
     }
   }, 15_000);
+
+  it("supports PENGE_CHAT_GITHUB_TOKEN_FILE, container wildcard bind in local mode only, and strict external HTTPS origin checks", async () => {
+    const tempDir = mkdtempSync(join(tmpdir(), "penge-local-container-test-"));
+    const tokenPath = join(tempDir, "copilot-token");
+    writeFileSync(tokenPath, "ghu_synthetic_token_value\n", { mode: 0o600 });
+
+    try {
+      const containerCfg = loadConfig({
+        PENGE_CHAT_RUNTIME_MODE: "local",
+        PENGE_CHAT_ALLOW_CONTAINER_BIND: "1",
+        PENGE_CHAT_HTTP_HOST: "0.0.0.0",
+        PENGE_CHAT_PUBLIC_APP_ORIGIN: "https://penge.example.test",
+        PENGE_CHAT_PUBLIC_API_BASE: "https://penge.example.test/ask/api/",
+        PENGE_CHAT_GITHUB_TOKEN_FILE: tokenPath,
+        PENGE_DB_URL: "postgresql://penge:synthetic@127.0.0.1:5432/penge",
+        PENGE_CHAT_MCP_WORKING_DIRECTORY: "/srv/penge",
+        PENGE_CHAT_MCP_SIM_INPUTS_DIR: "/data/sim",
+        PENGE_CHAT_MCP_TAX_INPUTS_DIR: "/data/tax",
+      });
+      expect(containerCfg.httpHost).toBe("0.0.0.0");
+      expect(containerCfg.localGitHubToken).toBe("ghu_synthetic_token_value");
+      expect(buildMcpServerConfig(containerCfg, "actor", "session").env).toMatchObject({
+        PENGE_SIM_INPUTS_DIR: "/data/sim",
+        PENGE_TAX_INPUTS_DIR: "/data/tax",
+      });
+
+      expect(() =>
+        loadConfig({
+          PENGE_CHAT_RUNTIME_MODE: "local",
+          PENGE_CHAT_HTTP_HOST: "0.0.0.0",
+          PENGE_DB_URL: "postgresql://penge:synthetic@127.0.0.1:5432/penge",
+        }),
+      ).toThrow(/must be a loopback host/);
+
+      expect(() =>
+        loadConfig({
+          PENGE_CHAT_RUNTIME_MODE: "local",
+          PENGE_CHAT_GITHUB_TOKEN: "ghu_inline",
+          PENGE_CHAT_GITHUB_TOKEN_FILE: tokenPath,
+          PENGE_DB_URL: "postgresql://penge:synthetic@127.0.0.1:5432/penge",
+        }),
+      ).toThrow(/not both/);
+
+      const store = new InMemoryChatStore();
+      const server = await startChatServer(
+        { ...containerCfg, httpHost: "127.0.0.1", httpPort: 0 },
+        {
+          runtime: new ChatRuntime(
+            containerCfg,
+            {
+              createRun: async () => ({
+                send: async () => undefined,
+                abort: async () => undefined,
+                close: async () => undefined,
+              }),
+            },
+            new LocalTokenService(),
+            store,
+          ),
+          oauth: new LocalCopilotAuthFlow(
+            containerCfg,
+            async () => ({ state: "linked", login: "owner" }),
+            () => undefined,
+          ),
+          logger: pino({ enabled: false }),
+        },
+      );
+      try {
+        const missingOrigin = await fetch(`${server.origin}/v1/chat/stop`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ sessionId: "00000000-0000-4000-8000-000000000001" }),
+        });
+        expect(missingOrigin.status).toBe(403);
+
+        const wrongOrigin = await fetch(`${server.origin}/v1/chat/stop`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            origin: "https://evil.example.test",
+          },
+          body: JSON.stringify({ sessionId: "00000000-0000-4000-8000-000000000001" }),
+        });
+        expect(wrongOrigin.status).toBe(403);
+
+        const matchingOrigin = await fetch(`${server.origin}/v1/chat/stop`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            origin: "https://penge.example.test",
+          },
+          body: JSON.stringify({ sessionId: "00000000-0000-4000-8000-000000000001" }),
+        });
+        expect(matchingOrigin.status).toBe(404);
+      } finally {
+        await server.close();
+        await store.close();
+      }
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
 });

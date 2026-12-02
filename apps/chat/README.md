@@ -2,8 +2,8 @@
 
 `@penge/chat` provides the Ask Penge Copilot SDK backend in two explicit runtime modes:
 
-- **Default `isolated` mode (`PENGE_CHAT_RUNTIME_MODE=isolated` or unset):** the multi-user NAS backend from issue #346 ([ADR-0055](../../docs/decisions/0055-isolated-multi-user-chat-runtime.md)). It binds an immutable Google oauth2-proxy subject to a separate per-user GitHub OAuth grant, runs the Copilot SDK in `mode: "empty"` with exact model `hydrafusion`, and exposes only accepted read-only Penge MCP tools over a local stdio child.
-- **Local owner mode (`PENGE_CHAT_RUNTIME_MODE=local`):** single-owner local financial analysis ([ADR-0058](../../docs/decisions/0058-local-copilot-sdk-financial-analysis.md)). It connects to the local Penge PostgreSQL database via `@penge/mcp`, authenticates using the local GitHub Copilot session (`gh auth login`, persisted Copilot CLI credentials, or `COPILOT_GITHUB_TOKEN`), allows unrestricted model selection (`PENGE_CHAT_MODEL=auto` by default, or any Copilot-supported model ID), and disables MCP free-text masking by default (`PENGE_MCP_REDACT_TEXT=0`) while keeping every financial calculation inside deterministic read-only MCP tools with parallel EUR and DKK reporting.
+- **Default `isolated` mode (`PENGE_CHAT_RUNTIME_MODE=isolated` or unset):** the multi-user self-hosted backend from issue #346 ([ADR-0055](../../docs/decisions/0055-isolated-multi-user-chat-runtime.md)). It binds an immutable Google oauth2-proxy subject to a separate per-user GitHub OAuth grant, runs the Copilot SDK in `mode: "empty"` with exact model `hydrafusion`, and exposes only accepted read-only Penge MCP tools over a local stdio child.
+- **Local owner mode (`PENGE_CHAT_RUNTIME_MODE=local`):** single-owner financial analysis ([ADR-0058](../../docs/decisions/0058-local-copilot-sdk-financial-analysis.md), [ADR-0059](../../docs/decisions/0059-self-hosted-copilot-sdk-chat-container.md)). It connects to the Penge PostgreSQL database via `@penge/mcp`, authenticates using a GitHub Copilot token (`PENGE_CHAT_GITHUB_TOKEN_FILE`, `COPILOT_GITHUB_TOKEN`, or local `gh auth login`), allows unrestricted model selection (`PENGE_CHAT_MODEL=auto` by default, or any Copilot-supported model ID), and disables MCP free-text masking by default (`PENGE_MCP_REDACT_TEXT=0`) while keeping every financial calculation inside deterministic read-only MCP tools with parallel EUR and DKK reporting.
 
 ## Quick start (local financial analysis)
 
@@ -26,14 +26,14 @@ just web-ui-ask-local
 
 Local mode environment variables (all optional when `.env` defines `POSTGRES_*` or `DATABASE_URL` and local Copilot auth is active):
 
-| Variable                                           | Default                | Purpose                                                                    |
-| -------------------------------------------------- | ---------------------- | -------------------------------------------------------------------------- |
-| `PENGE_CHAT_RUNTIME_MODE`                          | `isolated`             | Set to `local` for unrestricted local owner mode                           |
-| `PENGE_CHAT_MODEL`                                 | `auto` (in `local`)    | `"auto"` or any Copilot SDK model ID (e.g. `claude-sonnet-4.6`, `gpt-5.4`) |
-| `PENGE_DB_URL` / `DATABASE_URL` / `POSTGRES_*`     | `.env`                 | Read-only finance DB connection forwarded only to `@penge/mcp`             |
-| `PENGE_CHAT_GITHUB_TOKEN` / `COPILOT_GITHUB_TOKEN` | logged-in Copilot user | Optional explicit GitHub Copilot token                                     |
-| `PENGE_MCP_REDACT_TEXT`                            | `0` (in `local`)       | Set to `1` to re-enable heuristic free-text masking locally                |
-| `PENGE_CHAT_HTTP_HOST` / `PENGE_CHAT_HTTP_PORT`    | `127.0.0.1` / `3000`   | Loopback-only HTTP listener                                                |
+| Variable                                                | Default                | Purpose                                                                          |
+| ------------------------------------------------------- | ---------------------- | -------------------------------------------------------------------------------- |
+| `PENGE_CHAT_RUNTIME_MODE`                               | `isolated`             | Set to `local` for unrestricted local owner mode                                 |
+| `PENGE_CHAT_MODEL`                                      | `auto` (in `local`)    | `"auto"` or any Copilot SDK model ID (e.g. `claude-sonnet-4.6`, `gpt-5.4`)       |
+| `PENGE_DB_URL_FILE` / `PENGE_DB_URL` / `DATABASE_URL`   | `.env`                 | Read-only finance DB connection forwarded only to `@penge/mcp`                   |
+| `PENGE_CHAT_GITHUB_TOKEN_FILE` / `COPILOT_GITHUB_TOKEN` | logged-in Copilot user | Owner-only (`0400`/`0600`) secret file or explicit GitHub Copilot token          |
+| `PENGE_MCP_REDACT_TEXT`                                 | `0` (in `local`)       | Set to `1` to re-enable heuristic free-text masking locally                      |
+| `PENGE_CHAT_HTTP_HOST` / `PENGE_CHAT_HTTP_PORT`         | `127.0.0.1` / `3000`   | Loopback HTTP listener (`0.0.0.0` only with `PENGE_CHAT_ALLOW_CONTAINER_BIND=1`) |
 
 ## Isolated multi-user mode (`PENGE_CHAT_RUNTIME_MODE=isolated`)
 

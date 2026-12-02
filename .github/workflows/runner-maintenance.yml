@@ -5,7 +5,7 @@
 # `penge-docker-gc.timer` systemd unit on the runner host, which keeps working
 # when the runner itself is wedged (a full disk is exactly when Actions jobs
 # stop running). This workflow is a manual, dry-runnable lever for the legacy
-# Docker VM; it must not run on the rootless Podman NAS runners.
+# Docker VM; it must not run on rootless Podman runners.
 #
 # All third-party actions are pinned to a full commit SHA, with the
 # human-readable version on a trailing comment.

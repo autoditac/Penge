@@ -5,7 +5,7 @@ import { basename, dirname, isAbsolute, normalize } from "node:path";
 import pino, { type Logger } from "pino";
 import { z } from "zod/v3";
 
-import type { ChatConfig } from "./config.js";
+import { isLoopbackHost, type ChatConfig } from "./config.js";
 import {
   AuthenticationError,
   AuthorizationError,
@@ -182,12 +182,14 @@ function assertMutationRequest(
     if (request.headers["sec-fetch-site"] === "cross-site") {
       throw new PengeError("chat/origin_rejected", "request origin is not trusted");
     }
+    const appUrl = new URL(config.publicAppOrigin);
+    const expectedOrigin = appUrl.origin;
     const origin = request.headers.origin;
-    if (
-      origin !== undefined &&
-      origin !== new URL(config.publicAppOrigin).origin &&
-      !isLoopbackOrigin(origin)
-    ) {
+    if (isLoopbackHost(appUrl.hostname)) {
+      if (origin !== undefined && origin !== expectedOrigin && !isLoopbackOrigin(origin)) {
+        throw new PengeError("chat/origin_rejected", "request origin is not trusted");
+      }
+    } else if (origin !== expectedOrigin) {
       throw new PengeError("chat/origin_rejected", "request origin is not trusted");
     }
   } else if (request.headers.origin !== new URL(config.publicAppOrigin).origin) {

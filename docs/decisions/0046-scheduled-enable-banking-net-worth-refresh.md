@@ -14,7 +14,7 @@ even a successful ingestion write does not become visible until dbt rebuilds
 that mart.
 On 2026-09-21 the production mart was still dated 2026-07-25.
 
-The NAS already runs the API and WebUI as root-managed Podman Quadlets.
+The self-hosted server already runs the API and WebUI as root-managed Podman Quadlets.
 The automation therefore needs to reuse the API's write database credentials
 and Enable Banking key without adding secrets to the repository, isolate a
 failing bank connection, avoid overlapping runs, and retain the last validated
@@ -36,7 +36,7 @@ analytics output if dbt fails.
    code, credentials, network, and image publication path.
 2. **An API-internal scheduler** — start a scheduler thread in every API
    process and couple ingestion lifecycle to the HTTP server.
-3. **A NAS checkout running `uv` and dbt from source** — maintain a second
+3. **A host checkout running `uv` and dbt from source** — maintain a second
    deployment path and mutable source checkout on production.
 
 ## Decision
@@ -44,7 +44,7 @@ analytics output if dbt fails.
 We chose **Option 1**.
 
 `penge-refresh-net-worth` runs as a one-shot systemd service inside the
-health-gated API container at 02:17, 08:17, 14:17, and 20:17 local NAS time,
+health-gated API container at 02:17, 08:17, 14:17, and 20:17 local host time,
 with up to 15 minutes of randomized delay and `Persistent=true` catch-up after
 downtime. Executing in the API container guarantees the worker uses the exact
 digest accepted by the API auto-update health check and follows API rollback.
@@ -185,18 +185,18 @@ Rejected because API restarts and horizontal process count would become
 scheduling semantics.
 It would also mix an independently observable batch job with request serving.
 
-### NAS source checkout
+### Host source checkout
 
 Rejected because production currently deploys immutable GHCR images.
 A mutable checkout would require `uv`, Git credentials, dbt dependencies, and a
-second rollback procedure on the NAS.
+second rollback procedure on the server.
 
 ## Links
 
 - [ADR-0040 In-app Enable Banking consent flow](0040-in-app-enable-banking-consent-flow.md)
-- [ADR-0044 Continuous image publishing and NAS auto-deploy](0044-continuous-image-publishing-and-nas-auto-deploy.md)
-- [NAS deploy and rollback runbook](../runbook/nas-deploy.md)
+- [ADR-0044 Continuous image publishing and self-hosted auto-deploy](0044-continuous-image-publishing-and-host-auto-deploy.md)
+- [Self-hosted deploy and rollback runbook](../runbook/host-deploy.md)
 - `src/penge/ops/net_worth_refresh.py`
-- `deploy/nas/penge-net-worth-refresh.{service,timer}`
+- `deploy/host/penge-net-worth-refresh.{service,timer}`
 - Issue #278
 - Issue #285

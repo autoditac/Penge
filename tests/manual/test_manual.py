@@ -27,7 +27,7 @@ runner = CliRunner()
 
 def test_balance_entry_normalises_currency() -> None:
     e = BalanceEntry(
-        entity="Rouven",
+        entity="Alex",
         account_name="DKB Tagesgeld",
         currency="eur",
         as_of=date(2026, 5, 8),
@@ -38,13 +38,13 @@ def test_balance_entry_normalises_currency() -> None:
 
 def test_balance_entry_strips_whitespace_on_names() -> None:
     e = BalanceEntry(
-        entity="  Rouven  ",
+        entity="  Alex  ",
         account_name="\tDKB\n",
         currency="EUR",
         as_of=date(2026, 5, 8),
         balance=Decimal("0"),
     )
-    assert e.entity == "Rouven"
+    assert e.entity == "Alex"
     assert e.account_name == "DKB"
 
 
@@ -62,7 +62,7 @@ def test_balance_entry_rejects_empty_entity() -> None:
 def test_balance_entry_rejects_negative_balance() -> None:
     with pytest.raises(ValueError, match="balance must be >= 0"):
         BalanceEntry(
-            entity="Rouven",
+            entity="Alex",
             account_name="DKB",
             currency="EUR",
             as_of=date(2026, 5, 8),
@@ -74,7 +74,7 @@ def test_balance_entry_rejects_non_finite_balance() -> None:
     for bad in (Decimal("NaN"), Decimal("Infinity"), Decimal("-Infinity")):
         with pytest.raises(ValueError, match="balance must be a finite decimal"):
             BalanceEntry(
-                entity="Rouven",
+                entity="Alex",
                 account_name="DKB",
                 currency="EUR",
                 as_of=date(2026, 5, 8),
@@ -85,7 +85,7 @@ def test_balance_entry_rejects_non_finite_balance() -> None:
 def test_balance_entry_rejects_non_iso_currency() -> None:
     with pytest.raises(ValueError, match="3-letter ISO code"):
         BalanceEntry(
-            entity="Rouven",
+            entity="Alex",
             account_name="DKB",
             currency="EU",
             as_of=date(2026, 5, 8),
@@ -93,7 +93,7 @@ def test_balance_entry_rejects_non_iso_currency() -> None:
         )
     with pytest.raises(ValueError, match="3-letter ISO code"):
         BalanceEntry(
-            entity="Rouven",
+            entity="Alex",
             account_name="DKB",
             currency="EU1",
             as_of=date(2026, 5, 8),
@@ -104,8 +104,8 @@ def test_balance_entry_rejects_non_iso_currency() -> None:
 def test_property_entry_validates_required_fields() -> None:
     with pytest.raises(ValueError, match="property_name must not be empty"):
         PropertyEntry(
-            entity="Rouven",
-            account_name="Nederbyvej 36",
+            entity="Alex",
+            account_name="Eksempelvej 1",
             property_name="",
             currency="DKK",
             as_of=date(2026, 5, 8),
@@ -116,9 +116,9 @@ def test_property_entry_validates_required_fields() -> None:
 def test_property_entry_rejects_negative_valuation() -> None:
     with pytest.raises(ValueError, match="valuation must be >= 0"):
         PropertyEntry(
-            entity="Rouven",
-            account_name="Nederbyvej 36",
-            property_name="Nederbyvej 36 (DK)",
+            entity="Alex",
+            account_name="Eksempelvej 1",
+            property_name="Eksempelvej 1 (DK)",
             currency="DKK",
             as_of=date(2026, 5, 8),
             valuation=Decimal("-100"),
@@ -129,7 +129,7 @@ def test_balance_entry_is_immutable() -> None:
     import dataclasses
 
     e = BalanceEntry(
-        entity="Rouven",
+        entity="Alex",
         account_name="DKB",
         currency="EUR",
         as_of=date(2026, 5, 8),
@@ -159,7 +159,7 @@ def test_cli_add_balance_rejects_invalid_decimal() -> None:
         [
             "add-balance",
             "--entity",
-            "Rouven",
+            "Alex",
             "--account",
             "DKB",
             "--currency",
@@ -178,11 +178,11 @@ def test_cli_mark_property_rejects_bad_currency() -> None:
         [
             "mark-property",
             "--entity",
-            "Rouven",
+            "Alex",
             "--account",
-            "Nederbyvej 36",
+            "Eksempelvej 1",
             "--property",
-            "Nederbyvej 36 (DK)",
+            "Eksempelvej 1 (DK)",
             "--currency",
             "DKKK",
             "--valuation",

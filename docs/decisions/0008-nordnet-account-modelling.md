@@ -51,7 +51,7 @@ analytics marts (#24) all interpret the same data identically.
   computation, but auditing it requires the per-year Nordnet-issued
   `AFKASTSKAT ASK` and `SKATTEINDBETALING ASK` rows to remain
   individually addressable.
-- Multi-owner: PoA accounts (Monika, Carlotta) sit under separate
+- Multi-owner: PoA accounts (spouse and child accounts) sit under separate
   `entity` rows, so account modelling must work with the existing
   `account.entity_id` FK without per-owner branching.
 
@@ -100,7 +100,7 @@ instrument exists per ISO-4217 currency we ever encounter
 
 Rationale:
 
-- Keeps the canonical "what does Rouven hold" query a single union
+- Keeps the canonical "what does an account owner hold" query a single union
   of `holding_snapshot`, with cash and securities side by side.
 - Avoids a new table (Option 3) and the migration cost.
 - Avoids fake account numbers (Option 1) and the artificial

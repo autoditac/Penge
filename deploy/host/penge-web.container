@@ -1,6 +1,6 @@
 # Tracked source of truth for /etc/containers/systemd/penge-web.container
-# on the NAS (penge.eigmueller.de). See docs/decisions/0044 and
-# docs/runbook/nas-deploy.md.
+# on a self-hosted Penge server. See docs/decisions/0044 and
+# docs/runbook/host-deploy.md.
 
 [Unit]
 Description=Penge WebUI

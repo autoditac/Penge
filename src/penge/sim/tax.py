@@ -48,7 +48,7 @@ runner (#31) via ``EntityTaxRegime.capital_gains_effective_rate``.
     gross_projection = project(cfg)
 
     tax_config = TaxConfig(
-        regimes={"rouven": DK_DEFAULT, "frau": DE_DEFAULT},
+        regimes={"alex": DK_DEFAULT, "frau": DE_DEFAULT},
     )
     net_projection = apply_tax(gross_projection, tax_config)
     # net_projection.flows have netted salary and pension accruals
@@ -57,7 +57,7 @@ runner (#31) via ``EntityTaxRegime.capital_gains_effective_rate``.
     from penge.sim.tax import net_pension_drawdown
     net_income = net_pension_drawdown(
         cumulative_pension_eur=Decimal("30000"),
-        entity="rouven",
+        entity="alex",
         tax_config=tax_config,
     )
 

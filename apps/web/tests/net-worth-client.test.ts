@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { fetchAllNetWorthByAccount } from "../src/api/client";
+import { fetchAllNetWorthByAccount, resolveApiBaseUrl } from "../src/api/client";
 
 function jsonResponse(payload: unknown): Response {
   return new Response(JSON.stringify(payload), {
@@ -54,5 +54,22 @@ describe("fetchAllNetWorthByAccount", () => {
     const secondUrl = fetchMock.mock.calls[1]?.[0];
     expect(secondUrl).toBeInstanceOf(URL);
     expect((secondUrl as URL).searchParams.get("offset")).toBe("2");
+  });
+});
+
+describe("resolveApiBaseUrl", () => {
+  it("resolves same-origin against the active browser origin without baking a hostname", () => {
+    expect(resolveApiBaseUrl("same-origin", "https://penge.example.test")).toBe(
+      "https://penge.example.test",
+    );
+  });
+
+  it("preserves explicit URLs and defaults unset values to loopback", () => {
+    expect(resolveApiBaseUrl("http://127.0.0.1:9000", "https://penge.example.test")).toBe(
+      "http://127.0.0.1:9000",
+    );
+    expect(resolveApiBaseUrl(undefined, "https://penge.example.test")).toBe(
+      "http://127.0.0.1:8000",
+    );
   });
 });

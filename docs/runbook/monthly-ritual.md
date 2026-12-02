@@ -180,7 +180,7 @@ valuations:
 just manual-add-balance --entity "Operator A" \
     --account "DKB Tagesgeld" --currency EUR --balance 12345.67
 just manual-mark-property --entity "Operator A" \
-    --account "Nederbyvej 36" --property "Nederbyvej 36 (DK)" \
+    --account "Eksempelvej 1" --property "Eksempelvej 1 (DK)" \
     --currency DKK --valuation 4500000
 ```
 

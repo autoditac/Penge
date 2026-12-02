@@ -10,8 +10,8 @@
 ADR-0027 selected self-hosted CI when the repository was private and GitHub
 Actions billing prevented jobs from starting.
 Penge is now public, so standard GitHub-hosted runners are free.
-The NAS runners share storage with production services and their I/O load
-has delayed CI.
+Self-hosted runners on the application server share storage with production
+services and their I/O load has delayed CI.
 
 ## Decision Drivers
 
@@ -31,7 +31,7 @@ image builds, and release jobs.
 The ECB database import remains self-hosted until its private connectivity
 has a separately reviewed replacement.
 Legacy Docker runner maintenance remains a manual-only operation scoped to
-the old VM label; it must not target NAS Podman runners.
+the old VM label; it must not target production Podman hosts.
 
 This decision supersedes the general CI runner selection in
 [ADR-0027](0027-self-hosted-actions-runner.md) when accepted.
@@ -42,11 +42,11 @@ This decision supersedes the general CI runner selection in
 
 - Standard hosted runners are free for public repositories and provide a fresh
   VM for each job.
-- CI no longer competes with NAS services for CPU or disk I/O.
+- CI no longer competes with self-hosted production services for CPU or disk I/O.
 
 ### Negative
 
-- GitHub-hosted jobs do not have direct access to private NAS services.
+- GitHub-hosted jobs do not have direct access to private home-network services.
 - Private repositories and larger runners can incur charges.
 - The legacy maintenance and database-import workflows still need a compatible
   self-hosted runner when explicitly used.
@@ -62,4 +62,4 @@ continued isolation and capacity management.
 
 - [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions)
 - [Runner maintenance](../runbook/runner-maintenance.md)
-- [Continuous image publishing](0044-continuous-image-publishing-and-nas-auto-deploy.md)
+- [Continuous image publishing](0044-continuous-image-publishing-and-host-auto-deploy.md)

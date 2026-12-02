@@ -8,7 +8,7 @@
 ## Context and Problem Statement
 
 The parent feature (#341) adds a private Ask Penge chat across separate architecture, MCP, backend, WebUI, and infrastructure workstreams.
-The infrastructure work must define a reproducible NAS boundary without guessing contracts that belong to #343–#346 or exposing a partially integrated service.
+The infrastructure work must define a reproducible self-hosted boundary without guessing contracts that belong to #343–#346 or exposing a partially integrated service.
 
 The foundational security decision is reserved as ADR-0053 by #345.
 This ADR covers only the deployment boundary and remains proposed until those contracts and authorized acceptance evidence exist.
@@ -58,7 +58,7 @@ Production activation still requires the ADR-0005 owner decision or removal of t
 
 - The repository cannot accidentally install or start an unresolved chat unit.
 - Public routes remain closed while deployment contracts are unresolved.
-- Image, secret, dedicated-database, identity, and approval boundaries are reviewable before NAS changes.
+- Image, secret, dedicated-database, identity, and approval boundaries are reviewable before production server changes.
 - Later integration failures become explicit CI/readiness failures instead of permissive defaults.
 
 ### Negative

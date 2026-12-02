@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).parents[2]
-NAS = ROOT / "deploy" / "nas"
+HOST = ROOT / "deploy" / "host"
 SSH_KEYGEN = Path("/usr/bin/ssh-keygen")
 CHAT_APP_PRESENT = (ROOT / "apps" / "chat" / "package.json").exists()
 CONTRACT_TEMPLATES = (
@@ -25,7 +25,7 @@ CONTRACT_TEMPLATES = (
 )
 DEPLOYMENT_TIME_TOKENS = {"@@CHAT_IMAGE_DIGEST@@", "@@CONTRACT_ENV_SHA256@@"}
 CONTRACTS_RESOLVED = not any(
-    set(re.findall(r"@@[A-Z0-9_]+@@", (NAS / name).read_text())) - DEPLOYMENT_TIME_TOKENS
+    set(re.findall(r"@@[A-Z0-9_]+@@", (HOST / name).read_text())) - DEPLOYMENT_TIME_TOKENS
     for name in CONTRACT_TEMPLATES
 )
 CONTRACT_REPLACEMENTS = {
@@ -57,7 +57,7 @@ CONTRACT_REPLACEMENTS = {
 
 
 def _read(name: str) -> str:
-    return (NAS / name).read_text()
+    return (HOST / name).read_text()
 
 
 def _resolved_contract_environment() -> str:
@@ -68,7 +68,7 @@ def _resolved_contract_environment() -> str:
 
 
 def test_unresolved_chat_contract_is_non_deployable() -> None:
-    validator = NAS / "validate-private-ask-chat.sh"
+    validator = HOST / "validate-private-ask-chat.sh"
 
     seam = subprocess.run(  # noqa: S603  # Repository-owned validator under test.
         [validator, "--seam"],
@@ -107,7 +107,7 @@ def test_unresolved_chat_contract_is_non_deployable() -> None:
         assert "PENGE_CHAT_IMAGE_DIGEST must be an exact 64-character digest" in ready.stderr
         assert contracted.returncode != 0
         assert "deployment blocked by unresolved contracts" in contracted.stderr
-        assert not (NAS / "penge-chat.container").exists()
+        assert (HOST / "penge-chat.container").exists()
 
 
 def test_quadlet_template_is_rootless_immutable_and_has_no_published_port() -> None:
@@ -158,83 +158,218 @@ def test_quadlet_has_only_versioned_secrets_and_no_transcript_volume() -> None:
         )
 
 
-def test_live_nginx_fails_closed_on_only_bounded_ask_paths() -> None:
-    nginx = _read("penge.eigmueller.de.conf")
+def test_live_nginx_gates_local_ask_api_and_blocks_multiuser_oauth() -> None:
+    nginx = _read("penge.nginx.conf")
 
     assert "location /ask {" not in nginx
     assert nginx.count("location = /ask {") == 1
+    assert nginx.count("location @penge_ask_sign_in {") == 1
     assert nginx.count("location ^~ /ask/ {") == 1
+    assert nginx.count("location ^~ /ask/api/oauth/ {") == 1
+    assert nginx.count("location ^~ /ask/api/ {") == 1
     assert "proxy_pass http://127.0.0.1:8123" not in nginx
+    assert "unix:" not in nginx
     closed = "        access_log off;\n        error_log /dev/null emerg;\n        return 404;\n"
-    assert f"location = /ask {{\n{closed}" in nginx
+    assert f"location ^~ /ask/api/oauth/ {{\n{closed}" in nginx
     assert f"location ^~ /ask/ {{\n{closed}" in nginx
+    assert (
+        "location @penge_ask_sign_in {\n"
+        "        access_log off;\n"
+        "        error_log /dev/null emerg;\n"
+        "        absolute_redirect off;\n"
+        "        return 302 /oauth2/sign_in?rd=%2Fask;\n"
+    ) in nginx
+    assert (
+        "location ^~ /ask/api/ {\n        access_log off;\n        error_log /dev/null emerg;"
+        in nginx
+    )
+    assert "set $penge_ask_spa_uri /ask;" in nginx
+    assert "proxy_pass http://127.0.0.1:8082$penge_ask_spa_uri;" in nginx
 
 
-def _closed_ask_locations() -> str:
-    nginx = _read("penge.eigmueller.de.conf")
-    blocks = re.findall(r"(?m)^    location (?:= /ask|\^~ /ask/) \{\n.*?^    \}\n", nginx, re.S)
-    assert len(blocks) == 2
+def _live_ask_locations() -> str:
+    nginx = _read("penge.nginx.conf")
+    blocks = re.findall(
+        r"(?m)^    location (?:= /_penge_chat_auth|@penge_ask_sign_in|\^~ /ask/api/oauth/"
+        r"|\^~ /ask/api/|\^~ /ask/|= /ask) \{\n.*?^    \}\n",
+        nginx,
+        re.S,
+    )
+    assert len(blocks) == 6
     return "".join(blocks)
+
+
+def _wait_for_nginx_probe(process: subprocess.Popen[bytes], port: int) -> None:
+    deadline = time.monotonic() + 5
+    while True:
+        try:
+            connection = http.client.HTTPConnection("127.0.0.1", port, timeout=1)
+            connection.request("GET", "/probe")
+            assert connection.getresponse().status == 200
+            connection.close()
+            return
+        except OSError:
+            if process.poll() is not None:
+                _, stderr = process.communicate(timeout=5)
+                pytest.fail(f"nginx failed to start: {stderr.decode()}")
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.05)
 
 
 @pytest.mark.skipif(shutil.which("nginx") is None, reason="nginx binary is unavailable")
 @pytest.mark.parametrize(
-    "path",
+    ("path", "expected_status", "expected_location"),
     [
-        "/ask/api/oauth/github/callback?code=synthetic_code&state=synthetic_state",
-        "/ask?code=synthetic_code&state=synthetic_state",
-        "//ask/api/oauth/github/callback?code=synthetic_code&state=synthetic_state",
+        ("/ask?code=synthetic_code&state=synthetic_state", 302, "/oauth2/sign_in?rd=%2Fask"),
+        ("/ask/oauth/github/callback?code=synthetic_code&state=synthetic_state", 404, None),
+        ("/ask/api/oauth/github/callback?code=synthetic_code&state=synthetic_state", 404, None),
+        ("//ask/api/oauth/github/callback?code=synthetic_code&state=synthetic_state", 404, None),
+        ("/ask/api/v1/chat?code=synthetic_code&state=synthetic_state", 401, None),
     ],
 )
-def test_closed_ask_route_never_logs_late_oauth_callback(tmp_path: Path, path: str) -> None:
+def test_live_ask_routes_never_log_late_oauth_callback(
+    tmp_path: Path, path: str, expected_status: int, expected_location: str | None
+) -> None:
+    class RejectAuthHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(401)
+            self.end_headers()
+
+        def log_message(self, _format: str, *_args: object) -> None:
+            pass
+
     nginx = shutil.which("nginx")
     assert nginx is not None
     (tmp_path / "logs").mkdir()
     (tmp_path / "probe").write_text("ok")
     access_log = tmp_path / "access.log"
     error_log = tmp_path / "error.log"
-    with socket.socket() as listener:
+    with (
+        ThreadingHTTPServer(("127.0.0.1", 0), RejectAuthHandler) as auth,
+        socket.socket() as listener,
+    ):
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
-    config = tmp_path / "nginx.conf"
-    config.write_text(
-        f"daemon off;\nmaster_process off;\npid {tmp_path}/nginx.pid;\n"
-        f"error_log {error_log} info;\nevents {{}}\nhttp {{\n"
-        f"access_log {access_log};\nserver {{\nlisten 127.0.0.1:{port};\n"
-        f"location = /probe {{ root {tmp_path}; }}\n{_closed_ask_locations()}}}\n}}\n"
-    )
-    process = subprocess.Popen(  # noqa: S603  # Located nginx binary with synthetic config.
-        [nginx, "-p", str(tmp_path), "-c", str(config)],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.PIPE,
-    )
-    try:
-        deadline = time.monotonic() + 5
-        while True:
-            try:
-                connection = http.client.HTTPConnection("127.0.0.1", port, timeout=1)
-                connection.request("GET", "/probe")
-                assert connection.getresponse().status == 200
-                connection.close()
-                break
-            except OSError:
-                if process.poll() is not None:
-                    _, stderr = process.communicate(timeout=5)
-                    pytest.fail(f"nginx failed to start: {stderr.decode()}")
-                if time.monotonic() >= deadline:
-                    raise
-                time.sleep(0.05)
-        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-        connection.request("GET", path)
-        response = connection.getresponse()
-        assert response.status == 404
-        response.read()
-        connection.close()
-    finally:
-        process.terminate()
-        process.communicate(timeout=5)
+        listener.close()
+        auth_thread = threading.Thread(target=auth.serve_forever, daemon=True)
+        auth_thread.start()
+        locations = _live_ask_locations().replace("127.0.0.1:4180", f"127.0.0.1:{auth.server_port}")
+        config = tmp_path / "nginx.conf"
+        config.write_text(
+            f"daemon off;\nmaster_process off;\npid {tmp_path}/nginx.pid;\n"
+            f"error_log {error_log} info;\nevents {{}}\nhttp {{\n"
+            f"access_log {access_log};\nserver {{\nlisten 127.0.0.1:{port};\n"
+            f"location /oauth2/ {{ return 200; }}\n"
+            f"location = /oauth2/auth {{ return 401; }}\n"
+            f"location = /probe {{ root {tmp_path}; }}\n{locations}}}\n}}\n"
+        )
+        process = subprocess.Popen(  # noqa: S603  # Located nginx binary with synthetic config.
+            [nginx, "-p", str(tmp_path), "-c", str(config)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+        )
+        try:
+            _wait_for_nginx_probe(process, port)
+            connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            connection.request("GET", path)
+            response = connection.getresponse()
+            assert response.status == expected_status
+            if expected_location is not None:
+                assert response.getheader("Location") == expected_location
+            response.read()
+            connection.close()
+        finally:
+            process.terminate()
+            process.communicate(timeout=5)
+            auth.shutdown()
+            auth_thread.join(timeout=5)
 
     assert "/probe" in access_log.read_text()
+    logs = access_log.read_text() + error_log.read_text()
+    assert "synthetic_code" not in logs
+    assert "synthetic_state" not in logs
+
+
+@pytest.mark.skipif(shutil.which("nginx") is None, reason="nginx binary is unavailable")
+def test_live_authenticated_ask_strips_callback_query_before_webui_upstream(
+    tmp_path: Path,
+) -> None:
+    seen_webui_paths: list[str] = []
+
+    class AllowAuthHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(204)
+            self.send_header("X-Auth-Request-User", "synthetic-user")
+            self.send_header("X-Auth-Request-Email", "synthetic@example.test")
+            self.end_headers()
+
+        def log_message(self, _format: str, *_args: object) -> None:
+            pass
+
+    class WebUiHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            seen_webui_paths.append(self.path)
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"ask-spa")
+
+        def log_message(self, _format: str, *_args: object) -> None:
+            pass
+
+    nginx = shutil.which("nginx")
+    assert nginx is not None
+    (tmp_path / "logs").mkdir()
+    (tmp_path / "probe").write_text("ok")
+    access_log = tmp_path / "access.log"
+    error_log = tmp_path / "error.log"
+    with (
+        ThreadingHTTPServer(("127.0.0.1", 0), AllowAuthHandler) as auth,
+        ThreadingHTTPServer(("127.0.0.1", 0), WebUiHandler) as webui,
+        socket.socket() as listener,
+    ):
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+        listener.close()
+        auth_thread = threading.Thread(target=auth.serve_forever, daemon=True)
+        webui_thread = threading.Thread(target=webui.serve_forever, daemon=True)
+        auth_thread.start()
+        webui_thread.start()
+        locations = (
+            _live_ask_locations()
+            .replace("127.0.0.1:4180", f"127.0.0.1:{auth.server_port}")
+            .replace("127.0.0.1:8082", f"127.0.0.1:{webui.server_port}")
+        )
+        config = tmp_path / "nginx.conf"
+        config.write_text(
+            f"daemon off;\nmaster_process off;\npid {tmp_path}/nginx.pid;\n"
+            f"error_log {error_log} info;\nevents {{}}\nhttp {{\n"
+            f"access_log {access_log};\nserver {{\nlisten 127.0.0.1:{port};\n"
+            f"location = /probe {{ root {tmp_path}; }}\n{locations}}}\n}}\n"
+        )
+        process = subprocess.Popen(  # noqa: S603  # Located nginx binary with synthetic config.
+            [nginx, "-p", str(tmp_path), "-c", str(config)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+        )
+        try:
+            _wait_for_nginx_probe(process, port)
+            connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            connection.request("GET", "/ask?code=synthetic_code&state=synthetic_state")
+            response = connection.getresponse()
+            assert response.status == 200
+            assert response.getheader("Referrer-Policy") == "no-referrer"
+            assert response.read() == b"ask-spa"
+            connection.close()
+        finally:
+            process.terminate()
+            process.communicate(timeout=5)
+            auth.shutdown()
+            webui.shutdown()
+            auth_thread.join(timeout=5)
+            webui_thread.join(timeout=5)
+
+    assert seen_webui_paths == ["/ask"]
     logs = access_log.read_text() + error_log.read_text()
     assert "synthetic_code" not in logs
     assert "synthetic_state" not in logs
@@ -450,20 +585,24 @@ def test_architecture_contract_is_exact_but_activation_remains_unresolved() -> N
 
 
 def test_no_chat_mcp_or_runtime_listener_is_publicly_configured() -> None:
-    public_config = "\n".join(
+    isolated_config = "\n".join(
         (
-            _read("penge.eigmueller.de.conf"),
+            _read("penge.nginx.conf"),
             _read("penge-chat.container.in"),
             _read("penge-chat.nginx.conf.in"),
         )
     )
+    local_quadlet = _read("penge-chat.container")
 
-    published = re.findall(r"^PublishPort=(.+)$", public_config, re.MULTILINE)
+    published = re.findall(r"^PublishPort=(.+)$", isolated_config, re.MULTILINE)
     assert not published
-    assert "0.0.0.0:" not in public_config
-    assert "[::]:" not in public_config
-    assert "mcp_pass" not in public_config.lower()
-    assert "copilot-runtime" not in public_config.lower()
+    local_published = re.findall(r"^PublishPort=(.+)$", local_quadlet, re.MULTILINE)
+    assert local_published == ["127.0.0.1:8002:3000"]
+    for content in (isolated_config, local_quadlet):
+        assert "0.0.0.0:" not in content
+        assert "[::]:" not in content
+        assert "mcp_pass" not in content.lower()
+        assert "copilot-runtime" not in content.lower()
 
 
 def test_ci_keeps_seam_gate_until_an_attested_digest_is_wired() -> None:
@@ -480,19 +619,20 @@ def _write_executable(path: Path, content: str) -> None:
 
 def _ready_validator_fixture(tmp_path: Path) -> tuple[Path, dict[str, str]]:
     repo = tmp_path / "ready-repo"
-    nas = repo / "deploy" / "nas"
+    host = repo / "deploy" / "host"
     chat = repo / "apps" / "chat"
     workflows = repo / ".github" / "workflows"
-    nas.mkdir(parents=True)
+    host.mkdir(parents=True)
     chat.mkdir(parents=True)
     workflows.mkdir(parents=True)
 
     for name in (
         "validate-private-ask-chat.sh",
         "install-private-ask-chat-quadlet.sh",
-        "penge.eigmueller.de.conf",
+        "penge-chat.container",
+        "penge.nginx.conf",
     ):
-        shutil.copy2(NAS / name, nas / name)
+        shutil.copy2(HOST / name, host / name)
 
     quadlet = _read("penge-chat.container.in")
     quadlet_replacements = {
@@ -520,7 +660,7 @@ def _ready_validator_fixture(tmp_path: Path) -> tuple[Path, dict[str, str]]:
     }
     for token, value in quadlet_replacements.items():
         quadlet = quadlet.replace(token, value)
-    (nas / "penge-chat.container.in").write_text(quadlet)
+    (host / "penge-chat.container.in").write_text(quadlet)
 
     nginx = _read("penge-chat.nginx.conf.in")
     nginx_replacements = {
@@ -535,7 +675,7 @@ def _ready_validator_fixture(tmp_path: Path) -> tuple[Path, dict[str, str]]:
     }
     for token, value in nginx_replacements.items():
         nginx = nginx.replace(token, value)
-    (nas / "penge-chat.nginx.conf.in").write_text(nginx)
+    (host / "penge-chat.nginx.conf.in").write_text(nginx)
 
     database = _read("penge-chat-db-role.sql.in")
     database_replacements = {
@@ -549,9 +689,9 @@ def _ready_validator_fixture(tmp_path: Path) -> tuple[Path, dict[str, str]]:
     }
     for token, value in database_replacements.items():
         database = database.replace(token, value)
-    (nas / "penge-chat-db-role.sql.in").write_text(database)
+    (host / "penge-chat-db-role.sql.in").write_text(database)
 
-    (nas / "private-ask-chat.contract.env.in").write_text(_resolved_contract_environment())
+    (host / "private-ask-chat.contract.env.in").write_text(_resolved_contract_environment())
 
     (chat / "package.json").write_text('{"dependencies":{"@github/copilot-sdk":"1.0.16"}}\n')
     (repo / "pnpm-lock.yaml").write_text(
@@ -580,7 +720,7 @@ packages:
     for name in ("ci.yml", "release.yml"):
         (workflows / name).write_text("matrix:\n  app: [web, api, chat]\n")
 
-    return nas / "validate-private-ask-chat.sh", {
+    return host / "validate-private-ask-chat.sh", {
         **os.environ,
         "PENGE_CHAT_IMAGE_DIGEST": "b" * 64,
     }
@@ -1239,10 +1379,10 @@ def _sha256(path: Path) -> str:
 
 
 def _write_approval_manifest(repo: Path, home: Path, digest: str) -> Path:
-    nas = repo / "deploy" / "nas"
+    host = repo / "deploy" / "host"
     contract_dir = home / ".config" / "penge"
     contract = contract_dir / "private-ask-chat.contract.env"
-    template = nas / "penge-chat.container.in"
+    template = host / "penge-chat.container.in"
     contract_hash = _sha256(contract)
     rendered = (
         template.read_text()
@@ -1264,11 +1404,11 @@ def _write_approval_manifest(repo: Path, home: Path, digest: str) -> Path:
                 f"contract_env_sha256={contract_hash}",
                 f"quadlet_template_sha256={_sha256(template)}",
                 (f"rendered_quadlet_sha256={hashlib.sha256(rendered.encode()).hexdigest()}"),
-                f"nginx_template_sha256={_sha256(nas / 'penge-chat.nginx.conf.in')}",
-                f"database_template_sha256={_sha256(nas / 'penge-chat-db-role.sql.in')}",
+                f"nginx_template_sha256={_sha256(host / 'penge-chat.nginx.conf.in')}",
+                f"database_template_sha256={_sha256(host / 'penge-chat-db-role.sql.in')}",
                 (
                     "contract_env_template_sha256="
-                    f"{_sha256(nas / 'private-ask-chat.contract.env.in')}"
+                    f"{_sha256(host / 'private-ask-chat.contract.env.in')}"
                 ),
                 "",
             )
@@ -1298,11 +1438,11 @@ def _write_approval_manifest(repo: Path, home: Path, digest: str) -> Path:
 
 def _installer_fixture(tmp_path: Path, *, resolved: bool) -> tuple[Path, dict[str, str]]:
     repo = tmp_path / "repo"
-    nas = repo / "deploy" / "nas"
+    host = repo / "deploy" / "host"
     fake_bin = tmp_path / "bin"
     home = tmp_path / "home"
     contract_dir = home / ".config" / "penge"
-    nas.mkdir(parents=True)
+    host.mkdir(parents=True)
     fake_bin.mkdir()
     contract_dir.mkdir(parents=True)
 
@@ -1312,8 +1452,8 @@ def _installer_fixture(tmp_path: Path, *, resolved: bool) -> tuple[Path, dict[st
         "penge-chat.nginx.conf.in",
         "private-ask-chat.contract.env.in",
     ):
-        shutil.copy2(NAS / name, nas / name)
-    installer = nas / "install-private-ask-chat-quadlet.sh"
+        shutil.copy2(HOST / name, host / name)
+    installer = host / "install-private-ask-chat-quadlet.sh"
     reviewer_key = repo / "synthetic-reviewer"
     subprocess.run(  # noqa: S603  # Fixed system SSH key generator for synthetic data.
         [SSH_KEYGEN, "-q", "-t", "ed25519", "-N", "", "-f", reviewer_key],
@@ -1336,7 +1476,7 @@ def _installer_fixture(tmp_path: Path, *, resolved: bool) -> tuple[Path, dict[st
         socket_dir = tmp_path / "socket"
         socket_dir.mkdir()
         socket_dir.chmod(0o2750)
-        nginx_template = nas / "penge-chat.nginx.conf.in"
+        nginx_template = host / "penge-chat.nginx.conf.in"
         nginx_template.write_text(
             nginx_template.read_text().replace("@@CHAT_SOCKET_HOST_DIR@@", str(socket_dir))
         )
@@ -1365,8 +1505,8 @@ def _installer_fixture(tmp_path: Path, *, resolved: bool) -> tuple[Path, dict[st
         }
         for token, value in replacements.items():
             template = template.replace(token, value)
-    (nas / "penge-chat.container.in").write_text(template)
-    contract_template = nas / "private-ask-chat.contract.env.in"
+    (host / "penge-chat.container.in").write_text(template)
+    contract_template = host / "private-ask-chat.contract.env.in"
     if resolved:
         contract_template.write_text(_resolved_contract_environment())
     contract = contract_dir / "private-ask-chat.contract.env"
@@ -1518,13 +1658,13 @@ def test_installer_rejects_locally_rehashed_unsigned_approval(tmp_path: Path) ->
     repo = installer.parents[2]
     home = Path(env["HOME"])
     contract = home / ".config" / "penge" / "private-ask-chat.contract.env"
-    contract_template = repo / "deploy" / "nas" / "private-ask-chat.contract.env.in"
+    contract_template = repo / "deploy" / "host" / "private-ask-chat.contract.env.in"
     approval = home / ".config" / "penge" / "private-ask-chat.approval.manifest"
     changed_contract = f"{contract.read_text()}PENGE_SYNTHETIC_REVIEW_BYPASS=true\n"
     contract.write_text(changed_contract)
     contract_template.write_text(changed_contract)
     contract_hash = _sha256(contract)
-    quadlet = repo / "deploy" / "nas" / "penge-chat.container.in"
+    quadlet = repo / "deploy" / "host" / "penge-chat.container.in"
     rendered = (
         quadlet.read_text()
         .replace("@@CHAT_IMAGE_DIGEST@@", digest)
@@ -1683,8 +1823,8 @@ def test_installer_invalidates_stale_artifact_and_digest_approval(tmp_path: Path
         env=env,
         text=True,
     )
-    contract.write_text((repo / "deploy" / "nas" / "private-ask-chat.contract.env.in").read_text())
-    template = repo / "deploy" / "nas" / "penge-chat.container.in"
+    contract.write_text((repo / "deploy" / "host" / "private-ask-chat.contract.env.in").read_text())
+    template = repo / "deploy" / "host" / "penge-chat.container.in"
     template.write_text(f"{template.read_text()}# changed after approval\n")
     changed_template = subprocess.run(  # noqa: S603  # Temporary installer copy under test.
         [installer, digest],

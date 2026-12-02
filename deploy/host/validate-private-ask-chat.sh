@@ -8,11 +8,12 @@ if [[ $mode != "--seam" && $mode != "--ready" ]]; then
 fi
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-quadlet="$root/deploy/nas/penge-chat.container.in"
-nginx_template="$root/deploy/nas/penge-chat.nginx.conf.in"
-db_template="$root/deploy/nas/penge-chat-db-role.sql.in"
-contract_env_template="$root/deploy/nas/private-ask-chat.contract.env.in"
-nginx_live="$root/deploy/nas/penge.eigmueller.de.conf"
+quadlet="$root/deploy/host/penge-chat.container.in"
+local_quadlet="$root/deploy/host/penge-chat.container"
+nginx_template="$root/deploy/host/penge-chat.nginx.conf.in"
+db_template="$root/deploy/host/penge-chat-db-role.sql.in"
+contract_env_template="$root/deploy/host/private-ask-chat.contract.env.in"
+nginx_live="$root/deploy/host/penge.nginx.conf"
 
 fail() {
   echo "deployment blocked: $*" >&2
@@ -59,6 +60,7 @@ validate_containerfile_bases() {
 
 for path in \
   "$quadlet" \
+  "$local_quadlet" \
   "$nginx_template" \
   "$db_template" \
   "$contract_env_template" \
@@ -66,8 +68,28 @@ for path in \
   [[ -r $path ]] || fail "missing deployment seam $path"
 done
 
-[[ ! -e "$root/deploy/nas/penge-chat.container" ]] \
-  || fail "deployable chat Quadlet must not be tracked"
+grep -q '^Environment=PENGE_CHAT_RUNTIME_MODE=local$' "$local_quadlet" \
+  || fail "tracked host chat Quadlet must stay in single-owner local mode"
+grep -q '^PublishPort=127\.0\.0\.1:8002:3000$' "$local_quadlet" \
+  || fail "tracked host chat Quadlet must publish loopback-only 127.0.0.1:8002:3000"
+grep -q '^ReadOnly=true$' "$local_quadlet" \
+  || fail "tracked host chat Quadlet must run with ReadOnly=true"
+grep -q '^NoNewPrivileges=true$' "$local_quadlet" \
+  || fail "tracked host chat Quadlet must set NoNewPrivileges=true"
+grep -q '^DropCapability=all$' "$local_quadlet" \
+  || fail "tracked host chat Quadlet must set DropCapability=all"
+grep -q '^Volume=/var/lib/penge/chat/sim:/data/sim:ro$' "$local_quadlet" \
+  || fail "tracked host chat Quadlet must mount scenario inputs read-only"
+grep -q '^Volume=/var/lib/penge/chat/tax:/data/tax:ro$' "$local_quadlet" \
+  || fail "tracked host chat Quadlet must mount tax inputs read-only"
+grep -q '^Environment=PENGE_CHAT_MCP_SIM_INPUTS_DIR=/data/sim$' "$local_quadlet" \
+  || fail "tracked host chat Quadlet must set PENGE_CHAT_MCP_SIM_INPUTS_DIR=/data/sim"
+grep -q '^Environment=PENGE_CHAT_MCP_TAX_INPUTS_DIR=/data/tax$' "$local_quadlet" \
+  || fail "tracked host chat Quadlet must set PENGE_CHAT_MCP_TAX_INPUTS_DIR=/data/tax"
+if grep -Eq 'PENGE_CHAT_RUNTIME_MODE=isolated|penge_chat_oauth|PENGE_CHAT_MIGRATION_DATABASE_URL_FILE' \
+  "$local_quadlet"; then
+  fail "tracked host chat Quadlet must not activate isolated multi-user OAuth contracts"
+fi
 
 if grep -Eq 'Image=.*:(main|latest)([[:space:]]|$)|AutoUpdate=registry' "$quadlet"; then
   fail "chat image must be immutable and must not auto-update by tag"
@@ -96,18 +118,105 @@ fi
 if grep -Eiq '^[[:space:]]*\[Install\][[:space:]]*(#.*)?$' "$quadlet"; then
   fail "chat Quadlet must not enable boot activation during generation"
 fi
-grep -q 'systemctl --user daemon-reload' "$root/deploy/nas/install-private-ask-chat-quadlet.sh"
+grep -q 'systemctl --user daemon-reload' "$root/deploy/host/install-private-ask-chat-quadlet.sh"
 if grep -Eq 'sudo|/etc/containers/systemd|systemctl daemon-reload' \
-  "$root/deploy/nas/install-private-ask-chat-quadlet.sh"; then
+  "$root/deploy/host/install-private-ask-chat-quadlet.sh"; then
   fail "chat installer must remain rootless"
 fi
 
 grep -q 'location = /ask {' "$nginx_live"
+grep -q 'location @penge_ask_sign_in {' "$nginx_live"
 grep -q 'location ^~ /ask/ {' "$nginx_live"
+grep -q 'location ^~ /ask/api/oauth/ {' "$nginx_live"
+grep -q 'location ^~ /ask/api/ {' "$nginx_live"
 if grep -Eq 'proxy_pass http://(127\.0\.0\.1:8123|unix:.*chat\.sock)' "$nginx_live"; then
-  fail "live nginx must not activate the unresolved chat upstream"
+  fail "live nginx must not activate the unresolved isolated chat socket upstream"
 fi
-grep -q 'return 404;' "$nginx_live"
+if ! awk '
+  /^    location (= \/_penge_chat_auth|@penge_ask_sign_in|\^~ \/ask\/api\/oauth\/|\^~ \/ask\/api\/|\^~ \/ask\/|= \/ask) \{$/ {
+    routes++
+    in_route = 1
+    if ($0 ~ /\/ask\/api\/ \{$/) {
+      route_kind = "chat_api"
+    } else if ($0 ~ /\/ask\/api\/oauth\/|\^~ \/ask\/ \{$/) {
+      route_kind = "oauth_closed"
+    } else if ($0 ~ /@penge_ask_sign_in/) {
+      route_kind = "ask_signin"
+    } else if ($0 ~ /= \/ask \{$/) {
+      route_kind = "ask_spa"
+    } else {
+      route_kind = "other"
+    }
+    disabled = 0
+    error_disabled = 0
+    returned_404 = 0
+    safe_signin = 0
+    chat_auth = 0
+    safe_error_page = 0
+    stripped_spa_uri = 0
+    no_referrer = 0
+    next
+  }
+  in_route && /^    }$/ {
+    if (disabled != 1 || error_disabled != 1) unsafe = 1
+    if (route_kind == "oauth_closed" && returned_404 != 1) unsafe = 1
+    if (route_kind == "ask_signin" && safe_signin != 1) unsafe = 1
+    if (route_kind == "ask_spa" && (chat_auth != 1 || safe_error_page != 1 || stripped_spa_uri != 1 || no_referrer != 1)) unsafe = 1
+    in_route = 0
+    next
+  }
+  in_route && /^[[:space:]]*#/ { next }
+  in_route && /access_log/ {
+    if ($0 ~ /^[[:space:]]*access_log[[:space:]]+off;[[:space:]]*$/) {
+      disabled++
+    } else {
+      unsafe = 1
+    }
+  }
+  in_route && /error_log/ {
+    if ($0 ~ /^[[:space:]]*error_log[[:space:]]+\/dev\/null[[:space:]]+emerg;[[:space:]]*$/) {
+      error_disabled++
+    } else {
+      unsafe = 1
+    }
+  }
+  in_route && route_kind == "oauth_closed" && /^[[:space:]]*return[[:space:]]+404;[[:space:]]*$/ {
+    returned_404++
+  }
+  in_route && route_kind == "ask_signin" && /^[[:space:]]*return[[:space:]]+302[[:space:]]+\/oauth2\/sign_in\?rd=%2Fask;[[:space:]]*$/ {
+    safe_signin++
+  }
+  in_route && route_kind == "ask_spa" && /^[[:space:]]*auth_request[[:space:]]+\/_penge_chat_auth;[[:space:]]*$/ {
+    chat_auth++
+  }
+  in_route && route_kind == "ask_spa" && /^[[:space:]]*error_page[[:space:]]+401[[:space:]]*=[[:space:]]*@penge_ask_sign_in;[[:space:]]*$/ {
+    safe_error_page++
+  }
+  in_route && route_kind == "ask_spa" && /^[[:space:]]*proxy_pass[[:space:]]+http:\/\/127\.0\.0\.1:8082\$penge_ask_spa_uri;[[:space:]]*$/ {
+    stripped_spa_uri++
+  }
+  in_route && route_kind == "ask_spa" && /^[[:space:]]*add_header[[:space:]]+Referrer-Policy[[:space:]]+"no-referrer"[[:space:]]+always;[[:space:]]*$/ {
+    no_referrer++
+  }
+  in_route && route_kind == "chat_api" && /^[[:space:]]*error_page[[:space:]]/ { unsafe = 1 }
+  END { exit !(routes == 6 && !in_route && !unsafe) }
+' "$nginx_live"; then
+  fail "live nginx must disable Ask logging, block /ask/api/oauth/, and avoid API login redirects"
+fi
+grep -q '^        auth_request /_penge_chat_auth;$' "$nginx_live"
+grep -q '^        proxy_pass http://127.0.0.1:8002/;$' "$nginx_live"
+for cleared_header in \
+  X-Forwarded-User \
+  X-Forwarded-Email \
+  X-Forwarded-Client-Id \
+  X-Login \
+  X-User \
+  x-penge-auth-issuer \
+  x-penge-auth-subject \
+  x-penge-proxy-secret; do
+  grep -q "^        proxy_set_header $cleared_header \"\";$" "$nginx_live" \
+    || fail "live nginx must clear identity header $cleared_header"
+done
 grep -q 'location ^~ /ask/api/ {' "$nginx_template"
 if ! awk '
   /^location (= \/_penge_chat_auth|\^~ \/ask\/api\/) \{$/ {

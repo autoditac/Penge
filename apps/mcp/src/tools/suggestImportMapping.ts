@@ -23,7 +23,7 @@
  * Masking rules apply on the way out: every suggested value and reason
  * passes through `redactText` so IBANs, CPR numbers and long digit
  * runs never leave the process (account numbers routinely appear in
- * Nordnet free-text fields like "Internal from 60109543").
+ * Nordnet free-text fields like "Internal from 99999990").
  */
 
 import { z } from "zod/v3";

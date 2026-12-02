@@ -275,7 +275,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [web, api]
+        app: [web, api, chat]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Buildx
@@ -298,25 +298,109 @@ jobs:
           context: .
           file: apps/${{ matrix.app }}/Containerfile
           push: false
-          # Load the API image into the local daemon so the boot
-          # smoke-test below can run it. Single-platform build, so `load`
+          # Load backend images into the local daemon so the boot
+          # smoke-test below can run them. Single-platform build, so `load`
           # is safe. Web needs no boot test, so skip the extra load there.
-          load: ${{ matrix.app == 'api' }}
+          load: ${{ matrix.app != 'web' }}
           # Build-only verification: BuildKit's default provenance
           # attestation is wasted work here (nothing is published).
           provenance: false
           tags: ${{ env.CI_IMAGE_TAG }}
-      - name: Boot smoke-test (api)
-        if: matrix.app == 'api'
+      - name: Boot smoke-test (${{ matrix.app }})
+        if: matrix.app != 'web'
         # A successful `docker build` does not prove the app can import:
         # runtime dependencies missing from the image only surface when the
-        # process starts. Importing the ASGI app exercises the full import
-        # graph (including the connections router -> Enable Banking client)
-        # without needing a database, so a missing runtime dep fails CI
-        # instead of crash-looping in production. Guards #232.
+        # process starts. Importing the runtime entrypoints exercises the
+        # full dependency graph without needing a live database, so a
+        # missing runtime dep fails CI instead of crash-looping in prod.
         run: |
-          docker run --rm "$CI_IMAGE_TAG" \
-            python -c "import penge.api.app; print('api import OK')"
+          if [[ "${{ matrix.app }}" == "api" ]]; then
+            docker run --rm "$CI_IMAGE_TAG" \
+              python -c "import penge.api.app; print('api import OK')"
+          else
+            docker run --rm --read-only --tmpfs /tmp \
+              -e PENGE_SIM_INPUTS_DIR=/tmp/sim \
+              -e PENGE_TAX_INPUTS_DIR=/tmp/tax \
+              "$CI_IMAGE_TAG" \
+              node --input-type=module -e '
+                import { mkdirSync, writeFileSync } from "node:fs";
+                mkdirSync("/tmp/sim", { recursive: true });
+                mkdirSync("/tmp/tax", { recursive: true });
+                writeFileSync("/tmp/sim/baseline.json", JSON.stringify({
+                  cashflow: {
+                    base_year: 2024,
+                    horizon_years: 10,
+                    inflation_rate: "0.02",
+                    eur_per_dkk: "0.134",
+                    salaries: [{ entity: "person_dk", gross_annual: "80000" }],
+                    contributions: [],
+                    pension_rules: [],
+                  },
+                  tax: {},
+                  goal: { target_annual_eur: "50000" },
+                  return_model: {
+                    asset_returns: { equity: Array.from({ length: 120 }, () => "0.005") },
+                    inflation: { dk: Array.from({ length: 120 }, () => "0.002") },
+                    block_months: 12,
+                    seed: 42,
+                  },
+                  mc: {
+                    n_paths: 20,
+                    asset_weights: { equity: "1" },
+                    initial_portfolio_eur: "200000",
+                  },
+                }));
+                writeFileSync("/tmp/tax/2024.json", JSON.stringify({
+                  fx: { DKK_to_EUR: "0.134", EUR_to_DKK: "7.46" },
+                  dk: {
+                    lager: [{
+                      account_id: "synthetic-dk",
+                      isin: "DK0001234567",
+                      tax_year: 2024,
+                      start_market_value: "100000",
+                      end_market_value: "110000",
+                    }],
+                  },
+                  de: {
+                    vorab: [{
+                      isin: "IE00B4L5Y983",
+                      tax_year: 2024,
+                      classification: "equity",
+                      start_value: "50000",
+                      end_value: "55000",
+                    }],
+                  },
+                }));
+                const [,,,taxMod,scenMod,planMod] = await Promise.all([
+                  import("./apps/chat/dist/src/server.js"),
+                  import("./apps/mcp/dist/server.js"),
+                  import("./apps/mcp/dist/tools/index.js"),
+                  import("./apps/mcp/dist/tools/computeTaxYear.js"),
+                  import("./apps/mcp/dist/tools/runScenario.js"),
+                  import("./apps/mcp/dist/tools/answerPlanningQuestion.js"),
+                ]);
+                const tax = await taxMod.computeTaxYearTool().handler(
+                  { year: 2024, jurisdictions: ["DK", "DE"], currency: "EUR" },
+                );
+                const scen = await scenMod.runScenarioTool().handler({
+                  scenario_type: "work_reduction",
+                  params: { entity: "person_dk", year: 2027, fte_fraction: "0.8" },
+                  monte_carlo: { paths: 20, seed: 42, horizon_years: 10 },
+                });
+                const plan = await planMod.answerPlanningQuestionTool().handler(
+                  { plan_id: "synthetic_household", questions: ["can_we_retire"] },
+                );
+                if (
+                  tax.length !== 2 ||
+                  tax.some((report) => report.line_items.length === 0) ||
+                  Object.keys(scen.baseline.p50).length !== 10 ||
+                  plan.questions.length !== 1
+                ) {
+                  throw new Error("unexpected tool output");
+                }
+                console.log("chat+mcp+python populated calculator smoke OK");
+              '
+          fi
       - name: Remove Buildx builder and build artefacts
         # Scoped to this job's own builder and image only -- never a blanket
         # prune, which would destroy a concurrent job's cache. Keyed on the
@@ -361,6 +445,10 @@ jobs:
       - gitleaks
       - bootstrap-smoke
       - web-ui
+      - mcp
+      - chat
+      - chat-feasibility
+      - chat-migrations
       - container-images
       - alembic-roundtrip
       - pytest
@@ -382,7 +470,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [web, api]
+        app: [web, api, chat]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Buildx

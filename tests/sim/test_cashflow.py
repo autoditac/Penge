@@ -402,9 +402,9 @@ class TestHouseholdScenario:
             inflation_rate=Decimal("0.025"),
             eur_per_dkk=Decimal("0.134"),
             salaries=(
-                # Rouven: 800k DKK gross
+                # Alex: 800k DKK gross
                 SalaryRule(
-                    entity="rouven",
+                    entity="alex",
                     currency="DKK",
                     gross_annual=Decimal("800000"),
                     real_wage_growth=Decimal("0.01"),
@@ -418,9 +418,9 @@ class TestHouseholdScenario:
                 ),
             ),
             contributions=(
-                # Rouven: 15k DKK/month = 180k DKK/year → Nordnet
+                # Alex: 15k DKK/month = 180k DKK/year → Nordnet
                 ContributionRule(
-                    entity="rouven",
+                    entity="alex",
                     currency="DKK",
                     annual=Decimal("180000"),
                     index_to_inflation=True,
@@ -434,9 +434,9 @@ class TestHouseholdScenario:
                 ),
             ),
             pension_rules=(
-                # PFA 21 % of Rouven's gross salary
+                # PFA 21 % of Alex's gross salary
                 PensionAccrualRule(
-                    entity="rouven",
+                    entity="alex",
                     kind="dc_fraction",
                     dc_fraction=Decimal("0.21"),
                     vesting_year=2057,
@@ -455,14 +455,14 @@ class TestHouseholdScenario:
     def test_projection_has_correct_shape(self) -> None:
         proj = project(self._household_config())
         assert len(proj.flows) == 20  # 2 entities * 10 years
-        assert proj.entities() == ["frau", "rouven"]
+        assert proj.entities() == ["alex", "frau"]
         assert proj.years() == list(range(2025, 2035))
 
-    def test_rouven_salary_grows_over_horizon(self) -> None:
+    def test_alex_salary_grows_over_horizon(self) -> None:
         proj = project(self._household_config())
-        rouven = proj.by_entity("rouven")
+        alex = proj.by_entity("alex")
         # Salary should increase every year
-        salaries = [f.gross_salary_eur for f in rouven]
+        salaries = [f.gross_salary_eur for f in alex]
         for i in range(1, len(salaries)):
             assert salaries[i] > salaries[i - 1], f"year {i}: salary did not grow"
 
@@ -473,15 +473,15 @@ class TestHouseholdScenario:
         for i in range(1, len(cumulatives)):
             assert cumulatives[i] > cumulatives[i - 1]
 
-    def test_rouven_dc_pension_fraction_of_salary(self) -> None:
+    def test_alex_dc_pension_fraction_of_salary(self) -> None:
         """DC pension should be ~21 % of gross salary each year."""
         proj = project(self._household_config())
-        rouven = proj.by_entity("rouven")
-        for flow in rouven:
+        alex = proj.by_entity("alex")
+        for flow in alex:
             ratio = flow.pension_accrual_eur / flow.gross_salary_eur
-            assert abs(ratio - Decimal("0.21")) < Decimal("0.001"), (
-                f"year {flow.year}: DC ratio {ratio} deviates from 0.21"
-            )
+            assert abs(ratio - Decimal("0.21")) < Decimal(
+                "0.001"
+            ), f"year {flow.year}: DC ratio {ratio} deviates from 0.21"
 
 
 # ---------------------------------------------------------------------------
@@ -607,13 +607,13 @@ class TestContributionActiveWindow:
         alice = proj.by_entity("alice")
         for f in alice:
             if f.year < 2027:
-                assert f.liquid_contribution_eur == Decimal("0"), (
-                    f"expected no contribution before active_from in {f.year}"
-                )
+                assert f.liquid_contribution_eur == Decimal(
+                    "0"
+                ), f"expected no contribution before active_from in {f.year}"
             else:
-                assert f.liquid_contribution_eur > Decimal("0"), (
-                    f"expected contribution from active_from onwards in {f.year}"
-                )
+                assert f.liquid_contribution_eur > Decimal(
+                    "0"
+                ), f"expected contribution from active_from onwards in {f.year}"
 
     def test_contribution_active_until_only(self) -> None:
         """active_until with no active_from: nonzero up to active_until, zero after."""
@@ -626,13 +626,13 @@ class TestContributionActiveWindow:
         alice = proj.by_entity("alice")
         for f in alice:
             if f.year <= 2026:
-                assert f.liquid_contribution_eur > Decimal("0"), (
-                    f"expected contribution up to active_until in {f.year}"
-                )
+                assert f.liquid_contribution_eur > Decimal(
+                    "0"
+                ), f"expected contribution up to active_until in {f.year}"
             else:
-                assert f.liquid_contribution_eur == Decimal("0"), (
-                    f"expected no contribution after active_until in {f.year}"
-                )
+                assert f.liquid_contribution_eur == Decimal(
+                    "0"
+                ), f"expected no contribution after active_until in {f.year}"
 
 
 class TestPensionAccrualActiveWindow:
@@ -712,19 +712,19 @@ class TestFireScenario:
             horizon_years=15,
             salaries=(
                 SalaryRule(
-                    entity="rouven",
+                    entity="alex",
                     gross_annual=Decimal("80000"),
                     active_until=2029,
                 ),
             ),
             contributions=(
                 ContributionRule(
-                    entity="rouven",
+                    entity="alex",
                     annual=Decimal("15000"),
                     active_until=2029,
                 ),
                 ContributionRule(
-                    entity="rouven",
+                    entity="alex",
                     annual=Decimal("5000"),
                     active_from=2030,
                     active_until=2035,
@@ -732,14 +732,14 @@ class TestFireScenario:
             ),
             pension_rules=(
                 PensionAccrualRule(
-                    entity="rouven",
+                    entity="alex",
                     kind="dc_fraction",
                     dc_fraction=Decimal("0.21"),
                     vesting_year=2039,
                     active_until=2029,
                 ),
                 PensionAccrualRule(
-                    entity="rouven",
+                    entity="alex",
                     kind="annual_eur",
                     annual_eur=Decimal("5000"),
                     vesting_year=2039,
@@ -751,40 +751,40 @@ class TestFireScenario:
 
     def test_salary_stops_after_2029(self) -> None:
         proj = project(self._fire_config())
-        rouven = proj.by_entity("rouven")
-        for f in rouven:
+        alex = proj.by_entity("alex")
+        for f in alex:
             if f.year <= 2029:
                 assert f.gross_salary_eur > Decimal("0"), f"expected salary in {f.year}"
             else:
-                assert f.gross_salary_eur == Decimal("0"), (
-                    f"expected no salary after 2030 in {f.year}"
-                )
+                assert f.gross_salary_eur == Decimal(
+                    "0"
+                ), f"expected no salary after 2030 in {f.year}"
 
     def test_voluntary_pension_contributions_2030_to_2035(self) -> None:
         proj = project(self._fire_config())
-        rouven = proj.by_entity("rouven")
-        for f in rouven:
+        alex = proj.by_entity("alex")
+        for f in alex:
             if 2030 <= f.year <= 2035:
                 assert f.pension_accrual_eur > Decimal("0"), f"expected pension accrual in {f.year}"
             elif f.year > 2035:
-                assert f.pension_accrual_eur == Decimal("0"), (
-                    f"expected no pension accrual after 2035 in {f.year}"
-                )
+                assert f.pension_accrual_eur == Decimal(
+                    "0"
+                ), f"expected no pension accrual after 2035 in {f.year}"
 
     def test_liquid_contribution_phases(self) -> None:
         proj = project(self._fire_config())
-        rouven = proj.by_entity("rouven")
-        salary_phase = [f for f in rouven if f.year <= 2029]
-        voluntary_phase = [f for f in rouven if 2030 <= f.year <= 2035]
-        post_phase = [f for f in rouven if f.year > 2035]
+        alex = proj.by_entity("alex")
+        salary_phase = [f for f in alex if f.year <= 2029]
+        voluntary_phase = [f for f in alex if 2030 <= f.year <= 2035]
+        post_phase = [f for f in alex if f.year > 2035]
         assert all(f.liquid_contribution_eur > Decimal("0") for f in salary_phase)
         assert all(f.liquid_contribution_eur > Decimal("0") for f in voluntary_phase)
         assert all(f.liquid_contribution_eur == Decimal("0") for f in post_phase)
 
     def test_cumulative_pension_never_decreases(self) -> None:
         proj = project(self._fire_config())
-        rouven = proj.by_entity("rouven")
-        cumulatives = [f.cumulative_pension_eur for f in rouven]
+        alex = proj.by_entity("alex")
+        cumulatives = [f.cumulative_pension_eur for f in alex]
         for i in range(1, len(cumulatives)):
             assert cumulatives[i] >= cumulatives[i - 1]
 

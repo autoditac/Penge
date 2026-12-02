@@ -199,7 +199,7 @@ describe("Unix socket service", () => {
         portProbe.close((error) => (error ? reject(error) : done())),
       );
       let template = readFileSync(
-        resolve(process.cwd(), "../../deploy/nas/penge-chat.nginx.conf.in"),
+        resolve(process.cwd(), "../../deploy/host/penge-chat.nginx.conf.in"),
         "utf8",
       );
       for (const [from, to] of Object.entries({

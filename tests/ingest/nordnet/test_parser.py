@@ -403,8 +403,8 @@ def test_parse_holdings_rejects_malformed_isin(tmp_path: Path) -> None:
 
 
 def test_parse_holdings_filename() -> None:
-    account, as_of = parse_holdings_filename("Depotoversigt for kontonummer 60109543, 7.5.2026.csv")
-    assert account == "60109543"
+    account, as_of = parse_holdings_filename("Depotoversigt for kontonummer 99999991, 7.5.2026.csv")
+    assert account == "99999991"
     assert as_of == date(2026, 5, 7)
 
     iso_account, iso_as_of = parse_holdings_filename(

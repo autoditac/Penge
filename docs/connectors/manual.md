@@ -29,16 +29,16 @@ The package installs a `penge-manual` entry point:
 ```bash
 # Cash balance snapshot
 uv run --group db --group manual penge-manual add-balance \
-    --entity Rouven \
+    --entity "Operator A" \
     --account "DKB Tagesgeld" \
     --currency EUR \
     --balance 12345.67
 
 # Real-estate valuation snapshot
 uv run --group db --group manual penge-manual mark-property \
-    --entity Rouven \
-    --account "Nederbyvej 36" \
-    --property "Nederbyvej 36 (DK)" \
+    --entity "Operator A" \
+    --account "Eksempelvej 1" \
+    --property "Eksempelvej 1 (DK)" \
     --currency DKK \
     --valuation 4500000
 ```
@@ -46,10 +46,10 @@ uv run --group db --group manual penge-manual mark-property \
 Or via the `Justfile` recipes:
 
 ```bash
-just manual-add-balance --entity Rouven --account "DKB Tagesgeld" \
+just manual-add-balance --entity "Operator A" --account "DKB Tagesgeld" \
     --currency EUR --balance 12345.67
-just manual-mark-property --entity Rouven --account "Nederbyvej 36" \
-    --property "Nederbyvej 36 (DK)" --currency DKK --valuation 4500000
+just manual-mark-property --entity "Operator A" --account "Eksempelvej 1" \
+    --property "Eksempelvej 1 (DK)" --currency DKK --valuation 4500000
 ```
 
 Both subcommands accept an optional `--as-of YYYY-MM-DD` (defaults to

@@ -8,8 +8,8 @@ Enable Banking's **production** application rejects
 `http://localhost:8765/callback` because production redirect URLs must
 use HTTPS.
 
-Penge runs behind `https://penge.eigmueller.de` (TLS terminated by
-nginx on the NAS, all application routes gated by oauth2-proxy with
+Penge runs behind `https://penge.example.test` (TLS terminated by
+nginx on the self-hosted server, all application routes gated by oauth2-proxy with
 Google OIDC).
 The consent redirect is served from a dedicated **un-gated** path.
 
@@ -25,7 +25,7 @@ bounced to a Google login and the `code` would be lost.
 The callback therefore lives at a single un-gated location:
 
 ```text
-https://penge.eigmueller.de/eb/callback
+https://penge.example.test/eb/callback
 ```
 
 It serves a static landing page only.
@@ -40,11 +40,11 @@ behind the Google login wall.
 
 ## Registering the redirect URL
 
-In the Enable Banking **production** application, add this exact value
-to the allowed redirect URLs:
+In the Enable Banking **production** application, add your deployment's exact
+value to the allowed redirect URLs:
 
 ```text
-https://penge.eigmueller.de/eb/callback
+https://penge.example.test/eb/callback
 ```
 
 The Enable Banking application is shared across all PSD2 connectors, so
@@ -56,12 +56,12 @@ Run the connector CLI from the machine that holds the Enable Banking
 private key (the workstation), passing the hosted callback:
 
 ```fish
-penge-gls link --redirect-url https://penge.eigmueller.de/eb/callback --days 180
+penge-gls link --redirect-url https://penge.example.test/eb/callback --days 180
 # → prints { "consent_url": "...", "authorization_id": "..." }
 ```
 
 1. Open `consent_url` in a browser and approve at the bank.
-2. The bank redirects to `https://penge.eigmueller.de/eb/callback?code=<CODE>&state=...`.
+2. The bank redirects to `https://penge.example.test/eb/callback?code=<CODE>&state=...`.
 3. The callback page shows `<CODE>` with a copy button.
 4. On the CLI machine, exchange it:
 
@@ -81,8 +81,8 @@ redirect URL is identical.
 
 ## nginx configuration
 
-The un-gated location is defined in
-`/etc/nginx/conf.d/penge.eigmueller.de.conf` on the NAS:
+The un-gated location is defined in `deploy/host/penge.nginx.conf`
+(installed to `/etc/nginx/conf.d/` on the self-hosted server):
 
 ```nginx
 location = /eb/callback {
@@ -150,21 +150,21 @@ No. Consent (SCA) is required only the first time and again when the
 stored session expires or is revoked. Normal re-syncs reuse the
 persisted session id.
 
-## Enabling the feature on the NAS
+## Enabling the feature on a self-hosted server
 
 The connections surface is **feature-gated**. The Enable Banking RSA
 private key signs every request, so it must live where the API runs.
-The read-only NAS API ships **without** the key, so the endpoints return
+The read-only server API ships **without** the key, so the endpoints return
 `503` and the UI shows a "disabled in this deployment" note until the
 key is mounted.
 
-To enable on the NAS:
+To enable on the server:
 
 1. Mount the EB private key into the `penge-api` container as a podman
    secret (do **not** bake it into the image):
 
    ```bash
-   podman secret create penge-eb-key 09a4a71a-....pem
+   podman secret create penge-eb-key /secure/path/enablebanking-app-key.pem
    ```
 
    and reference it from the `penge-api.container` quadlet:
@@ -181,20 +181,23 @@ To enable on the NAS:
    `PermissionError: [Errno 13] Permission denied: '/run/secrets/penge-eb-key'`
    in the container log.
 
-2. Set the connection environment on the API container:
+2. Set the connection environment in `/etc/penge/penge-api.env` on the host
+   (referenced via `EnvironmentFile=/etc/penge/penge-api.env`):
 
    ```ini
-   Environment=ENABLEBANKING_APPLICATION_ID=09a4a71a-1646-41e7-97b1-b79eea6e9d8a
-   Environment=ENABLEBANKING_KEY_PATH=/run/secrets/penge-eb-key
-   Environment=PENGE_EB_REDIRECT_URL=https://penge.eigmueller.de/eb/callback
+   ENABLEBANKING_APPLICATION_ID=00000000-0000-0000-0000-000000000000
+   PENGE_EB_REDIRECT_URL=https://penge.example.test/eb/callback
    ```
+
+   (`ENABLEBANKING_KEY_PATH=/run/secrets/penge-eb-key` is already set in
+   `deploy/host/penge-api.container`.)
 
 3. The API also needs a **write** database URL (the connections surface
    writes accounts, transactions, and snapshots), not the read-only
    role used for the analytics marts.
 
 4. Apply the database migration that backs the connections store
-   (`0006_add_bank_connection`). The NAS has no Python/repo, so run
+   (`0006_add_bank_connection`). The server has no Python/repo checkout, so run
    Alembic from a workstation over the SSH tunnel:
 
    ```bash
@@ -219,7 +222,7 @@ The API image installs the `enablebanking` dependency group (pyjwt) — the
 connections router imports the Enable Banking client at module load, so an
 image missing that group crash-loops at startup (`ModuleNotFoundError: No
 module named 'jwt'`). CI boots the built image to guard against this
-(issue #232). If the container *did* crash-loop on the NAS, podman's CNI
+(issue #232). If the container *did* crash-loop on the server, podman's CNI
 backend can leave orphaned `iptables` DNAT rules pointing at dead
 container IPs, so `127.0.0.1:8001` keeps refusing connections even after a
 healthy container is up. Stop the service, delete the stale

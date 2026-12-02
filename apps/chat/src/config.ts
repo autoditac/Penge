@@ -1,12 +1,26 @@
 import { z } from "zod/v3";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, isAbsolute, join, normalize, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { ChatConfigError } from "./errors.js";
 
-const REPO_ROOT = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
+function findRepoRoot(startDir: string): string {
+  let current = resolve(startDir);
+  while (true) {
+    if (existsSync(join(current, "pnpm-workspace.yaml"))) {
+      return current;
+    }
+    const parent = dirname(current);
+    if (parent === current) {
+      return resolve(fileURLToPath(new URL("../../..", import.meta.url)));
+    }
+    current = parent;
+  }
+}
+
+const REPO_ROOT = findRepoRoot(dirname(fileURLToPath(import.meta.url)));
 
 export const HYDRAFUSION_MODEL = "hydrafusion" as const;
 export const AUTO_MODEL = "auto" as const;
@@ -64,6 +78,14 @@ export function isLoopbackHost(hostname: string): boolean {
   return normalized === "127.0.0.1" || normalized === "localhost" || normalized === "::1";
 }
 
+export function isContainerWildcardHost(hostname: string): boolean {
+  const normalized = hostname
+    .trim()
+    .toLowerCase()
+    .replace(/^\[|\]$/g, "");
+  return normalized === "0.0.0.0" || normalized === "::";
+}
+
 const Base64KeySchema = z
   .string()
   .transform((value) => Buffer.from(value, "base64"))
@@ -82,7 +104,8 @@ const KeyringFileSchema = z
 export const ChatConfigSchema = z
   .object({
     runtimeMode: RuntimeModeSchema.default("isolated"),
-    httpHost: z.string().refine(isLoopbackHost, "must be a loopback host"),
+    allowContainerBind: z.boolean().default(false),
+    httpHost: z.string().min(1),
     httpPort: z.number().int().positive().max(65535),
     httpSocketPath: z
       .string()
@@ -119,6 +142,8 @@ export const ChatConfigSchema = z
     mcpRedactText: z.boolean().default(true),
     mcpDuckdbPath: z.string().min(1),
     mcpVaultRoot: z.string().min(1),
+    mcpSimInputsDir: z.string().min(1).optional(),
+    mcpTaxInputsDir: z.string().min(1).optional(),
     mcpLogDir: z.string().min(1),
     databaseUrl: z.string().url(),
     databaseRole: z.literal("penge_chat_oauth"),
@@ -138,7 +163,25 @@ export const ChatConfigSchema = z
     maxConcurrentSessionsPerActor: z.number().int().positive().max(4),
   })
   .superRefine((config, context) => {
+    const allowedContainerWildcard =
+      config.runtimeMode === "local" &&
+      config.allowContainerBind &&
+      isContainerWildcardHost(config.httpHost);
+    if (!isLoopbackHost(config.httpHost) && !allowedContainerWildcard) {
+      context.addIssue({
+        code: "custom",
+        path: ["httpHost"],
+        message: "must be a loopback host",
+      });
+    }
     if (config.runtimeMode === "isolated") {
+      if (config.allowContainerBind) {
+        context.addIssue({
+          code: "custom",
+          path: ["allowContainerBind"],
+          message: "container wildcard bind is forbidden in isolated mode",
+        });
+      }
       if (config.model !== HYDRAFUSION_MODEL) {
         context.addIssue({
           code: "custom",
@@ -339,6 +382,23 @@ function resolveLocalRedactFlag(env: NodeJS.ProcessEnv): boolean {
 }
 
 function resolveLocalGitHubToken(env: NodeJS.ProcessEnv): string | undefined {
+  const tokenFile = env.PENGE_CHAT_GITHUB_TOKEN_FILE?.trim() ?? "";
+  const directToken = env.PENGE_CHAT_GITHUB_TOKEN?.trim() ?? "";
+  if (tokenFile !== "" && directToken !== "") {
+    throw new ChatConfigError(
+      "Set either PENGE_CHAT_GITHUB_TOKEN or PENGE_CHAT_GITHUB_TOKEN_FILE, not both",
+    );
+  }
+  if (tokenFile !== "") {
+    const content = readFileSync(
+      validateSecretPath(tokenFile, "PENGE_CHAT_GITHUB_TOKEN_FILE"),
+      "utf8",
+    ).trim();
+    if (content === "") {
+      throw new ChatConfigError("PENGE_CHAT_GITHUB_TOKEN_FILE must not be empty");
+    }
+    return content;
+  }
   for (const key of [
     "PENGE_CHAT_GITHUB_TOKEN",
     "COPILOT_GITHUB_TOKEN",
@@ -382,6 +442,13 @@ function resolveLocalMcpLaunch(env: NodeJS.ProcessEnv): {
       mcpArgs: [localMcpEntry],
     };
   }
+  const compiledMcpEntry = join(REPO_ROOT, "apps/mcp/dist/index.js");
+  if (existsSync(compiledMcpEntry)) {
+    return {
+      mcpCommand: process.execPath,
+      mcpArgs: [compiledMcpEntry],
+    };
+  }
   return {
     mcpCommand: "pnpm",
     mcpArgs: ["--silent", "--filter", "@penge/mcp", "exec", "tsx", "src/index.ts"],
@@ -394,8 +461,10 @@ function loadLocalConfig(env: NodeJS.ProcessEnv): ChatConfig {
   const financeDb = resolveLocalFinanceDatabase(env);
   const model = env.PENGE_CHAT_MODEL?.trim() || AUTO_MODEL;
   const localGitHubToken = resolveLocalGitHubToken(env);
+  const allowContainerBind = optionalFlag(env, "PENGE_CHAT_ALLOW_CONTAINER_BIND");
   const raw = {
     runtimeMode: "local" as const,
+    allowContainerBind,
     httpHost: env.PENGE_CHAT_HTTP_HOST ?? "127.0.0.1",
     httpPort: integer(env, "PENGE_CHAT_HTTP_PORT", 3000),
     httpSocketPath: env.PENGE_CHAT_HTTP_SOCKET_PATH,
@@ -437,6 +506,14 @@ function loadLocalConfig(env: NodeJS.ProcessEnv): ChatConfig {
       env.PENGE_CHAT_MCP_VAULT_ROOT ??
       env.PENGE_VAULT_ROOT ??
       join(mcpWorkingDirectory, "data/vault"),
+    mcpSimInputsDir:
+      env.PENGE_CHAT_MCP_SIM_INPUTS_DIR ??
+      env.PENGE_SIM_INPUTS_DIR ??
+      join(mcpWorkingDirectory, "data/sim"),
+    mcpTaxInputsDir:
+      env.PENGE_CHAT_MCP_TAX_INPUTS_DIR ??
+      env.PENGE_TAX_INPUTS_DIR ??
+      join(mcpWorkingDirectory, "data/tax"),
     mcpLogDir:
       env.PENGE_CHAT_MCP_LOG_DIR ?? env.PENGE_MCP_LOG_DIR ?? join(mcpWorkingDirectory, "logs/mcp"),
     databaseUrl: financeDb.mcpDatabaseUrl ?? "postgresql://127.0.0.1:5432/penge",
@@ -465,6 +542,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ChatConfig {
   }
   if (runtimeMode === "local") {
     return loadLocalConfig(env);
+  }
+  if (optionalFlag(env, "PENGE_CHAT_ALLOW_CONTAINER_BIND")) {
+    throw new ChatConfigError("PENGE_CHAT_ALLOW_CONTAINER_BIND is forbidden in isolated mode");
   }
 
   const model = env.PENGE_CHAT_MODEL;
@@ -501,6 +581,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ChatConfig {
     mcpRedactText: true,
     mcpDuckdbPath: required(env, "PENGE_CHAT_MCP_DUCKDB_PATH"),
     mcpVaultRoot: required(env, "PENGE_CHAT_MCP_VAULT_ROOT"),
+    ...(env.PENGE_CHAT_MCP_SIM_INPUTS_DIR !== undefined
+      ? { mcpSimInputsDir: env.PENGE_CHAT_MCP_SIM_INPUTS_DIR }
+      : {}),
+    ...(env.PENGE_CHAT_MCP_TAX_INPUTS_DIR !== undefined
+      ? { mcpTaxInputsDir: env.PENGE_CHAT_MCP_TAX_INPUTS_DIR }
+      : {}),
     mcpLogDir: required(env, "PENGE_CHAT_MCP_LOG_DIR"),
     databaseUrl: secretFile(env, "PENGE_CHAT_DATABASE_URL"),
     databaseRole: env.PENGE_CHAT_DATABASE_ROLE ?? "penge_chat_oauth",

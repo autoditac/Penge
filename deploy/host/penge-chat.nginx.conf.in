@@ -1,6 +1,6 @@
-# Non-loadable nginx route template.
+# Non-loadable nginx route template for isolated multi-user chat.
 #
-# Keep this separate from penge.eigmueller.de.conf until #346 and #349 prove
+# Keep this separate from penge.nginx.conf until #346 and #349 prove
 # immutable-subject extraction and the mounted proxy-secret include mechanism.
 # The web SPA owns /ask; only /ask/api/ reaches the chat backend.
 

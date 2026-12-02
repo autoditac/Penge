@@ -166,7 +166,7 @@ function LinkPanel(): React.JSX.Element {
         <TextField
           label="Belongs to"
           value={entityName}
-          placeholder="e.g. Rouven"
+          placeholder="e.g. Alex"
           onChange={(event) => setEntityName(event.target.value)}
           size="small"
           sx={TOUCH_TARGET_FIELD_SX}

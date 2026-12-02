@@ -83,10 +83,17 @@ export function buildMcpServerConfig(
     timeout: config.requestTimeoutMs,
     env: {
       PATH: process.env.PATH ?? "",
+      ...(process.env.PENGE_PYTHON !== undefined ? { PENGE_PYTHON: process.env.PENGE_PYTHON } : {}),
       ...databaseEnv,
       PENGE_MCP_REDACT_TEXT: config.mcpRedactText ? "1" : "0",
       PENGE_DUCKDB_PATH: config.mcpDuckdbPath,
       PENGE_VAULT_ROOT: config.mcpVaultRoot,
+      ...(config.mcpSimInputsDir !== undefined
+        ? { PENGE_SIM_INPUTS_DIR: config.mcpSimInputsDir }
+        : {}),
+      ...(config.mcpTaxInputsDir !== undefined
+        ? { PENGE_TAX_INPUTS_DIR: config.mcpTaxInputsDir }
+        : {}),
       PENGE_MCP_LOG_DIR: config.mcpLogDir,
       PENGE_MCP_ACTOR_ID: auditPseudonym("actor", actorId),
       PENGE_MCP_SESSION_ID: auditPseudonym("session", sessionId),

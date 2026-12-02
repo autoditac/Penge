@@ -8,9 +8,11 @@ on:
       - ".github/workflows/release.yml"
       - "apps/chat/**"
       - "apps/mcp/**"
-      - "deploy/nas/**"
+      - "deploy/host/**"
       - "docs/decisions/0054-private-ask-chat-deployment.md"
+      - "docs/decisions/0059-self-hosted-copilot-sdk-chat-container.md"
       - "docs/runbook/private-ask-chat.md"
+      - "docs/runbook/host-deploy.md"
       - "package.json"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
@@ -23,9 +25,11 @@ on:
       - ".github/workflows/release.yml"
       - "apps/chat/**"
       - "apps/mcp/**"
-      - "deploy/nas/**"
+      - "deploy/host/**"
       - "docs/decisions/0054-private-ask-chat-deployment.md"
+      - "docs/decisions/0059-self-hosted-copilot-sdk-chat-container.md"
       - "docs/runbook/private-ask-chat.md"
+      - "docs/runbook/host-deploy.md"
       - "package.json"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
@@ -52,6 +56,7 @@ jobs:
         run: |
           uv run --group dev pytest \
             tests/deploy/test_private_ask_chat_deploy.py \
-            tests/deploy/test_nas_deploy.py -q
+            tests/deploy/test_host_deploy.py \
+            tests/deploy/test_public_sanitization.py -q
       - name: Require fail-closed seam
-        run: ./deploy/nas/validate-private-ask-chat.sh --seam
+        run: ./deploy/host/validate-private-ask-chat.sh --seam

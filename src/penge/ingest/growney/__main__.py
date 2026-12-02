@@ -2,7 +2,7 @@
 
 Usage::
 
-    penge-growney --entity-name "Rouven Sacha" path/to/depotauszug.pdf
+    penge-growney --entity-name "Example Owner" path/to/depotauszug.pdf
 
 You can pass multiple PDFs in one invocation; they are loaded in
 the order given inside a single DB transaction. The CLI reads

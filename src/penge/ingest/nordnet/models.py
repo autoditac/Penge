@@ -66,7 +66,7 @@ class ParsedTransaction(_Frozen):
         None,
         description=(
             "For internal transfers, the other account number parsed "
-            'from text like "Internal from 60109543".'
+            'from text like "Internal from 99999990".'
         ),
     )
 

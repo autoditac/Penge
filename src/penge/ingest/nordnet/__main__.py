@@ -4,8 +4,8 @@ Usage::
 
     penge-nordnet \\
         --transactions /path/to/20260507-...csv \\
-        --holdings "/path/to/Depotoversigt for kontonummer 60109543, 7.5.2026.csv" \\
-        --holdings "/path/to/Depotoversigt for kontonummer 60183456, 7.5.2026.csv" \\
+        --holdings "/path/to/Depotoversigt for kontonummer 99999990, 7.5.2026.csv" \\
+        --holdings "/path/to/Depotoversigt for kontonummer 99999991, 7.5.2026.csv" \\
         --accounts-config config/nordnet-accounts.yaml
 
 Reads ``DATABASE_URL`` (or assembled ``POSTGRES_*``) just like the

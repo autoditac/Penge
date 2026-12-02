@@ -317,8 +317,20 @@ jobs:
           if [[ "${{ matrix.app }}" == "api" ]]; then
             SMOKE_CMD=(python -c "import penge.api.app; print('api import OK')")
           else
-            SMOKE_JS="Promise.all([import('./apps/chat/dist/src/server.js'), import('./apps/mcp/dist/server.js'), import('./apps/mcp/dist/tools/index.js')])"
-            SMOKE_CMD=(node -e "${SMOKE_JS}.then(() => console.log('chat+mcp import OK'))")
+            SMOKE_JS="const [,,,taxMod,planMod] = await Promise.all(["
+            SMOKE_JS+="import('./apps/chat/dist/src/server.js'),"
+            SMOKE_JS+="import('./apps/mcp/dist/server.js'),"
+            SMOKE_JS+="import('./apps/mcp/dist/tools/index.js'),"
+            SMOKE_JS+="import('./apps/mcp/dist/tools/computeTaxYear.js'),"
+            SMOKE_JS+="import('./apps/mcp/dist/tools/answerPlanningQuestion.js')]);"
+            SMOKE_JS+="const tax = await taxMod.computeTaxYearTool().handler("
+            SMOKE_JS+="{year:2024,jurisdictions:['DK','DE'],currency:'EUR'});"
+            SMOKE_JS+="const plan = await planMod.answerPlanningQuestionTool().handler("
+            SMOKE_JS+="{plan_id:'synthetic_household',questions:['can_we_retire']});"
+            SMOKE_JS+="if(tax.length!==2||plan.questions.length!==1)"
+            SMOKE_JS+="throw new Error('unexpected tool output');"
+            SMOKE_JS+="console.log('chat+mcp+python smoke OK');"
+            SMOKE_CMD=(node --input-type=module -e "${SMOKE_JS}")
           fi
           docker run --rm "$CI_IMAGE_TAG" \
             "${SMOKE_CMD[@]}"

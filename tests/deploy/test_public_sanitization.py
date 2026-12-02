@@ -56,12 +56,20 @@ def _tracked_files() -> list[Path]:
     return [ROOT / entry for entry in completed.stdout.split("\0") if entry]
 
 
-def _scan_text_for_forbidden_digests(text: str) -> set[str]:
+def _scan_text_for_forbidden_digests(
+    text: str,
+    digest_map: dict[str, str] = FORBIDDEN_EXACT_TOKEN_SHA256,
+) -> set[str]:
     lowered = text.lower()
     candidates: set[str] = set()
     words = _PLAIN_WORD_RE.findall(lowered)
     candidates.update(words)
-    candidates.update(_WORD_RE.findall(lowered))
+    for token in _WORD_RE.findall(lowered):
+        candidates.add(token)
+        if "." in token:
+            parts = token.split(".")
+            for idx in range(1, len(parts)):
+                candidates.add(".".join(parts[idx:]))
     # Also check adjacent two-word phrases (e.g. "household <device>") and prefix
     # stems such as "<name>123".
     for idx in range(len(words) - 1):
@@ -74,10 +82,28 @@ def _scan_text_for_forbidden_digests(text: str) -> set[str]:
     violations: set[str] = set()
     for candidate in candidates:
         digest = _sha256(candidate)
-        label = FORBIDDEN_EXACT_TOKEN_SHA256.get(digest)
+        label = digest_map.get(digest)
         if label is not None:
             violations.add(label)
     return violations
+
+
+def test_domain_suffix_candidates_detect_unlisted_subdomains() -> None:
+    synthetic_domain_map = {
+        _sha256("forbidden-private-host.internal"): "synthetic-domain-root",
+    }
+
+    assert _scan_text_for_forbidden_digests(
+        "https://api.sub.forbidden-private-host.internal/v1",
+        digest_map=synthetic_domain_map,
+    ) == {"synthetic-domain-root"}
+    assert (
+        _scan_text_for_forbidden_digests(
+            "https://penge.example.test/ask",
+            digest_map=synthetic_domain_map,
+        )
+        == set()
+    )
 
 
 def test_tracked_paths_use_neutral_host_naming() -> None:

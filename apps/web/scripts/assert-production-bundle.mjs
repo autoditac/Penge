@@ -28,11 +28,15 @@ for (const entry of entries) {
         }
     }
     for (const match of content.toLowerCase().matchAll(/[a-z0-9-]+(?:\.[a-z0-9-]+)*/g)) {
-        const digest = createHash("sha256").update(match[0]).digest("hex");
-        if (forbiddenTokenDigests.has(digest)) {
-            throw new Error(
-                `Production bundle contains forbidden private host token (${digest.slice(0, 12)})`,
-            );
+        const labels = match[0].split(".");
+        for (let index = 0; index < labels.length; index += 1) {
+            const candidate = labels.slice(index).join(".");
+            const digest = createHash("sha256").update(candidate).digest("hex");
+            if (forbiddenTokenDigests.has(digest)) {
+                throw new Error(
+                    `Production bundle contains forbidden private host token (${digest.slice(0, 12)})`,
+                );
+            }
         }
     }
 }

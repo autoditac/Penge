@@ -62,13 +62,20 @@ We chose **Option 1**.
 ### 1. Container image (`apps/chat/Containerfile` and CI/release matrices)
 
 - `apps/chat/Containerfile` builds `@penge/mcp` and `@penge/chat` from the
-  committed `pnpm-lock.yaml` (`--frozen-lockfile`) on a digest-pinned
-  `node:22-bookworm-slim` base image, prunes development dependencies, runs as
-  non-root `node` (`uid=1000`), and launches `node apps/chat/dist/src/main.js`.
+  committed `pnpm-lock.yaml` (`--frozen-lockfile`) alongside the locked Python
+  3.12 calculator environment (`uv sync --frozen --no-default-groups --group sim`
+  into `/opt/penge-venv` with `PENGE_PYTHON=/opt/penge-venv/bin/python3`) on
+  digest-pinned `bookworm-slim` base images, prunes development dependencies,
+  runs as non-root `node` (`uid=1000`), and launches
+  `node apps/chat/dist/src/main.js` so both TypeScript SQL tools and
+  Python-backed tax/planning tools (`compute_tax_year`, `run_scenario`,
+  `answer_planning_question`) work inside the container.
 - `@penge/chat` resolves compiled `apps/mcp/dist/index.js` automatically when
-  `apps/mcp/src/index.ts` is absent in production images.
-- `.github/workflows/ci.yml` and `.github/workflows/release.yml` build, smoke-test,
-  attest, and publish `[web, api, chat]` to `ghcr.io/autoditac/penge/<app>`.
+  `apps/mcp/src/index.ts` is absent in production images and forwards
+  `PENGE_PYTHON` into the spawned MCP environment.
+- `.github/workflows/ci.yml` and `.github/workflows/release.yml` build, smoke-test
+  (including invoking Python-backed MCP tools), attest, and publish
+  `[web, api, chat]` to `ghcr.io/autoditac/penge/<app>`.
 
 ### 2. Self-hosted Quadlet and nginx boundary (`deploy/host/`)
 
@@ -87,10 +94,14 @@ We chose **Option 1**.
   local health/CLI checks) and rejects missing or mismatched `Origin` headers
   with `403 origin_rejected`.
 - `deploy/host/penge.nginx.conf` gates `/ask` and `/ask/api/` behind
-  `oauth2-proxy`, suppresses access and error logging on `/_penge_chat_auth`,
-  `/ask`, `/ask/api/`, and `/ask/api/oauth/`, clears mutable identity headers,
-  disables proxy request/response buffering for SSE streaming, and keeps
-  `/ask/api/oauth/` fail-closed with `404` while the multi-user OAuth seam in
+  `/_penge_chat_auth` (`oauth2-proxy`), suppresses access and error logging on
+  `/_penge_chat_auth`, `@penge_ask_sign_in`, `/ask`, `/ask/`, `/ask/api/`, and
+  `/ask/api/oauth/`, redirects unauthenticated `/ask` document requests to
+  `/oauth2/sign_in?rd=%2Fask` without internal `/oauth2/` logging, strips query
+  strings before forwarding authenticated `/ask` document requests to the WebUI
+  container, clears mutable identity headers, disables proxy request/response
+  buffering for SSE streaming, and keeps `/ask/api/oauth/` and unmapped `/ask/*`
+  subpaths fail-closed with `404` while the multi-user OAuth seam in
   `penge-chat.container.in` and `penge-chat.nginx.conf.in` remains parked.
 
 ### 3. Same-origin WebUI and public sanitization guard

@@ -117,24 +117,42 @@ if grep -Eq 'sudo|/etc/containers/systemd|systemctl daemon-reload' \
 fi
 
 grep -q 'location = /ask {' "$nginx_live"
+grep -q 'location @penge_ask_sign_in {' "$nginx_live"
+grep -q 'location ^~ /ask/ {' "$nginx_live"
 grep -q 'location ^~ /ask/api/oauth/ {' "$nginx_live"
 grep -q 'location ^~ /ask/api/ {' "$nginx_live"
 if grep -Eq 'proxy_pass http://(127\.0\.0\.1:8123|unix:.*chat\.sock)' "$nginx_live"; then
   fail "live nginx must not activate the unresolved isolated chat socket upstream"
 fi
 if ! awk '
-  /^    location (= \/_penge_chat_auth|\^~ \/ask\/api\/oauth\/|\^~ \/ask\/api\/|= \/ask) \{$/ {
+  /^    location (= \/_penge_chat_auth|@penge_ask_sign_in|\^~ \/ask\/api\/oauth\/|\^~ \/ask\/api\/|\^~ \/ask\/|= \/ask) \{$/ {
     routes++
     in_route = 1
-    route_kind = ($0 ~ /\/ask\/api\/ \{$/ ? "chat_api" : ($0 ~ /\/ask\/api\/oauth\// ? "oauth_closed" : "other"))
+    if ($0 ~ /\/ask\/api\/ \{$/) {
+      route_kind = "chat_api"
+    } else if ($0 ~ /\/ask\/api\/oauth\/|\^~ \/ask\/ \{$/) {
+      route_kind = "oauth_closed"
+    } else if ($0 ~ /@penge_ask_sign_in/) {
+      route_kind = "ask_signin"
+    } else if ($0 ~ /= \/ask \{$/) {
+      route_kind = "ask_spa"
+    } else {
+      route_kind = "other"
+    }
     disabled = 0
     error_disabled = 0
     returned_404 = 0
+    safe_signin = 0
+    chat_auth = 0
+    safe_error_page = 0
+    stripped_spa_uri = 0
     next
   }
   in_route && /^    }$/ {
     if (disabled != 1 || error_disabled != 1) unsafe = 1
     if (route_kind == "oauth_closed" && returned_404 != 1) unsafe = 1
+    if (route_kind == "ask_signin" && safe_signin != 1) unsafe = 1
+    if (route_kind == "ask_spa" && (chat_auth != 1 || safe_error_page != 1 || stripped_spa_uri != 1)) unsafe = 1
     in_route = 0
     next
   }
@@ -156,8 +174,20 @@ if ! awk '
   in_route && route_kind == "oauth_closed" && /^[[:space:]]*return[[:space:]]+404;[[:space:]]*$/ {
     returned_404++
   }
+  in_route && route_kind == "ask_signin" && /^[[:space:]]*return[[:space:]]+302[[:space:]]+\/oauth2\/sign_in\?rd=%2Fask;[[:space:]]*$/ {
+    safe_signin++
+  }
+  in_route && route_kind == "ask_spa" && /^[[:space:]]*auth_request[[:space:]]+\/_penge_chat_auth;[[:space:]]*$/ {
+    chat_auth++
+  }
+  in_route && route_kind == "ask_spa" && /^[[:space:]]*error_page[[:space:]]+401[[:space:]]*=[[:space:]]*@penge_ask_sign_in;[[:space:]]*$/ {
+    safe_error_page++
+  }
+  in_route && route_kind == "ask_spa" && /^[[:space:]]*proxy_pass[[:space:]]+http:\/\/127\.0\.0\.1:8082\$penge_ask_spa_uri;[[:space:]]*$/ {
+    stripped_spa_uri++
+  }
   in_route && route_kind == "chat_api" && /^[[:space:]]*error_page[[:space:]]/ { unsafe = 1 }
-  END { exit !(routes == 4 && !in_route && !unsafe) }
+  END { exit !(routes == 6 && !in_route && !unsafe) }
 ' "$nginx_live"; then
   fail "live nginx must disable Ask logging, block /ask/api/oauth/, and avoid API login redirects"
 fi

@@ -163,41 +163,73 @@ def test_live_nginx_gates_local_ask_api_and_blocks_multiuser_oauth() -> None:
 
     assert "location /ask {" not in nginx
     assert nginx.count("location = /ask {") == 1
+    assert nginx.count("location @penge_ask_sign_in {") == 1
+    assert nginx.count("location ^~ /ask/ {") == 1
     assert nginx.count("location ^~ /ask/api/oauth/ {") == 1
     assert nginx.count("location ^~ /ask/api/ {") == 1
     assert "proxy_pass http://127.0.0.1:8123" not in nginx
     assert "unix:" not in nginx
     closed = "        access_log off;\n        error_log /dev/null emerg;\n        return 404;\n"
     assert f"location ^~ /ask/api/oauth/ {{\n{closed}" in nginx
+    assert f"location ^~ /ask/ {{\n{closed}" in nginx
+    assert (
+        "location @penge_ask_sign_in {\n"
+        "        access_log off;\n"
+        "        error_log /dev/null emerg;\n"
+        "        absolute_redirect off;\n"
+        "        return 302 /oauth2/sign_in?rd=%2Fask;\n"
+    ) in nginx
     assert (
         "location ^~ /ask/api/ {\n        access_log off;\n        error_log /dev/null emerg;"
         in nginx
     )
+    assert "set $penge_ask_spa_uri /ask;" in nginx
+    assert "proxy_pass http://127.0.0.1:8082$penge_ask_spa_uri;" in nginx
 
 
 def _live_ask_locations() -> str:
     nginx = _read("penge.nginx.conf")
     blocks = re.findall(
-        r"(?m)^    location (?:= /_penge_chat_auth|\^~ /ask/api/oauth/"
-        r"|\^~ /ask/api/|= /ask) \{\n.*?^    \}\n",
+        r"(?m)^    location (?:= /_penge_chat_auth|@penge_ask_sign_in|\^~ /ask/api/oauth/"
+        r"|\^~ /ask/api/|\^~ /ask/|= /ask) \{\n.*?^    \}\n",
         nginx,
         re.S,
     )
-    assert len(blocks) == 4
+    assert len(blocks) == 6
     return "".join(blocks)
+
+
+def _wait_for_nginx_probe(process: subprocess.Popen[bytes], port: int) -> None:
+    deadline = time.monotonic() + 5
+    while True:
+        try:
+            connection = http.client.HTTPConnection("127.0.0.1", port, timeout=1)
+            connection.request("GET", "/probe")
+            assert connection.getresponse().status == 200
+            connection.close()
+            return
+        except OSError:
+            if process.poll() is not None:
+                _, stderr = process.communicate(timeout=5)
+                pytest.fail(f"nginx failed to start: {stderr.decode()}")
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.05)
 
 
 @pytest.mark.skipif(shutil.which("nginx") is None, reason="nginx binary is unavailable")
 @pytest.mark.parametrize(
-    ("path", "expected_status"),
+    ("path", "expected_status", "expected_location"),
     [
-        ("/ask/api/oauth/github/callback?code=synthetic_code&state=synthetic_state", 404),
-        ("//ask/api/oauth/github/callback?code=synthetic_code&state=synthetic_state", 404),
-        ("/ask/api/v1/chat?code=synthetic_code&state=synthetic_state", 401),
+        ("/ask?code=synthetic_code&state=synthetic_state", 302, "/oauth2/sign_in?rd=%2Fask"),
+        ("/ask/oauth/github/callback?code=synthetic_code&state=synthetic_state", 404, None),
+        ("/ask/api/oauth/github/callback?code=synthetic_code&state=synthetic_state", 404, None),
+        ("//ask/api/oauth/github/callback?code=synthetic_code&state=synthetic_state", 404, None),
+        ("/ask/api/v1/chat?code=synthetic_code&state=synthetic_state", 401, None),
     ],
 )
 def test_live_ask_routes_never_log_late_oauth_callback(
-    tmp_path: Path, path: str, expected_status: int
+    tmp_path: Path, path: str, expected_status: int, expected_location: str | None
 ) -> None:
     class RejectAuthHandler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
@@ -228,6 +260,7 @@ def test_live_ask_routes_never_log_late_oauth_callback(
             f"daemon off;\nmaster_process off;\npid {tmp_path}/nginx.pid;\n"
             f"error_log {error_log} info;\nevents {{}}\nhttp {{\n"
             f"access_log {access_log};\nserver {{\nlisten 127.0.0.1:{port};\n"
+            f"location /oauth2/ {{ return 200; }}\n"
             f"location = /oauth2/auth {{ return 401; }}\n"
             f"location = /probe {{ root {tmp_path}; }}\n{locations}}}\n}}\n"
         )
@@ -237,25 +270,13 @@ def test_live_ask_routes_never_log_late_oauth_callback(
             stderr=subprocess.PIPE,
         )
         try:
-            deadline = time.monotonic() + 5
-            while True:
-                try:
-                    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=1)
-                    connection.request("GET", "/probe")
-                    assert connection.getresponse().status == 200
-                    connection.close()
-                    break
-                except OSError:
-                    if process.poll() is not None:
-                        _, stderr = process.communicate(timeout=5)
-                        pytest.fail(f"nginx failed to start: {stderr.decode()}")
-                    if time.monotonic() >= deadline:
-                        raise
-                    time.sleep(0.05)
+            _wait_for_nginx_probe(process, port)
             connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
             connection.request("GET", path)
             response = connection.getresponse()
             assert response.status == expected_status
+            if expected_location is not None:
+                assert response.getheader("Location") == expected_location
             response.read()
             connection.close()
         finally:
@@ -265,6 +286,89 @@ def test_live_ask_routes_never_log_late_oauth_callback(
             auth_thread.join(timeout=5)
 
     assert "/probe" in access_log.read_text()
+    logs = access_log.read_text() + error_log.read_text()
+    assert "synthetic_code" not in logs
+    assert "synthetic_state" not in logs
+
+
+@pytest.mark.skipif(shutil.which("nginx") is None, reason="nginx binary is unavailable")
+def test_live_authenticated_ask_strips_callback_query_before_webui_upstream(
+    tmp_path: Path,
+) -> None:
+    seen_webui_paths: list[str] = []
+
+    class AllowAuthHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(204)
+            self.send_header("X-Auth-Request-User", "synthetic-user")
+            self.send_header("X-Auth-Request-Email", "synthetic@example.test")
+            self.end_headers()
+
+        def log_message(self, _format: str, *_args: object) -> None:
+            pass
+
+    class WebUiHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            seen_webui_paths.append(self.path)
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"ask-spa")
+
+        def log_message(self, _format: str, *_args: object) -> None:
+            pass
+
+    nginx = shutil.which("nginx")
+    assert nginx is not None
+    (tmp_path / "logs").mkdir()
+    (tmp_path / "probe").write_text("ok")
+    access_log = tmp_path / "access.log"
+    error_log = tmp_path / "error.log"
+    with (
+        ThreadingHTTPServer(("127.0.0.1", 0), AllowAuthHandler) as auth,
+        ThreadingHTTPServer(("127.0.0.1", 0), WebUiHandler) as webui,
+        socket.socket() as listener,
+    ):
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+        listener.close()
+        auth_thread = threading.Thread(target=auth.serve_forever, daemon=True)
+        webui_thread = threading.Thread(target=webui.serve_forever, daemon=True)
+        auth_thread.start()
+        webui_thread.start()
+        locations = (
+            _live_ask_locations()
+            .replace("127.0.0.1:4180", f"127.0.0.1:{auth.server_port}")
+            .replace("127.0.0.1:8082", f"127.0.0.1:{webui.server_port}")
+        )
+        config = tmp_path / "nginx.conf"
+        config.write_text(
+            f"daemon off;\nmaster_process off;\npid {tmp_path}/nginx.pid;\n"
+            f"error_log {error_log} info;\nevents {{}}\nhttp {{\n"
+            f"access_log {access_log};\nserver {{\nlisten 127.0.0.1:{port};\n"
+            f"location = /probe {{ root {tmp_path}; }}\n{locations}}}\n}}\n"
+        )
+        process = subprocess.Popen(  # noqa: S603  # Located nginx binary with synthetic config.
+            [nginx, "-p", str(tmp_path), "-c", str(config)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+        )
+        try:
+            _wait_for_nginx_probe(process, port)
+            connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            connection.request("GET", "/ask?code=synthetic_code&state=synthetic_state")
+            response = connection.getresponse()
+            assert response.status == 200
+            assert response.read() == b"ask-spa"
+            connection.close()
+        finally:
+            process.terminate()
+            process.communicate(timeout=5)
+            auth.shutdown()
+            webui.shutdown()
+            auth_thread.join(timeout=5)
+            webui_thread.join(timeout=5)
+
+    assert seen_webui_paths == ["/ask"]
     logs = access_log.read_text() + error_log.read_text()
     assert "synthetic_code" not in logs
     assert "synthetic_state" not in logs

@@ -1,9 +1,31 @@
-# Chat backend image (@penge/chat + @penge/mcp).
+# Chat backend image (@penge/chat + @penge/mcp + Python tax/simulation tools).
 #
-# Base image digest resolved with:
+# Base image digests resolved with:
+#   skopeo inspect docker://ghcr.io/astral-sh/uv:python3.12-bookworm-slim
 #   skopeo inspect docker://node:22-bookworm-slim
+#   skopeo inspect docker://python:3.12-slim-bookworm
 
-FROM docker.io/library/node:22-bookworm-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee AS build
+FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim@sha256:e5b65587bce7de595f299855d7385fe7fca39b8a74baa261ba1b7147afa78e58 AS py-build
+
+WORKDIR /py
+
+ENV UV_COMPILE_BYTECODE=1
+ENV UV_LINK_MODE=copy
+ENV UV_PYTHON_DOWNLOADS=never
+ENV UV_NO_CACHE=1
+ENV UV_PROJECT_ENVIRONMENT=/opt/penge-venv
+
+# Install the locked simulation/tax calculator dependencies (`numpy` + `pydantic`)
+# required by `@penge/mcp`'s `compute_tax_year`, `run_scenario`, and
+# `answer_planning_question` tools (`python3 -m penge...`).
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-install-project --no-default-groups --group sim
+
+COPY README.md ./
+COPY src/ src/
+RUN uv sync --frozen --no-editable --no-default-groups --group sim
+
+FROM docker.io/library/node:22-bookworm-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee AS node-build
 
 WORKDIR /workspace
 
@@ -28,7 +50,7 @@ RUN pnpm --filter @penge/mcp build \
     && pnpm --filter @penge/chat build \
     && CI=true pnpm install --prod --frozen-lockfile
 
-FROM docker.io/library/node:22-bookworm-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee
+FROM docker.io/library/python:3.12-slim-bookworm@sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df
 
 LABEL org.opencontainers.image.title="Penge Chat"
 LABEL org.opencontainers.image.description="Copilot SDK + read-only MCP financial chat backend."
@@ -37,22 +59,28 @@ LABEL org.opencontainers.image.source="https://github.com/autoditac/Penge"
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid 1000 node \
+    && useradd --uid 1000 --gid node --create-home node \
     && install -d -o node -g node -m 0750 /data/duckdb /data/vault
 
 WORKDIR /workspace
 
 ENV NODE_ENV=production
 ENV HOME=/tmp
+ENV PATH="/opt/penge-venv/bin:${PATH}"
+ENV PENGE_PYTHON=/opt/penge-venv/bin/python3
 
-COPY --from=build --chown=node:node /workspace/package.json ./package.json
-COPY --from=build --chown=node:node /workspace/pnpm-workspace.yaml ./pnpm-workspace.yaml
-COPY --from=build --chown=node:node /workspace/node_modules ./node_modules
-COPY --from=build --chown=node:node /workspace/apps/mcp/package.json ./apps/mcp/package.json
-COPY --from=build --chown=node:node /workspace/apps/mcp/node_modules ./apps/mcp/node_modules
-COPY --from=build --chown=node:node /workspace/apps/mcp/dist ./apps/mcp/dist
-COPY --from=build --chown=node:node /workspace/apps/chat/package.json ./apps/chat/package.json
-COPY --from=build --chown=node:node /workspace/apps/chat/node_modules ./apps/chat/node_modules
-COPY --from=build --chown=node:node /workspace/apps/chat/dist ./apps/chat/dist
+COPY --from=node-build /usr/local/bin/node /usr/local/bin/node
+COPY --from=py-build --chown=node:node /opt/penge-venv /opt/penge-venv
+COPY --from=node-build --chown=node:node /workspace/package.json ./package.json
+COPY --from=node-build --chown=node:node /workspace/pnpm-workspace.yaml ./pnpm-workspace.yaml
+COPY --from=node-build --chown=node:node /workspace/node_modules ./node_modules
+COPY --from=node-build --chown=node:node /workspace/apps/mcp/package.json ./apps/mcp/package.json
+COPY --from=node-build --chown=node:node /workspace/apps/mcp/node_modules ./apps/mcp/node_modules
+COPY --from=node-build --chown=node:node /workspace/apps/mcp/dist ./apps/mcp/dist
+COPY --from=node-build --chown=node:node /workspace/apps/chat/package.json ./apps/chat/package.json
+COPY --from=node-build --chown=node:node /workspace/apps/chat/node_modules ./apps/chat/node_modules
+COPY --from=node-build --chown=node:node /workspace/apps/chat/dist ./apps/chat/dist
 
 USER node
 

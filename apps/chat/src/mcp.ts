@@ -83,6 +83,7 @@ export function buildMcpServerConfig(
     timeout: config.requestTimeoutMs,
     env: {
       PATH: process.env.PATH ?? "",
+      ...(process.env.PENGE_PYTHON !== undefined ? { PENGE_PYTHON: process.env.PENGE_PYTHON } : {}),
       ...databaseEnv,
       PENGE_MCP_REDACT_TEXT: config.mcpRedactText ? "1" : "0",
       PENGE_DUCKDB_PATH: config.mcpDuckdbPath,

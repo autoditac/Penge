@@ -303,8 +303,11 @@ def test_ask_routes_proxy_authenticated_api_and_block_multiuser_oauth() -> None:
     nginx = (ROOT / "deploy/host/penge.nginx.conf").read_text()
 
     assert "location = /ask {" in nginx
+    assert "location @penge_ask_sign_in {" in nginx
+    assert "location ^~ /ask/ {" in nginx
     assert "location ^~ /ask/api/oauth/ {" in nginx
     assert "location ^~ /ask/api/ {" in nginx
+    assert "proxy_pass http://127.0.0.1:8082$penge_ask_spa_uri;" in nginx
     assert "proxy_pass http://127.0.0.1:8002/;" in nginx
     assert "proxy_buffering off;" in nginx
     assert "proxy_request_buffering off;" in nginx

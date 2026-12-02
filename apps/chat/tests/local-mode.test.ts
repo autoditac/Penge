@@ -55,6 +55,25 @@ describe("local Copilot SDK mode", () => {
     const explicitSession = buildSessionConfig(explicitCfg, "local-owner", "session-explicit");
     expect(explicitSession.model).toBe("claude-sonnet-4.6");
     expect(explicitSession.allowedModels).toEqual(["claude-sonnet-4.6"]);
+
+    const previousPython = process.env.PENGE_PYTHON;
+    process.env.PENGE_PYTHON = "/opt/penge-venv/bin/python3";
+    try {
+      const containerSession = buildSessionConfig(autoCfg, "local-owner", "session-container");
+      const containerMcp = containerSession.mcpServers?.penge;
+      if (containerMcp === undefined || !("env" in containerMcp)) {
+        throw new Error("expected stdio MCP server configuration");
+      }
+      expect(containerMcp.env).toMatchObject({
+        PENGE_PYTHON: "/opt/penge-venv/bin/python3",
+      });
+    } finally {
+      if (previousPython === undefined) {
+        delete process.env.PENGE_PYTHON;
+      } else {
+        process.env.PENGE_PYTHON = previousPython;
+      }
+    }
   });
 
   it("uses logged-in Copilot auth without leaking Postgres credentials into the SDK runtime env", async () => {

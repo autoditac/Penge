@@ -358,6 +358,7 @@ def test_live_authenticated_ask_strips_callback_query_before_webui_upstream(
             connection.request("GET", "/ask?code=synthetic_code&state=synthetic_state")
             response = connection.getresponse()
             assert response.status == 200
+            assert response.getheader("Referrer-Policy") == "no-referrer"
             assert response.read() == b"ask-spa"
             connection.close()
         finally:

@@ -68,8 +68,9 @@ def _scan_text_for_forbidden_digests(
         candidates.add(token)
         if "." in token:
             parts = token.split(".")
-            for idx in range(1, len(parts)):
-                candidates.add(".".join(parts[idx:]))
+            for start in range(len(parts)):
+                for end in range(start + 1, len(parts) + 1):
+                    candidates.add(".".join(parts[start:end]))
     # Also check adjacent two-word phrases (e.g. "household <device>") and prefix
     # stems such as "<name>123".
     for idx in range(len(words) - 1):
@@ -95,6 +96,10 @@ def test_domain_suffix_candidates_detect_unlisted_subdomains() -> None:
 
     assert _scan_text_for_forbidden_digests(
         "https://api.sub.forbidden-private-host.internal/v1",
+        digest_map=synthetic_domain_map,
+    ) == {"synthetic-domain-root"}
+    assert _scan_text_for_forbidden_digests(
+        "deploy/host/forbidden-private-host.internal.conf",
         digest_map=synthetic_domain_map,
     ) == {"synthetic-domain-root"}
     assert (

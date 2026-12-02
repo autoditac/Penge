@@ -82,8 +82,11 @@ We chose **Option 1**.
 - `deploy/host/penge-chat.container` runs `ghcr.io/autoditac/penge/chat:main`
   with `AutoUpdate=registry`, `PublishPort=127.0.0.1:8002:3000`, `ReadOnly=true`,
   `NoNewPrivileges=true`, `DropCapability=all`, `Tmpfs=/tmp:rw,nosuid,nodev,size=128m`,
-  and two `0400` Podman secrets (`penge-chat-finance-db-url` and
-  `penge-chat-github-token`).
+  read-only `/var/lib/penge/chat/{vault,sim,tax}` mounts into
+  `/data/{vault,sim,tax}` (`PENGE_CHAT_MCP_VAULT_ROOT=/data/vault`,
+  `PENGE_CHAT_MCP_SIM_INPUTS_DIR=/data/sim`,
+  `PENGE_CHAT_MCP_TAX_INPUTS_DIR=/data/tax`), and two `0400` Podman secrets
+  (`penge-chat-finance-db-url` and `penge-chat-github-token`).
 - Containerized `local` mode requires an explicit
   `PENGE_CHAT_ALLOW_CONTAINER_BIND=1` opt-in before allowing `0.0.0.0` inside
   the container network namespace; host exposure remains restricted to
@@ -98,8 +101,9 @@ We chose **Option 1**.
   `/_penge_chat_auth`, `@penge_ask_sign_in`, `/ask`, `/ask/`, `/ask/api/`, and
   `/ask/api/oauth/`, redirects unauthenticated `/ask` document requests to
   `/oauth2/sign_in?rd=%2Fask` without internal `/oauth2/` logging, strips query
-  strings before forwarding authenticated `/ask` document requests to the WebUI
-  container, clears mutable identity headers, disables proxy request/response
+  strings and emits `Referrer-Policy: no-referrer` on authenticated `/ask`
+  document responses so callback parameters cannot leak via asset `Referer`
+  headers, clears mutable identity headers, disables proxy request/response
   buffering for SSE streaming, and keeps `/ask/api/oauth/` and unmapped `/ask/*`
   subpaths fail-closed with `404` while the multi-user OAuth seam in
   `penge-chat.container.in` and `penge-chat.nginx.conf.in` remains parked.

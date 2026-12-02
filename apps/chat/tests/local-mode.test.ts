@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { runAskCli, parseAskCliArgs } from "../src/askCli.js";
 import { loadConfig } from "../src/config.js";
-import { verifyMcpServerContract } from "../src/mcp.js";
+import { buildMcpServerConfig, verifyMcpServerContract } from "../src/mcp.js";
 import { LocalCopilotAuthFlow, LocalTokenService } from "../src/oauth.js";
 import { ChatRuntime } from "../src/runtime.js";
 import { buildSessionConfig, GitHubCopilotRuntime } from "../src/sdk.js";
@@ -400,9 +400,15 @@ describe("local Copilot SDK mode", () => {
         PENGE_CHAT_GITHUB_TOKEN_FILE: tokenPath,
         PENGE_DB_URL: "postgresql://penge:synthetic@127.0.0.1:5432/penge",
         PENGE_CHAT_MCP_WORKING_DIRECTORY: "/srv/penge",
+        PENGE_CHAT_MCP_SIM_INPUTS_DIR: "/data/sim",
+        PENGE_CHAT_MCP_TAX_INPUTS_DIR: "/data/tax",
       });
       expect(containerCfg.httpHost).toBe("0.0.0.0");
       expect(containerCfg.localGitHubToken).toBe("ghu_synthetic_token_value");
+      expect(buildMcpServerConfig(containerCfg, "actor", "session").env).toMatchObject({
+        PENGE_SIM_INPUTS_DIR: "/data/sim",
+        PENGE_TAX_INPUTS_DIR: "/data/tax",
+      });
 
       expect(() =>
         loadConfig({

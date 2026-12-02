@@ -28,6 +28,11 @@ it("reads production assets when the checkout path contains spaces", async () =>
     expect(() => execFileSync(process.execPath, [script], { encoding: "utf8" })).toThrow(
       /forbidden private host token/,
     );
+
+    await writeFile(join(assets, "index.js"), "deploy/host/forbidden-private-host.internal.conf");
+    expect(() => execFileSync(process.execPath, [script], { encoding: "utf8" })).toThrow(
+      /forbidden private host token/,
+    );
   } finally {
     await rm(root, { recursive: true, force: true });
   }

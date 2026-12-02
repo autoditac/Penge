@@ -25,6 +25,8 @@ EnvironmentFile=/etc/penge/penge-chat.env
 Secret=penge-chat-finance-db-url,type=mount,target=/run/secrets/penge-chat-finance-db-url,mode=0400,uid=1000,gid=1000
 Secret=penge-chat-github-token,type=mount,target=/run/secrets/penge-chat-github-token,mode=0400,uid=1000,gid=1000
 Volume=/var/lib/penge/chat/vault:/data/vault:ro
+Volume=/var/lib/penge/chat/sim:/data/sim:ro
+Volume=/var/lib/penge/chat/tax:/data/tax:ro
 Environment=PENGE_CHAT_RUNTIME_MODE=local
 Environment=PENGE_CHAT_HTTP_HOST=0.0.0.0
 Environment=PENGE_CHAT_HTTP_PORT=3000
@@ -37,6 +39,8 @@ Environment=PENGE_CHAT_COPILOT_BASE_DIRECTORY=/tmp/penge-chat-copilot
 Environment=PENGE_CHAT_MCP_LOG_DIR=/tmp/penge-chat-mcp-logs
 Environment=PENGE_CHAT_MCP_DUCKDB_PATH=/tmp/penge-chat-duckdb/penge.duckdb
 Environment=PENGE_CHAT_MCP_VAULT_ROOT=/data/vault
+Environment=PENGE_CHAT_MCP_SIM_INPUTS_DIR=/data/sim
+Environment=PENGE_CHAT_MCP_TAX_INPUTS_DIR=/data/tax
 ReadOnly=true
 NoNewPrivileges=true
 DropCapability=all

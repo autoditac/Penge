@@ -78,6 +78,14 @@ grep -q '^NoNewPrivileges=true$' "$local_quadlet" \
   || fail "tracked host chat Quadlet must set NoNewPrivileges=true"
 grep -q '^DropCapability=all$' "$local_quadlet" \
   || fail "tracked host chat Quadlet must set DropCapability=all"
+grep -q '^Volume=/var/lib/penge/chat/sim:/data/sim:ro$' "$local_quadlet" \
+  || fail "tracked host chat Quadlet must mount scenario inputs read-only"
+grep -q '^Volume=/var/lib/penge/chat/tax:/data/tax:ro$' "$local_quadlet" \
+  || fail "tracked host chat Quadlet must mount tax inputs read-only"
+grep -q '^Environment=PENGE_CHAT_MCP_SIM_INPUTS_DIR=/data/sim$' "$local_quadlet" \
+  || fail "tracked host chat Quadlet must set PENGE_CHAT_MCP_SIM_INPUTS_DIR=/data/sim"
+grep -q '^Environment=PENGE_CHAT_MCP_TAX_INPUTS_DIR=/data/tax$' "$local_quadlet" \
+  || fail "tracked host chat Quadlet must set PENGE_CHAT_MCP_TAX_INPUTS_DIR=/data/tax"
 if grep -Eq 'PENGE_CHAT_RUNTIME_MODE=isolated|penge_chat_oauth|PENGE_CHAT_MIGRATION_DATABASE_URL_FILE' \
   "$local_quadlet"; then
   fail "tracked host chat Quadlet must not activate isolated multi-user OAuth contracts"
@@ -146,13 +154,14 @@ if ! awk '
     chat_auth = 0
     safe_error_page = 0
     stripped_spa_uri = 0
+    no_referrer = 0
     next
   }
   in_route && /^    }$/ {
     if (disabled != 1 || error_disabled != 1) unsafe = 1
     if (route_kind == "oauth_closed" && returned_404 != 1) unsafe = 1
     if (route_kind == "ask_signin" && safe_signin != 1) unsafe = 1
-    if (route_kind == "ask_spa" && (chat_auth != 1 || safe_error_page != 1 || stripped_spa_uri != 1)) unsafe = 1
+    if (route_kind == "ask_spa" && (chat_auth != 1 || safe_error_page != 1 || stripped_spa_uri != 1 || no_referrer != 1)) unsafe = 1
     in_route = 0
     next
   }
@@ -185,6 +194,9 @@ if ! awk '
   }
   in_route && route_kind == "ask_spa" && /^[[:space:]]*proxy_pass[[:space:]]+http:\/\/127\.0\.0\.1:8082\$penge_ask_spa_uri;[[:space:]]*$/ {
     stripped_spa_uri++
+  }
+  in_route && route_kind == "ask_spa" && /^[[:space:]]*add_header[[:space:]]+Referrer-Policy[[:space:]]+"no-referrer"[[:space:]]+always;[[:space:]]*$/ {
+    no_referrer++
   }
   in_route && route_kind == "chat_api" && /^[[:space:]]*error_page[[:space:]]/ { unsafe = 1 }
   END { exit !(routes == 6 && !in_route && !unsafe) }

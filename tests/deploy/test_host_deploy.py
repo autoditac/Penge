@@ -195,7 +195,13 @@ def test_host_chat_container_is_loopback_only_read_only_and_local_mode() -> None
     assert "PublishPort=127.0.0.1:8002:3000" in quadlet
     assert "Environment=PENGE_CHAT_RUNTIME_MODE=local" in quadlet
     assert "Environment=PENGE_CHAT_ALLOW_CONTAINER_BIND=1" in quadlet
+    assert "Environment=PENGE_CHAT_MCP_VAULT_ROOT=/data/vault" in quadlet
+    assert "Environment=PENGE_CHAT_MCP_SIM_INPUTS_DIR=/data/sim" in quadlet
+    assert "Environment=PENGE_CHAT_MCP_TAX_INPUTS_DIR=/data/tax" in quadlet
     assert "EnvironmentFile=/etc/penge/penge-chat.env" in quadlet
+    assert "Volume=/var/lib/penge/chat/vault:/data/vault:ro" in quadlet
+    assert "Volume=/var/lib/penge/chat/sim:/data/sim:ro" in quadlet
+    assert "Volume=/var/lib/penge/chat/tax:/data/tax:ro" in quadlet
     assert "ReadOnly=true" in quadlet
     assert "NoNewPrivileges=true" in quadlet
     assert "DropCapability=all" in quadlet
@@ -208,9 +214,12 @@ def test_image_matrices_build_and_publish_web_api_and_chat() -> None:
 
     assert ci.count("app: [web, api, chat]") == 2
     assert release.count("app: [web, api, chat]") == 1
-    assert "import('./apps/chat/dist/src/server.js')" in ci
-    assert "import('./apps/mcp/dist/server.js')" in ci
-    assert "import('./apps/mcp/dist/tools/index.js')" in ci
+    assert "./apps/chat/dist/src/server.js" in ci
+    assert "./apps/mcp/dist/server.js" in ci
+    assert "./apps/mcp/dist/tools/index.js" in ci
+    assert "computeTaxYearTool().handler" in ci
+    assert "runScenarioTool().handler" in ci
+    assert "answerPlanningQuestionTool().handler" in ci
 
 
 def test_host_nginx_routes_spa_to_web_container_and_api_separately() -> None:

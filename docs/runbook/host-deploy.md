@@ -93,10 +93,18 @@ Before starting `penge-chat.service` for the first time on a self-hosted server:
    umask 077
    podman secret create penge-chat-finance-db-url /secure/path/finance-readonly-db-url
    podman secret create penge-chat-github-token /secure/path/copilot-github-token
-   sudo install -d -o 1000 -g 1000 -m 0755 /var/lib/penge/chat/vault
+   sudo install -d -o 1000 -g 1000 -m 0755 \
+     /var/lib/penge/chat/vault \
+     /var/lib/penge/chat/sim \
+     /var/lib/penge/chat/tax
    ```
 
    Remove the temporary secret files immediately after `podman secret create`.
+   Place your household simulation baseline JSON at
+   `/var/lib/penge/chat/sim/baseline.json` and per-year tax holding specs at
+   `/var/lib/penge/chat/tax/<year>.json` (readable by UID/GID `1000`); the
+   Quadlet mounts `/var/lib/penge/chat/{vault,sim,tax}` read-only into
+   `/data/{vault,sim,tax}` inside `penge-chat`.
 
 ## Scheduled Enable Banking and net-worth refresh
 

@@ -142,6 +142,8 @@ export const ChatConfigSchema = z
     mcpRedactText: z.boolean().default(true),
     mcpDuckdbPath: z.string().min(1),
     mcpVaultRoot: z.string().min(1),
+    mcpSimInputsDir: z.string().min(1).optional(),
+    mcpTaxInputsDir: z.string().min(1).optional(),
     mcpLogDir: z.string().min(1),
     databaseUrl: z.string().url(),
     databaseRole: z.literal("penge_chat_oauth"),
@@ -504,6 +506,14 @@ function loadLocalConfig(env: NodeJS.ProcessEnv): ChatConfig {
       env.PENGE_CHAT_MCP_VAULT_ROOT ??
       env.PENGE_VAULT_ROOT ??
       join(mcpWorkingDirectory, "data/vault"),
+    mcpSimInputsDir:
+      env.PENGE_CHAT_MCP_SIM_INPUTS_DIR ??
+      env.PENGE_SIM_INPUTS_DIR ??
+      join(mcpWorkingDirectory, "data/sim"),
+    mcpTaxInputsDir:
+      env.PENGE_CHAT_MCP_TAX_INPUTS_DIR ??
+      env.PENGE_TAX_INPUTS_DIR ??
+      join(mcpWorkingDirectory, "data/tax"),
     mcpLogDir:
       env.PENGE_CHAT_MCP_LOG_DIR ?? env.PENGE_MCP_LOG_DIR ?? join(mcpWorkingDirectory, "logs/mcp"),
     databaseUrl: financeDb.mcpDatabaseUrl ?? "postgresql://127.0.0.1:5432/penge",
@@ -571,6 +581,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ChatConfig {
     mcpRedactText: true,
     mcpDuckdbPath: required(env, "PENGE_CHAT_MCP_DUCKDB_PATH"),
     mcpVaultRoot: required(env, "PENGE_CHAT_MCP_VAULT_ROOT"),
+    ...(env.PENGE_CHAT_MCP_SIM_INPUTS_DIR !== undefined
+      ? { mcpSimInputsDir: env.PENGE_CHAT_MCP_SIM_INPUTS_DIR }
+      : {}),
+    ...(env.PENGE_CHAT_MCP_TAX_INPUTS_DIR !== undefined
+      ? { mcpTaxInputsDir: env.PENGE_CHAT_MCP_TAX_INPUTS_DIR }
+      : {}),
     mcpLogDir: required(env, "PENGE_CHAT_MCP_LOG_DIR"),
     databaseUrl: secretFile(env, "PENGE_CHAT_DATABASE_URL"),
     databaseRole: env.PENGE_CHAT_DATABASE_ROLE ?? "penge_chat_oauth",

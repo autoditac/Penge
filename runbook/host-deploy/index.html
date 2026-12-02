@@ -4368,6 +4368,43 @@ required today.</p>
 <h2 id="provisioning-penge-chat-secrets-and-environment">Provisioning <code>penge-chat</code> secrets and environment<a class="headerlink" href="#provisioning-penge-chat-secrets-and-environment" title="Permanent link">&para;</a></h2>
 <p>Before starting <code>penge-chat.service</code> for the first time on a self-hosted server:</p>
 <ol>
+<li>Provision a dedicated read-only PostgreSQL role (<code>penge_chat_ro</code>) in the
+   finance database with explicit <code>SELECT</code> grants limited to the approved
+   operational tables in <code>public</code> (excluding <code>bank_connection</code>,
+   <code>alembic_version</code>, and any future/recreated tables in <code>public</code>) plus
+   <code>analytics_staging</code> and <code>analytics_marts</code>. Do <strong>not</strong> set database-wide
+   <code>ALTER DEFAULT PRIVILEGES</code> for role <code>penge</code>; instead, <code>dbt/dbt_project.yml</code>'s
+   <code>on-run-end</code> hook automatically re-grants <code>USAGE</code> and <code>SELECT</code> on the target
+   <code>*_staging</code> and <code>*_marts</code> schemas during direct and shadow-schema refreshes:</li>
+</ol>
+<div class="highlight"><pre><span></span><code><span class="k">CREATE</span><span class="w"> </span><span class="k">ROLE</span><span class="w"> </span><span class="n">penge_chat_ro</span><span class="w"> </span><span class="n">LOGIN</span><span class="w"> </span><span class="n">PASSWORD</span><span class="w"> </span><span class="s1">'&lt;strong-random-password&gt;'</span><span class="p">;</span>
+<span class="k">ALTER</span><span class="w"> </span><span class="k">ROLE</span><span class="w"> </span><span class="n">penge_chat_ro</span><span class="w"> </span><span class="k">SET</span><span class="w"> </span><span class="n">default_transaction_read_only</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">on</span><span class="p">;</span>
+<span class="k">GRANT</span><span class="w"> </span><span class="k">CONNECT</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="k">DATABASE</span><span class="w"> </span><span class="n">penge</span><span class="w"> </span><span class="k">TO</span><span class="w"> </span><span class="n">penge_chat_ro</span><span class="p">;</span>
+<span class="k">GRANT</span><span class="w"> </span><span class="k">USAGE</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="k">SCHEMA</span><span class="w"> </span><span class="k">public</span><span class="p">,</span><span class="w"> </span><span class="n">analytics_staging</span><span class="p">,</span><span class="w"> </span><span class="n">analytics_marts</span><span class="w"> </span><span class="k">TO</span><span class="w"> </span><span class="n">penge_chat_ro</span><span class="p">;</span>
+<span class="k">GRANT</span><span class="w"> </span><span class="k">SELECT</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="k">TABLE</span>
+<span class="w">  </span><span class="k">public</span><span class="p">.</span><span class="n">account</span><span class="p">,</span>
+<span class="w">  </span><span class="k">public</span><span class="p">.</span><span class="n">fx_rate</span><span class="p">,</span>
+<span class="w">  </span><span class="k">public</span><span class="p">.</span><span class="n">holding_snapshot</span><span class="p">,</span>
+<span class="w">  </span><span class="k">public</span><span class="p">.</span><span class="n">household_allocation</span><span class="p">,</span>
+<span class="w">  </span><span class="k">public</span><span class="p">.</span><span class="n">household_audit</span><span class="p">,</span>
+<span class="w">  </span><span class="k">public</span><span class="p">.</span><span class="n">household_category</span><span class="p">,</span>
+<span class="w">  </span><span class="k">public</span><span class="p">.</span><span class="n">household_classification</span><span class="p">,</span>
+<span class="w">  </span><span class="k">public</span><span class="p">.</span><span class="n">household_merchant</span><span class="p">,</span>
+<span class="w">  </span><span class="k">public</span><span class="p">.</span><span class="n">household_merchant_alias</span><span class="p">,</span>
+<span class="w">  </span><span class="k">public</span><span class="p">.</span><span class="n">household_payment_detail</span><span class="p">,</span>
+<span class="w">  </span><span class="k">public</span><span class="p">.</span><span class="n">household_payment_detail_link</span><span class="p">,</span>
+<span class="w">  </span><span class="k">public</span><span class="p">.</span><span class="n">household_rule</span><span class="p">,</span>
+<span class="w">  </span><span class="k">public</span><span class="p">.</span><span class="n">import_row</span><span class="p">,</span>
+<span class="w">  </span><span class="k">public</span><span class="p">.</span><span class="n">import_session</span><span class="p">,</span>
+<span class="w">  </span><span class="k">public</span><span class="p">.</span><span class="n">merchant_reference</span><span class="p">,</span>
+<span class="w">  </span><span class="k">public</span><span class="p">.</span><span class="n">merchant_reference_alias</span><span class="p">,</span>
+<span class="w">  </span><span class="k">public</span><span class="p">.</span><span class="n">merchant_reference_generation</span><span class="p">,</span>
+<span class="w">  </span><span class="k">public</span><span class="p">.</span><span class="n">merchant_reference_refresh_state</span><span class="p">,</span>
+<span class="w">  </span><span class="k">public</span><span class="p">.</span><span class="k">transaction</span>
+<span class="k">TO</span><span class="w"> </span><span class="n">penge_chat_ro</span><span class="p">;</span>
+<span class="k">GRANT</span><span class="w"> </span><span class="k">SELECT</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="k">ALL</span><span class="w"> </span><span class="n">TABLES</span><span class="w"> </span><span class="k">IN</span><span class="w"> </span><span class="k">SCHEMA</span><span class="w"> </span><span class="n">analytics_staging</span><span class="p">,</span><span class="w"> </span><span class="n">analytics_marts</span><span class="w"> </span><span class="k">TO</span><span class="w"> </span><span class="n">penge_chat_ro</span><span class="p">;</span>
+</code></pre></div>
+<ol>
 <li>Create <code>/etc/penge/penge-chat.env</code> (<code>root:root</code>, <code>0600</code>) with your external
    HTTPS origin (and optional model override):</li>
 </ol>

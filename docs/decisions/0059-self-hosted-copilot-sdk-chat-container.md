@@ -82,6 +82,8 @@ We chose **Option 1**.
 - `deploy/host/penge-chat.container` runs `ghcr.io/autoditac/penge/chat:main`
   with `AutoUpdate=registry`, `PublishPort=127.0.0.1:8002:3000`, `ReadOnly=true`,
   `NoNewPrivileges=true`, `DropCapability=all`, `Tmpfs=/tmp:rw,nosuid,nodev,size=128m`,
+  `Tmpfs=/run/secrets:rw,nosuid,nodev,noexec,mode=0755,size=1m` (providing the
+  `/run/secrets` mountpoint inside Podman's read-only `/run` tmpfs),
   read-only `/var/lib/penge/chat/{vault,sim,tax}` mounts into
   `/data/{vault,sim,tax}` (`PENGE_CHAT_MCP_VAULT_ROOT=/data/vault`,
   `PENGE_CHAT_MCP_SIM_INPUTS_DIR=/data/sim`,
@@ -92,10 +94,10 @@ We chose **Option 1**.
   the container network namespace; host exposure remains restricted to
   `127.0.0.1:8002` by Podman port publishing.
 - When `PENGE_CHAT_PUBLIC_APP_ORIGIN` is set to an external HTTPS origin in
-  `/etc/penge/penge-chat.env`, `@penge/chat` accepts `POST /v1/chat` and
-  `POST /v1/chat/stop` from that exact `Origin` (as well as loopback origins for
-  local health/CLI checks) and rejects missing or mismatched `Origin` headers
-  with `403 origin_rejected`.
+  `/etc/penge/penge-chat.env`, `@penge/chat` requires that exact `Origin` on
+  `POST /v1/chat` and `POST /v1/chat/stop` and rejects missing or mismatched
+  `Origin` headers with `403 origin_rejected`, while read-only `GET /health`
+  and `GET /v1/auth/status` remain directly queryable on loopback.
 - `deploy/host/penge.nginx.conf` gates `/ask` and `/ask/api/` behind
   `/_penge_chat_auth` (`oauth2-proxy`), suppresses access and error logging on
   `/_penge_chat_auth`, `@penge_ask_sign_in`, `/ask`, `/ask/`, `/ask/api/`, and

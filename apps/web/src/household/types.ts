@@ -82,7 +82,7 @@ export type HouseholdTransactionDetail = {
   readonly identityConfirmed: boolean;
   readonly treatment: HouseholdTreatment;
   readonly classificationRevision: number;
-  readonly provenance: "manual" | "rule" | "none";
+  readonly provenance: "manual" | "rule" | "default" | "none";
   readonly ruleId: string | null;
   readonly explanation: string | null;
   readonly sourceChanged: boolean;

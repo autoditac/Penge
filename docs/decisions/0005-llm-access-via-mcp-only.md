@@ -3,6 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-05-06
 - **Amendment date:** 2026-11-19
+- **Amended by:** [ADR-0060](0060-default-first-household-categorization.md) (opt-in, read-only counterparty categorization tool)
 - **Deciders:** @autoditac
 - **Tags:** mcp, security, sim
 

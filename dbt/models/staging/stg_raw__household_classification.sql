@@ -10,6 +10,7 @@ with final as (
         c.merchant_id,
         c.identity_confirmed,
         c.provenance,
+        c.default_source,
         c.rule_id,
         c.revision,
         c.source_amount,

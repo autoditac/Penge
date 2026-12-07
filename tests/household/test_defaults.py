@@ -1,0 +1,422 @@
+"""Default-first categorization (ADR-0060) on synthetic facts only."""
+
+from __future__ import annotations
+
+import json
+import logging
+import uuid
+from collections.abc import Iterator
+from datetime import UTC, datetime
+from decimal import Decimal
+from functools import partial
+from pathlib import Path
+from typing import Literal
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session
+
+from penge.api.connections.config import ConnectionsConfig
+from penge.household import cli, defaults, service
+from penge.household import models as m
+from penge.household import schemas as s
+from penge.household.defaults import ReferenceIndex, Signals, clean_label, decide
+
+EMPTY = ReferenceIndex()
+ROOTS: dict[Literal["expense", "income"], tuple[str, ...]] = {
+    "expense": (
+        "Housing",
+        "Groceries",
+        "Dining",
+        "Transport",
+        "Children",
+        "Health",
+        "Insurance",
+        "Shopping",
+        "Leisure",
+        "Travel",
+        "Subscriptions",
+        "Taxes/Fees",
+        "Other",
+    ),
+    "income": ("Salary", "Benefits", "Interest/Dividends", "Other"),
+}
+
+
+debit = partial(Signals, Decimal("-12.34"))
+credit = partial(Signals, Decimal("2500.00"))
+
+
+# --------------------------------------------------------------------------- #
+# Pure cascade
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.parametrize(
+    ("signals", "category", "source"),
+    [
+        (credit(bank_transaction_code="PMNT-RCDT-SALA"), "Salary", "bank_code"),
+        (credit(bank_transaction_sub_code="INTR"), "Interest/Dividends", "bank_code"),
+        (debit(bank_transaction_code="ACMT/MDOP/CHRG"), "Taxes/Fees", "bank_code"),
+        (debit(merchant_category_code="5411"), "Groceries", "mcc"),
+        (debit(merchant_category_code="5812"), "Dining", "mcc"),
+        (debit(merchant_category_code="5912"), "Health", "mcc"),
+        (debit(counterparty="Synthetic Wohnbau", description="Miete Juni"), "Housing", "keyword"),
+        (credit(counterparty="Synthetic Employer", description="GEHALT 06"), "Salary", "keyword"),
+    ],
+)
+def test_cascade_maps_unambiguous_signals(signals: Signals, category: str, source: str) -> None:
+    decision = decide(signals, EMPTY)
+    assert decision is not None
+    assert (decision.category, decision.source) == (category, source)
+    assert decision.explanation.startswith(f"default {source} (mapping v1): ")
+
+
+@pytest.mark.parametrize(
+    "signals",
+    [
+        debit(merchant_category_code="6011"),
+        debit(merchant_category_code="4829"),
+        debit(merchant_category_code="7995"),
+        debit(merchant_category_code="12AB"),
+        credit(merchant_category_code="5411"),
+        debit(bank_transaction_code="PMNT-RCDT-SALA"),
+        debit(counterparty="Synthetic Store", description="purchase"),
+        Signals(Decimal("0"), bank_transaction_code="CHRG"),
+    ],
+)
+def test_cascade_leaves_unmapped_wrong_sign_and_zero_movements_unclassified(
+    signals: Signals,
+) -> None:
+    assert decide(signals, EMPTY) is None
+
+
+def test_bank_code_precedes_mcc_and_keywords() -> None:
+    decision = decide(
+        debit(
+            bank_transaction_code="CHRG",
+            merchant_category_code="5411",
+            description="Miete",
+        ),
+        EMPTY,
+    )
+    assert decision is not None and decision.source == "bank_code"
+
+
+def test_processor_only_label_keeps_bank_code_but_skips_merchant_sources() -> None:
+    reference = ReferenceIndex.build(uuid.uuid4(), [("PayPal", "brands/shop/supermarket")])
+    processor = debit(
+        counterparty="PayPal Europe S.a.r.l. et Cie S.C.A",
+        merchant_category_code="5411",
+        description="Miete",
+        processor_only=True,
+    )
+    assert decide(processor, reference) is None
+    charged = debit(bank_transaction_code="CHRG", processor_only=True)
+    decision = decide(charged, reference)
+    assert decision is not None and decision.source == "bank_code"
+
+
+def test_ambiguous_keywords_are_skipped() -> None:
+    assert decide(debit(description="Miete Versicherung"), EMPTY) is None
+
+
+def test_unusable_category_falls_through_to_next_source() -> None:
+    groceries = defaults.root_category_id("expense", "Groceries")
+    decision = decide(
+        debit(merchant_category_code="5411", description="Apotheke"),
+        EMPTY,
+        usable=lambda category_id: category_id != groceries,
+    )
+    assert decision is not None
+    assert (decision.category, decision.source) == ("Health", "keyword")
+
+
+@pytest.mark.parametrize(
+    ("label", "cleaned"),
+    [
+        ("REWE Markt GmbH Fil. 1234", "rewe"),
+        ("Netto A/S", "netto"),
+        ("ALDI SAGT DANKE 042", "aldi"),
+        ("Synthetic Bäckerei e.K.", "synthetic bäckerei"),
+    ],
+)
+def test_clean_label_strips_legal_forms_store_numbers_and_noise(label: str, cleaned: str) -> None:
+    assert clean_label(label) == cleaned
+
+
+def test_reference_requires_one_mapped_category_path() -> None:
+    reference = ReferenceIndex.build(
+        uuid.uuid4(),
+        [
+            ("Synthetic Grocer", "brands/shop/supermarket"),
+            ("Synthetic Grocer GmbH", "brands/shop/convenience"),
+            ("Synthetic Twin", "brands/shop/supermarket"),
+            ("Synthetic Twin", "brands/amenity/fast_food"),
+            ("Synthetic Bank", "brands/amenity/bank"),
+            ("X", "brands/shop/supermarket"),
+        ],
+    )
+    decision = decide(debit(counterparty="SYNTHETIC GROCER FIL. 77"), reference)
+    assert decision is not None
+    assert (decision.category, decision.source) == ("Groceries", "reference")
+    assert decide(debit(counterparty="Synthetic Twin"), reference) is None
+    assert decide(debit(counterparty="Synthetic Bank"), reference) is None
+    assert decide(debit(counterparty="X"), reference) is None
+    assert decide(credit(counterparty="Synthetic Grocer"), reference) is None
+
+
+# --------------------------------------------------------------------------- #
+# Service integration (SQLite projection)
+# --------------------------------------------------------------------------- #
+
+
+@pytest.fixture
+def roots(session: Session) -> None:
+    """Seed the uuid5 root categories the household migration creates."""
+    for kind, names in ROOTS.items():
+        for order, name in enumerate(names):
+            session.add(
+                m.Category(
+                    id=defaults.root_category_id(kind, name),
+                    name=name,
+                    kind=kind,
+                    sort_order=order,
+                )
+            )
+    session.flush()
+
+
+def set_facts(session: Session, key: uuid.UUID, **facts: str | None) -> None:
+    transaction = session.get(m.SourceTransaction, key)
+    assert transaction is not None
+    for name, value in facts.items():
+        setattr(transaction, name, value)
+    session.flush()
+
+
+def actions(session: Session, key: uuid.UUID) -> list[str]:
+    return sorted(session.scalars(select(m.Audit.action).where(m.Audit.subject_id == key)))
+
+
+@pytest.mark.usefixtures("roots")
+def test_bank_sync_applies_default_and_recomputes_or_clears_on_change(
+    session: Session, synthetic_sources: dict[str, uuid.UUID]
+) -> None:
+    key = synthetic_sources["gls"]
+    set_facts(session, key, merchant_category_code="5411")
+    assert service.on_bank_sync(session, inserted_ids=[key], changed_ids=[], reference=EMPTY) == 1
+    record = service.require(session, m.Classification, key)
+    out = service.classification_out(session, record)
+    assert (out.provenance, out.default_source, out.treatment) == ("default", "mcc", "expense")
+    assert out.allocations == [
+        s.Split(
+            category_id=defaults.root_category_id("expense", "Groceries"),
+            amount=Decimal("-12.34"),
+        )
+    ]
+
+    assert service.on_bank_sync(session, inserted_ids=[], changed_ids=[key], reference=EMPTY) == 0
+    assert not service.apply_default(session, key, EMPTY)
+
+    set_facts(session, key, merchant_category_code="5812")
+    assert service.on_bank_sync(session, inserted_ids=[], changed_ids=[key], reference=EMPTY) == 1
+    out = service.classification_out(session, record)
+    assert out.allocations[0].category_id == defaults.root_category_id("expense", "Dining")
+    assert out.revision == 2
+
+    set_facts(session, key, merchant_category_code=None)
+    assert service.on_bank_sync(session, inserted_ids=[], changed_ids=[key], reference=EMPTY) == 1
+    assert session.get(m.Classification, key) is None
+    assert (
+        session.scalars(select(m.Allocation).where(m.Allocation.transaction_id == key)).all() == []
+    )
+    assert actions(session, key) == ["default_apply", "default_apply", "default_clear"]
+
+
+@pytest.mark.usefixtures("roots")
+def test_defaults_never_replace_manual_or_rule_decisions(
+    session: Session, synthetic_sources: dict[str, uuid.UUID]
+) -> None:
+    key = synthetic_sources["gls"]
+    set_facts(session, key, merchant_category_code="5411")
+    other = defaults.root_category_id("expense", "Other")
+    manual = service.save_classification(
+        session,
+        key,
+        s.ClassificationWrite(
+            expected_revision=0,
+            treatment="expense",
+            allocations=[s.Split(category_id=other, amount=Decimal("-12.34"))],
+            explanation="synthetic human correction",
+        ),
+    )
+    assert not service.apply_default(session, key, EMPTY)
+    assert service.on_bank_sync(session, inserted_ids=[key], changed_ids=[], reference=EMPTY) == 0
+    with pytest.raises(service.HouseholdError) as conflict:
+        service.save_classification(
+            session,
+            key,
+            s.ClassificationWrite(
+                expected_revision=manual.revision,
+                treatment="expense",
+                allocations=[s.Split(category_id=other, amount=Decimal("-12.34"))],
+                explanation="synthetic default",
+            ),
+            default_source="mcc",
+        )
+    assert conflict.value.status == 409
+    assert manual.provenance == "manual" and manual.default_source is None
+
+
+@pytest.mark.usefixtures("roots")
+def test_active_rule_beats_default_on_insert(
+    session: Session, synthetic_sources: dict[str, uuid.UUID]
+) -> None:
+    other = defaults.root_category_id("expense", "Other")
+    merchant = service.save_merchant(
+        session,
+        s.MerchantWrite(
+            expected_revision=0, name="Synthetic Market", identity_kind="stable", confirmed=True
+        ),
+    )
+    service.save_alias(
+        session,
+        s.AliasWrite(
+            expected_revision=0,
+            merchant_id=merchant.id,
+            provider="gls",
+            label="Synthetic Market",
+            confirmed=True,
+        ),
+    )
+    service.save_classification(
+        session,
+        synthetic_sources["ebank"],
+        s.ClassificationWrite(
+            expected_revision=0,
+            treatment="expense",
+            merchant_id=merchant.id,
+            identity_confirmed=True,
+            allocations=[s.Split(category_id=other, amount=Decimal("-12.34"))],
+            explanation="synthetic human evidence",
+        ),
+    )
+    key = synthetic_sources["gls"]
+    set_facts(session, key, merchant_category_code="5411")
+    assert service.on_bank_sync(session, inserted_ids=[key], changed_ids=[], reference=EMPTY) == 1
+    record = service.require(session, m.Classification, key)
+    assert (record.provenance, record.default_source) == ("rule", None)
+    assert not service.apply_default(session, key, EMPTY)
+
+
+@pytest.mark.usefixtures("roots")
+def test_defaults_do_not_learn_and_corrections_become_manual(
+    session: Session, synthetic_sources: dict[str, uuid.UUID]
+) -> None:
+    for key in synthetic_sources.values():
+        set_facts(session, key, merchant_category_code="5411")
+    service.on_bank_sync(
+        session, inserted_ids=list(synthetic_sources.values()), changed_ids=[], reference=EMPTY
+    )
+    assert session.scalars(select(m.Rule)).all() == []
+    key = synthetic_sources["lunar"]
+    record = service.require(session, m.Classification, key)
+    corrected = service.save_classification(
+        session,
+        key,
+        s.ClassificationWrite(
+            expected_revision=record.revision,
+            treatment="expense",
+            allocations=[
+                s.Split(
+                    category_id=defaults.root_category_id("expense", "Dining"),
+                    amount=Decimal("-12.34"),
+                )
+            ],
+            explanation="synthetic correction",
+        ),
+    )
+    assert (corrected.provenance, corrected.default_source) == ("manual", None)
+    assert not service.apply_default(session, key, EMPTY)
+
+
+@pytest.mark.usefixtures("roots")
+def test_ineligible_movements_and_archived_categories_get_no_default(
+    session: Session, synthetic_sources: dict[str, uuid.UUID]
+) -> None:
+    key = synthetic_sources["gls"]
+    set_facts(session, key, merchant_category_code="5411")
+    groceries = session.get(m.Category, defaults.root_category_id("expense", "Groceries"))
+    assert groceries is not None
+    groceries.archived = True
+    session.flush()
+    assert not service.apply_default(session, key, EMPTY)
+
+    groceries.archived = False
+    transaction = session.get(m.SourceTransaction, key)
+    assert transaction is not None
+    transaction.amount = Decimal("-12.345")
+    session.flush()
+    assert not service.apply_default(session, key, EMPTY)
+    assert session.get(m.Classification, key) is None
+
+
+# --------------------------------------------------------------------------- #
+# Backfill command
+# --------------------------------------------------------------------------- #
+
+
+@pytest.fixture
+def seeded_engine(engine: Engine) -> Iterator[Engine]:
+    with Session(engine) as session, session.begin():
+        for kind, names in ROOTS.items():
+            for name in names:
+                session.add(
+                    m.Category(id=defaults.root_category_id(kind, name), name=name, kind=kind)
+                )
+        for index, (provider, mcc) in enumerate((("gls", "5411"), ("lunar", "6011"))):
+            account = uuid.uuid4()
+            session.add(m.Account(id=account, provider=provider, currency="EUR"))
+            session.add(
+                m.SourceTransaction(
+                    id=uuid.uuid4(),
+                    account_id=account,
+                    ts=datetime(2026, 9, 1, 12, tzinfo=UTC),
+                    amount=Decimal("-9.99"),
+                    kind="card_payment",
+                    counterparty=f"Synthetic Shop {index}",
+                    merchant_category_code=mcc,
+                )
+            )
+    yield engine
+
+
+def test_backfill_dry_run_rolls_back_and_run_commits(seeded_engine: Engine, tmp_path: Path) -> None:
+    config = ConnectionsConfig(
+        enabled=True, redirect_url="https://penge.example.test/", refresh_state_dir=tmp_path
+    )
+    dry = cli.run(seeded_engine, dry_run=True, config=config)
+    assert (dry.status, dry.dry_run, dry.considered, dry.written) == ("ok", True, 2, 1)
+    assert dry.defaults_by_source == {"mcc": 1} and dry.without_default == 1
+    with Session(seeded_engine) as session:
+        assert session.scalars(select(m.Classification)).all() == []
+
+    applied = cli.run(seeded_engine, dry_run=False, config=config)
+    assert (applied.written, applied.defaults_by_source) == (1, {"mcc": 1})
+    assert (tmp_path / "pending").exists()
+    again = cli.run(seeded_engine, dry_run=False, config=config)
+    assert (again.considered, again.written) == (2, 0)
+
+
+def test_cli_refuses_when_household_is_disabled(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = logging.getLogger()
+    monkeypatch.setattr(root, "handlers", list(root.handlers))
+    monkeypatch.setattr(root, "level", root.level)
+    monkeypatch.delenv("PENGE_HOUSEHOLD_ENABLED", raising=False)
+    assert cli.main(["--dry-run"]) == 1
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["error_code"] == "household_disabled" and summary["dry_run"] is True

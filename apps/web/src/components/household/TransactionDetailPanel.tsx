@@ -381,6 +381,11 @@ function ClassificationControls({
         >
           {detail.explanation ?? "Assigned by an automatic rule."}
         </Alert>
+      ) : detail.provenance === "default" ? (
+        <Alert severity="info">
+          Automatic default category. Save a correction below if it is wrong; your correction is
+          protected from automatic changes.
+        </Alert>
       ) : (
         <Alert severity="warning">This transaction has no confirmed classification.</Alert>
       )}

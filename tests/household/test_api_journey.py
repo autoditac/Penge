@@ -10,6 +10,7 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.pool import StaticPool
 
+from penge.api.merchant_reference.store_models import ReferenceBase
 from penge.household.models import Base
 from tests.household.test_api import household_client  # noqa: F401
 from tests.household.test_service import (
@@ -34,6 +35,7 @@ def engine() -> Iterator[Engine]:
         poolclass=StaticPool,
     )
     Base.metadata.create_all(database)
+    ReferenceBase.metadata.create_all(database)
     try:
         yield database
     finally:

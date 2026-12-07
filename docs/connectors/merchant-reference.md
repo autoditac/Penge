@@ -41,13 +41,19 @@ Transaction descriptions, payees, amounts, account IDs, and household-specific
 vendor selections are never sent to NSI, Wikidata, or another matching service.
 
 NSI feature categories are source hints, not household spending categories.
-They must not assign or change a household expense category.
+They never change a manual or rule decision.
+Since [ADR-0060](../decisions/0060-default-first-household-categorization.md),
+an exact cleaned counterparty match whose category paths map to exactly one
+root category through the reviewed table in `penge.household.defaults` can
+supply an automatic `reference` default for a debit; the household can correct
+it like any other default.
 Aliases are treated as literal strings; NSI matching or exclusion expressions
 are not executed.
 Duplicate names remain separate public references so local matching can treat
 collisions as ambiguous instead of merging identities.
 Processor, marketplace, and mixed-identity entries are suggestions only and
-must not create a default household merchant or expense category.
+must not create a household merchant; unmapped or conflicting category paths
+never produce a default category.
 Coverage is incomplete and may vary by region or release.
 
 The catalog's `locationSet` is not evaluated as a complete geographic model.

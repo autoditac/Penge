@@ -51,7 +51,7 @@ const TransactionItemSchema = z
       .object({
         treatment: z.string().max(30),
         review_state: z.enum(["classified", "needs_review", "unclassified"]),
-        provenance: z.enum(["manual", "rule"]),
+        provenance: z.enum(["manual", "rule", "default"]),
         revision: z.number().int().positive(),
         merchant_id: z.string().regex(UUID).nullable(),
         allocation_count: z.number().int().nonnegative(),
@@ -93,7 +93,7 @@ const RowSchema = z
     currency: z.enum(["DKK", "EUR"]),
     treatment: z.string().nullable(),
     review_state: z.enum(["classified", "needs_review", "unclassified"]).nullable(),
-    provenance: z.enum(["manual", "rule"]).nullable(),
+    provenance: z.enum(["manual", "rule", "default"]).nullable(),
     revision: z.coerce.number().int().positive().nullable(),
     merchant_id: z.string().regex(UUID).nullable(),
     allocation_count: z.coerce.number().int().nonnegative(),

@@ -101,6 +101,7 @@ function classificationFromRequest(
 ) {
   return householdClassificationSchema.parse({
     allocations: body.allocations ?? [],
+    default_source: null,
     detail_changed: false,
     detail_links: body.detail_links ?? [],
     explanation: body.explanation,

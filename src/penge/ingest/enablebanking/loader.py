@@ -375,6 +375,9 @@ def _upsert_transactions(
             "fx_rate": stmt.excluded.fx_rate,
             "counterparty": stmt.excluded.counterparty,
             "description": stmt.excluded.description,
+            "merchant_category_code": stmt.excluded.merchant_category_code,
+            "bank_transaction_code": stmt.excluded.bank_transaction_code,
+            "bank_transaction_sub_code": stmt.excluded.bank_transaction_sub_code,
         },
         where=(
             transaction.c.instrument_id.is_distinct_from(stmt.excluded.instrument_id)
@@ -389,6 +392,15 @@ def _upsert_transactions(
             | transaction.c.fx_rate.is_distinct_from(stmt.excluded.fx_rate)
             | transaction.c.counterparty.is_distinct_from(stmt.excluded.counterparty)
             | transaction.c.description.is_distinct_from(stmt.excluded.description)
+            | transaction.c.merchant_category_code.is_distinct_from(
+                stmt.excluded.merchant_category_code
+            )
+            | transaction.c.bank_transaction_code.is_distinct_from(
+                stmt.excluded.bank_transaction_code
+            )
+            | transaction.c.bank_transaction_sub_code.is_distinct_from(
+                stmt.excluded.bank_transaction_sub_code
+            )
         ),
     )
     changed_ids: list[uuid.UUID] = list(conn.execute(stmt.returning(transaction.c.id)).scalars())

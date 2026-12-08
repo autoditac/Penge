@@ -4665,9 +4665,38 @@
             "type": "string"
           },
           "merchant_id": {
-            "format": "uuid",
-            "title": "Merchant Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Merchant Id"
+          },
+          "normalized": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Normalized"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
           },
           "state": {
             "enum": [
@@ -4706,6 +4735,8 @@
         "required": [
           "id",
           "merchant_id",
+          "provider",
+          "normalized",
           "version",
           "state",
           "category_id",
@@ -4903,6 +4934,25 @@
           "payment_details"
         ],
         "title": "SyncResponse",
+        "type": "object"
+      },
+      "TransactionCorrection": {
+        "additionalProperties": false,
+        "properties": {
+          "classification": {
+            "$ref": "#/components/schemas/ClassificationWrite"
+          },
+          "transaction_id": {
+            "format": "uuid",
+            "title": "Transaction Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "transaction_id",
+          "classification"
+        ],
+        "title": "TransactionCorrection",
         "type": "object"
       },
       "TransactionOut": {
@@ -6018,6 +6068,54 @@
           }
         },
         "summary": "Update Category",
+        "tags": [
+          "household"
+        ]
+      }
+    },
+    "/household/classifications": {
+      "patch": {
+        "description": "Save a selection atomically and return the number of manual corrections.",
+        "operationId": "correct_transactions_household_classifications_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "items": {
+                  "$ref": "#/components/schemas/TransactionCorrection"
+                },
+                "minItems": 1,
+                "title": "Body",
+                "type": "array"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Correct Transactions Household Classifications Patch",
+                  "type": "integer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Correct Transactions",
         "tags": [
           "household"
         ]

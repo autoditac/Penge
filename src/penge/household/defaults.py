@@ -314,42 +314,51 @@ class ReferenceIndex:
                 collected.setdefault(cleaned, set()).add(path)
         return cls(generation_id, {key: frozenset(value) for key, value in collected.items()})
 
-    def candidates(self, label: str | None) -> dict[str, str]:
-        raw_label = label or ""
-        cleaned = clean_label(raw_label)
-        paths = self.paths.get(cleaned)
-        if paths is None and _LEGAL_ENTITY_SUFFIX.search(raw_label):
-            words = cleaned.split()
-            for extra_tokens in range(1, _MAX_OPERATOR_NAME_TOKENS + 1):
-                if len(words) <= extra_tokens:
-                    continue
-                alias = " ".join(words[:-extra_tokens])
-                paths = self.paths.get(alias)
-                if paths is not None:
-                    cleaned = alias
+    def _match_label(self, label: str) -> str | None:
+        cleaned = clean_label(label)
+        if cleaned in self.paths:
+            return cleaned
+        suffix = _LEGAL_ENTITY_SUFFIX.search(label)
+        if suffix:
+            words = clean_label(label[: suffix.start()]).split()
+            for _ in range(_MAX_OPERATOR_NAME_TOKENS + 1):
+                if not words:
                     break
-        if not paths:
-            return {}
-        mapped = {NSI_PATHS.get(path, "") for path in paths}
-        if len(mapped) != 1 or "" in mapped:
-            return {}
-        return {mapped.pop(): f"public reference '{cleaned}' ({min(paths)})"}
+                alias = " ".join(words)
+                if alias in self.paths:
+                    return alias
+                words.pop()
+        return None
 
-    def card_payment_candidates(self, description: str | None) -> dict[str, str]:
-        """Use a description as a merchant label only after an explicit card marker."""
-        if not description:
-            return {}
+    def _card_payment_alias(self, description: str) -> str | None:
         marker = _CARD_PAYMENT_PREFIX.match(description)
         if marker is None:
-            return {}
+            return None
         merchant = description[marker.end() :].strip(" \t:;,#-")
-        merchant = re.split(
-            r"\b(?:filiale|fil|store|branch)\b", merchant, maxsplit=1, flags=re.IGNORECASE
-        )[0]
-        return {
-            category: f"{evidence} from card-payment description"
-            for category, evidence in self.candidates(merchant).items()
-        }
+        alias = self._match_label(merchant)
+        if alias is None:
+            location = re.search(r"\b(?:filiale|fil|store|branch)\b", merchant, re.IGNORECASE)
+            if location:
+                alias = self._match_label(merchant[: location.start()])
+        return alias
+
+    def candidates(self, label: str | None, description: str | None = None) -> dict[str, str]:
+        """Combine both reference matches without dropping a conflicting category."""
+        candidates: dict[str, str] = {}
+        for alias, context in (
+            (self._match_label(label or ""), ""),
+            (self._card_payment_alias(description or ""), " from card-payment description"),
+        ):
+            if alias is None:
+                continue
+            paths = self.paths[alias]
+            mapped = {NSI_PATHS.get(path) for path in paths}
+            if len(mapped) != 1:
+                return {}
+            category = mapped.pop()
+            if category is not None:
+                candidates[category] = f"public reference '{alias}' ({min(paths)}){context}"
+        return candidates
 
 
 _reference_cache: ReferenceIndex | None = None
@@ -459,13 +468,7 @@ def decide(
     if merchant:
         sources += [
             ("mcc", lambda: _mcc_candidates(signals)),
-            (
-                "reference",
-                lambda: (
-                    reference.candidates(signals.counterparty)
-                    | reference.card_payment_candidates(signals.description)
-                ),
-            ),
+            ("reference", lambda: reference.candidates(signals.counterparty, signals.description)),
         ]
     if not signals.processor_only:
         sources.append(("keyword", lambda: _keyword_candidates(signals, kind)))

@@ -219,6 +219,43 @@ def test_reference_matches_brand_before_registered_store_operator_only() -> None
     assert decide(debit(counterparty="REWE Bank"), reference) is None
 
 
+@pytest.mark.parametrize("suffix", ["GbR", "e. K."])
+def test_legal_suffix_does_not_count_toward_operator_limit(suffix: str) -> None:
+    reference = ReferenceIndex.build(None, [("Synthetic Grocer", "brands/shop/supermarket")])
+    operator = f"Alpha Beta Gamma {suffix}"
+    decision = decide(debit(counterparty=f"Synthetic Grocer {operator}"), reference)
+    assert decision is not None and decision.category == "Groceries"
+    assert decide(debit(counterparty=f"Synthetic Grocer Delta {operator}"), reference) is None
+
+
+def test_card_payment_prefers_full_store_name_over_shorter_alias() -> None:
+    reference = ReferenceIndex.build(
+        None,
+        [("Synthetic", "brands/shop/supermarket"), ("Synthetic Store", "brands/shop/clothes")],
+    )
+    decision = decide(debit(description="Kartenzahlung Synthetic Store"), reference)
+    assert decision is not None and decision.category == "Shopping"
+
+
+@pytest.mark.parametrize(
+    ("counterparty", "merchant"),
+    [("Synthetic Twin", "Synthetic Fuel"), ("Synthetic Fuel", "Synthetic Twin")],
+)
+def test_ambiguous_alias_blocks_reference_from_either_field(
+    counterparty: str, merchant: str
+) -> None:
+    reference = ReferenceIndex.build(
+        None,
+        [
+            ("Synthetic Twin", "brands/shop/supermarket"),
+            ("Synthetic Twin", "brands/amenity/fast_food"),
+            ("Synthetic Fuel", "brands/amenity/fuel"),
+        ],
+    )
+    signals = debit(counterparty=counterparty, description=f"Kartenzahlung {merchant}")
+    assert decide(signals, reference) is None
+
+
 def test_conflicting_counterparty_and_card_description_categories_are_ambiguous() -> None:
     reference = ReferenceIndex.build(
         uuid.uuid4(),

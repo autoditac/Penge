@@ -44,6 +44,7 @@ export const TRANSACTION_DETAIL_ROW = {
   merchant_name: "Synthetic Market",
   identity_confirmed: true,
   provenance: "manual",
+  default_source: null,
   rule_id: null,
   revision: 2,
   explanation: "Synthetic manual classification",

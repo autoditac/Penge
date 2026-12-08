@@ -2691,11 +2691,12 @@ export interface components {
        * Format: uuid
        */
       id: string;
-      /**
-       * Merchant Id
-       * Format: uuid
-       */
-      merchant_id: string;
+      /** Merchant Id */
+      merchant_id: string | null;
+      /** Normalized */
+      normalized: string | null;
+      /** Provider */
+      provider: string | null;
       /**
        * State
        * @enum {string}

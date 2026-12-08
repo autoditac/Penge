@@ -22,6 +22,7 @@ from penge.household import cli, defaults, service
 from penge.household import models as m
 from penge.household import schemas as s
 from penge.household.defaults import ReferenceIndex, Signals, clean_label, decide
+from tests.household.fixtures import another_movement
 
 EMPTY = ReferenceIndex()
 ROOTS: dict[Literal["expense", "income"], tuple[str, ...]] = {
@@ -291,35 +292,19 @@ def test_active_rule_beats_default_on_insert(
     session: Session, synthetic_sources: dict[str, uuid.UUID]
 ) -> None:
     other = defaults.root_category_id("expense", "Other")
-    merchant = service.save_merchant(
-        session,
-        s.MerchantWrite(
-            expected_revision=0, name="Synthetic Market", identity_kind="stable", confirmed=True
-        ),
-    )
-    service.save_alias(
-        session,
-        s.AliasWrite(
-            expected_revision=0,
-            merchant_id=merchant.id,
-            provider="gls",
-            label="Synthetic Market",
-            confirmed=True,
-        ),
-    )
-    service.save_classification(
-        session,
-        synthetic_sources["ebank"],
-        s.ClassificationWrite(
-            expected_revision=0,
-            treatment="expense",
-            merchant_id=merchant.id,
-            identity_confirmed=True,
-            allocations=[s.Split(category_id=other, amount=Decimal("-12.34"))],
-            explanation="synthetic human evidence",
-        ),
-    )
-    key = synthetic_sources["gls"]
+    first = synthetic_sources["gls"]
+    for key in (first, another_movement(session, first)):
+        service.save_classification(
+            session,
+            key,
+            s.ClassificationWrite(
+                expected_revision=0,
+                treatment="expense",
+                allocations=[s.Split(category_id=other, amount=Decimal("-12.34"))],
+                explanation="synthetic human evidence",
+            ),
+        )
+    key = another_movement(session, first)
     set_facts(session, key, merchant_category_code="5411")
     assert service.on_bank_sync(session, inserted_ids=[key], changed_ids=[], reference=EMPTY) == 1
     record = service.require(session, m.Classification, key)

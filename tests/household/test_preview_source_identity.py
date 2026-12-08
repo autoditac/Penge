@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from penge.household import models as m
 from penge.household import schemas as s
 from penge.household import service
+from tests.household.fixtures import legacy_rule
 
 
 @pytest.mark.parametrize("field", ["kind", "counterparty"])
@@ -54,8 +55,7 @@ def test_preview_rejects_changed_source_identity(
             allocations=[s.Split(category_id=category.id, amount=Decimal("-12.34"))],
         ),
     )
-    rule = service.latest_rule(session, merchant)
-    assert rule is not None
+    rule = legacy_rule(session, merchant, category)
     preview = service.preview_rule(session, rule.id, 100, 0)
     assert len(preview.candidates) == 1
     transaction = service.require(session, m.SourceTransaction, synthetic_sources["gls"])

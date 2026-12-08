@@ -348,7 +348,7 @@ function ClassificationControls({
   }
 
   const selectedMerchant = merchants.find((merchant) => merchant.id === merchantId) ?? null;
-  const merchantCanTeach =
+  const canConfirmMerchant =
     selectedMerchant !== null &&
     selectedMerchant.confirmed &&
     selectedMerchant.identityKind === "stable" &&
@@ -476,7 +476,7 @@ function ClassificationControls({
             control={
               <Checkbox
                 checked={identityConfirmed}
-                disabled={saving || !merchantCanTeach}
+                disabled={saving || !canConfirmMerchant}
                 onChange={(event) => onIdentityConfirmedChange(event.target.checked)}
                 slotProps={{
                   input: {
@@ -489,13 +489,11 @@ function ClassificationControls({
           />
           <Alert
             id="merchant-learning-guidance"
-            severity={merchantId === null || merchantCanTeach ? "info" : "warning"}
+            severity={merchantId === null || canConfirmMerchant ? "info" : "warning"}
           >
-            {merchantId === null
-              ? "Choose a confirmed stable merchant to make this correction eligible for deterministic learning."
-              : merchantCanTeach
-                ? "A confirmed single-category expense or income can update the merchant rule. Existing transactions remain unchanged until you preview and approve them."
-                : "This merchant is archived, unconfirmed, or not a stable identity. Update it under Merchants before using it for learning."}
+            {merchantId !== null && !canConfirmMerchant
+              ? "This identity cannot be confirmed. Verify the merchant under Merchants."
+              : "Merchant confirmation is optional. Two matching category corrections for the same counterparty at this bank automatically update eligible history. Manual decisions stay unchanged."}
           </Alert>
         </Stack>
       </Paper>

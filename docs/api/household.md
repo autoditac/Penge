@@ -30,7 +30,7 @@ Every list uses `limit` (maximum 500) and `offset`.
 | `PATCH /household/rules/{id}`                                   | `expected_version`, `disabled`; enabling re-evaluates evidence, never forces a conflict active |
 | `GET /household/transactions`                                   | Native bank facts and effective classification, browse/review filters                          |
 | `GET /household/transactions/{id}`                              | Source detail and effective allocation/explanation                                             |
-| `GET /household/transactions/{id}/suggestion`                   | Confirmed exact identity rule and source-kind hint; no mutation                                |
+| `GET /household/transactions/{id}/suggestion`                   | Exact counterparty rule, optional merchant identity and source-kind hint; no mutation          |
 | `PATCH /household/transactions/{id}/classification`             | `ClassificationWrite`, atomic splits and reconciliation references                             |
 | `POST /household/transactions/{id}/undo`                        | `expected_revision`, `audit_id`; restore prior snapshot as a new protected manual revision     |
 | `GET /household/audit?subject_id={id}`                          | Append-only correction history                                                                 |
@@ -61,18 +61,24 @@ Transfer references identify another own account's opposite-sign movement; refun
 References do not infer FX rates or overwrite the referenced source facts.
 Both transfer legs must be excluded in downstream reporting; linked counterpart treatment must be reviewed where manual decisions conflict.
 
-Only a household-confirmed stable merchant and consistent single-category human evidence establish a reusable default.
-In the WebUI transaction review, select that merchant and explicitly confirm the transaction identity before saving the single-category expense or income correction.
-Bulk category changes never establish a new identity; they retain only identity evidence that was already confirmed transaction by transaction.
-Processor-only PayPal labels, marketplaces, mixed/split spending and conflicting corrections require review.
-Accepted source hints are explanations, never hard assignments.
-Alias corrections disable the former identity's rule; undo disables affected defaults.
-Corrections do not rewrite old rule versions.
-Conflicting evidence or a disabled rule also marks earlier rule-assigned movements for review while retaining their allocations; human overrides remain untouched.
-Automatic application during bank sync applies only to newly inserted movements.
-Previously imported movements require preview and explicit approval, even if still unclassified.
-Manual overrides and existing reconciliation are excluded from rule previews.
-Changed source facts preserve the manual decision but increment its revision and flag review.
+A single manual expense or income correction is not enough to learn a rule.
+When the two most recent eligible corrections agree, the rule activates for that bank provider and **exact** counterparty label (Unicode case folding, trimmed and collapsed whitespace).
+Recency is the order of corrections, not booking dates. Re-saving a note or enrichment on the same category is not another correction.
+Splits, refunds, transfers, exclusions, blank or processor-only labels and all automatic decisions are not evidence.
+No merchant or confirmed alias is required; creating a rule neither creates a merchant nor confirms an identity.
+Aliases can still group multiple labels for browsing but do not pool learning evidence across labels or providers.
+
+Activation immediately applies the rule to eligible movements of the same key, including older defaults and previously unclassified movements, in the same audited transaction as the correction.
+A contrary correction deactivates the rule. Affected automatic rows return to the local default cascade or, if nothing matches, to unclassified.
+Two later agreeing corrections can activate a different category. Manual classifications (including splits and exclusions) are never rewritten.
+For example, correcting two GLS debits from the same counterparty to Groceries also classifies its earlier eligible GLS debits; an identical Lunar label is unaffected.
+Rules match only compatible amounts and directions: an expense rule cannot classify a credit as a refund.
+
+`GET /household/rules` retains immutable versions and their audit evidence. Counterparty versions expose `provider` and `normalized` instead of `merchant_id`.
+Explicitly disabling one also reapplies the fallback; it stays disabled until explicitly re-evaluated.
+Source drift preserves manual allocations and flags them for review; stale evidence and undone corrections no longer support an active rule.
+Pre-existing merchant rules retain their history and revision-checked preview/approval path; they are not used to learn or automatically classify new movements.
+On migration downgrade, scoped rule history is retained under archived, unconfirmed legacy owners without activating any merchant rule.
 
 ## Default categories
 
@@ -91,10 +97,10 @@ Cash withdrawals, money transfers, securities and gambling MCCs are deliberately
 No data leaves Penge for defaults.
 
 Defaults are stored as `provenance: default` with single full-amount allocations and count in reports like other classifications.
-Bank sync applies an active rule first and otherwise a default to new movements, and recomputes defaults when their source facts change.
+Bank sync applies an active counterparty rule first and otherwise a default, and re-evaluates automatic assignments when their source facts change.
 Recomputation is idempotent and audited as `default_apply`; a default that no longer applies is removed and audited as `default_clear`.
-A later classification receives a higher revision than the cleared default, so edits based on the old default are rejected with HTTP 409.
-A default never replaces a manual or rule decision, and only manual corrections feed learning.
+A later classification receives a higher revision than the cleared automatic decision, so edits based on the old revision are rejected with HTTP 409.
+A default never replaces a manual or still-applicable rule decision, and only manual corrections feed learning.
 Saving a correction turns a default into a protected manual decision.
 `just household-defaults` backfills movements imported before defaults existed and recomputes defaults after a mapping-version or public-reference change; `--dry-run` reports counts only.
 

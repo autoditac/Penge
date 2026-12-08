@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from penge.household import models as m
 from penge.household import schemas as s
 from penge.household import service
+from tests.household.fixtures import another_movement, legacy_rule
 
 
 def create_category(
@@ -78,14 +79,14 @@ def classification_body(
     )
 
 
-def learnable_merchant(
+def legacy_merchant(
     session: Session,
     sources: dict[str, uuid.UUID],
     category: m.Category,
     *,
     identity_kind: Literal["stable", "processor", "marketplace", "mixed", "unknown"] = "stable",
 ) -> tuple[m.Merchant, m.Rule]:
-    """Record one audited, unambiguous human confirmation and return its rule."""
+    """Represent a merchant and historical manual evidence from before ADR-0060."""
     merchant = create_merchant(session, identity_kind=identity_kind)
     service.save_classification(
         session,
@@ -97,9 +98,7 @@ def learnable_merchant(
             identity_confirmed=True,
         ),
     )
-    rule = service.latest_rule(session, merchant)
-    assert rule is not None
-    return merchant, rule
+    return merchant, legacy_rule(session, merchant, category)
 
 
 def test_category_edits_keep_historical_assignments(
@@ -193,13 +192,21 @@ def test_stable_confirmed_merchant_learns_consistent_human_choice(
     session: Session, synthetic_sources: dict[str, uuid.UUID]
 ) -> None:
     category = create_category(session, "Food")
-    merchant, rule = learnable_merchant(session, synthetic_sources, category)
-
-    assert rule.state == "active"
+    merchant = create_merchant(session)
+    key = synthetic_sources["ebank"]
+    body = classification_body(
+        category, Decimal("-12.34"), merchant_id=merchant.id, identity_confirmed=True
+    )
+    service.save_classification(session, key, body)
+    first = service.counterparty_rule(session, "ebank", "synthetic market")
+    assert first and first.state == "insufficient"
+    service.save_classification(session, another_movement(session, key), body)
+    rule = service.counterparty_rule(session, "ebank", "synthetic market")
+    assert rule and rule.state == "active"
     assert rule.category_id == category.id
     assert rule.treatment == "expense"
-    assert len(rule.evidence) == 1
-    assert service.latest_rule(session, merchant) == rule
+    assert len(rule.evidence) == 2
+    assert service.latest_rule(session, merchant) is None
 
 
 @pytest.mark.parametrize(
@@ -224,7 +231,7 @@ def test_unstable_or_unconfirmed_identity_does_not_learn_blanket_rule(
             identity_confirmed=True,
         ),
     )
-    rule = service.latest_rule(session, merchant)
+    rule = service.counterparty_rule(session, "ebank", "synthetic market")
     assert rule is not None
     assert rule.state == "insufficient"
 
@@ -248,9 +255,7 @@ def test_split_and_conflicting_confirmations_prevent_blanket_rule(
         explanation="Synthetic split confirmation",
     )
     service.save_classification(session, synthetic_sources["gls"], split_body)
-    split_rule = service.latest_rule(session, merchant)
-    assert split_rule is not None
-    assert split_rule.state == "conflict"
+    assert service.counterparty_rule(session, "gls", "synthetic market") is None
 
     service.save_classification(
         session,
@@ -264,7 +269,7 @@ def test_split_and_conflicting_confirmations_prevent_blanket_rule(
     )
     service.save_classification(
         session,
-        synthetic_sources["lunar"],
+        another_movement(session, synthetic_sources["ebank"]),
         classification_body(
             second_category,
             Decimal("-12.34"),
@@ -272,7 +277,7 @@ def test_split_and_conflicting_confirmations_prevent_blanket_rule(
             identity_confirmed=True,
         ),
     )
-    conflicting_rule = service.latest_rule(session, merchant)
+    conflicting_rule = service.counterparty_rule(session, "ebank", "synthetic market")
     assert conflicting_rule is not None
     assert conflicting_rule.state == "conflict"
 
@@ -281,7 +286,7 @@ def test_alias_normalization_uniqueness_correction_and_old_rule_disable(
     session: Session, synthetic_sources: dict[str, uuid.UUID]
 ) -> None:
     category = create_category(session, "Food")
-    first, active = learnable_merchant(session, synthetic_sources, category)
+    first, active = legacy_merchant(session, synthetic_sources, category)
     second = create_merchant(session, "Another Merchant")
     alias = service.save_alias(
         session,
@@ -355,7 +360,13 @@ def test_manual_override_protects_assignment_and_rule_control_versions(
     session: Session, synthetic_sources: dict[str, uuid.UUID]
 ) -> None:
     category = create_category(session, "Food")
-    merchant, rule = learnable_merchant(session, synthetic_sources, category)
+    key = synthetic_sources["ebank"]
+    for movement in (key, another_movement(session, key)):
+        service.save_classification(
+            session, movement, classification_body(category, Decimal("-12.34"))
+        )
+    rule = service.counterparty_rule(session, "ebank", "synthetic market")
+    assert rule and rule.state == "active"
 
     disabled = service.control_rule(
         session, rule.id, s.RuleControl(expected_version=rule.version, disabled=True)
@@ -368,7 +379,7 @@ def test_manual_override_protects_assignment_and_rule_control_versions(
         s.RuleControl(expected_version=disabled.version, disabled=False),
     )
     assert enabled.state == "active"
-    assert enabled.version == disabled.version + 2
+    assert enabled.version == disabled.version + 1
 
     with pytest.raises(service.HouseholdError, match="current rule version"):
         service.control_rule(
@@ -383,7 +394,6 @@ def test_manual_override_protects_assignment_and_rule_control_versions(
         classification_body(
             category,
             Decimal("-12.34"),
-            merchant_id=merchant.id,
         ),
     )
     assert record.provenance == "manual"
@@ -398,7 +408,7 @@ def test_explanation_retains_source_facts_and_rule_provenance(
     session: Session, synthetic_sources: dict[str, uuid.UUID]
 ) -> None:
     category = create_category(session, "Food")
-    merchant, rule = learnable_merchant(session, synthetic_sources, category)
+    merchant, rule = legacy_merchant(session, synthetic_sources, category)
     alias = service.save_alias(
         session,
         s.AliasWrite(
@@ -757,8 +767,10 @@ def test_learning_and_undo_read_legacy_snapshots_without_rewriting_history(
     session.add(legacy)
     session.flush()
 
-    rule = service.learn(session, merchant.id)
-    assert str(legacy.id) in {entry["audit_id"] for entry in rule.evidence}
+    rule = service.learn(session, "gls", "synthetic market")
+    assert rule and rule.state == "insufficient"
+    # A legacy edit with no category change must not become a second correction.
+    assert str(legacy.id) not in {entry["audit_id"] for entry in rule.evidence}
     undone = service.undo_classification(
         session, key, s.Undo(expected_revision=record.revision, audit_id=legacy.id)
     )
@@ -793,7 +805,7 @@ def test_preview_is_persisted_without_writes_then_applies_only_on_approval(
     synthetic_sources: dict[str, uuid.UUID],
 ) -> None:
     category = create_category(session, "Food")
-    merchant, rule = learnable_merchant(session, synthetic_sources, category)
+    merchant, rule = legacy_merchant(session, synthetic_sources, category)
     service.save_alias(
         session,
         s.AliasWrite(
@@ -832,7 +844,7 @@ def test_preview_apply_rejects_stale_source_alias_rule_and_classification(
     stale_surface: str,
 ) -> None:
     category = create_category(session, "Food")
-    merchant, rule = learnable_merchant(session, synthetic_sources, category)
+    merchant, rule = legacy_merchant(session, synthetic_sources, category)
     alias = service.save_alias(
         session,
         s.AliasWrite(
@@ -884,7 +896,7 @@ def test_preview_excludes_manual_classifications(
     synthetic_sources: dict[str, uuid.UUID],
 ) -> None:
     category = create_category(session, "Food")
-    merchant, rule = learnable_merchant(session, synthetic_sources, category)
+    merchant, rule = legacy_merchant(session, synthetic_sources, category)
     service.save_alias(
         session,
         s.AliasWrite(

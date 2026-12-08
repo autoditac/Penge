@@ -14,9 +14,39 @@ import {
   type HouseholdTransactionResponse,
 } from "../src/api/schemas";
 import { reportCurrencyView } from "../src/household/reporting";
+import { mapHouseholdRules } from "../src/household/adapters";
 import { renderWithTheme } from "./test-utils";
 
 type ClassificationWrite = components["schemas"]["ClassificationWrite"];
+
+it("shows only the current counterparty rule for each bank, without a merchant identity", () => {
+  const rule: components["schemas"]["RuleOut"] = {
+    id: "first",
+    merchant_id: null,
+    provider: "gls",
+    normalized: "example shop",
+    version: 1,
+    category_id: "example",
+    treatment: "expense",
+    state: "active",
+    evidence: [],
+    explanation: "Two corrections agree",
+    created_at: "2026-10-03T12:00:00Z",
+  };
+  const rows = mapHouseholdRules(
+    [
+      { ...rule, id: "latest", version: 2, state: "conflict", category_id: null, treatment: null },
+      rule,
+      { ...rule, id: "other-bank", provider: "lunar" },
+    ],
+    [],
+    [],
+  );
+  expect(rows.map(({ merchantName, state }) => [merchantName, state])).toEqual([
+    ["gls: example shop", "conflict"],
+    ["lunar: example shop", "active"],
+  ]);
+});
 
 vi.mock("../src/components/EChart", () => ({
   EChart: ({ ariaLabel }: { readonly ariaLabel: string }) => (

@@ -527,7 +527,7 @@ describe("TransactionDetailPanel", () => {
     ]);
   });
 
-  it("confirms a first merchant identity with keyboard controls before saving learning evidence", async () => {
+  it("confirms an optional merchant identity with keyboard controls", async () => {
     const user = userEvent.setup();
     const onSaveCorrection = vi.fn();
     const onManageMerchants = vi.fn();
@@ -591,12 +591,12 @@ describe("TransactionDetailPanel", () => {
       merchantId: "merchant-market",
       identityConfirmed: true,
     });
-    expect(screen.getByText(/Existing transactions remain unchanged/)).toBeInTheDocument();
+    expect(screen.getByText(/automatically update eligible history/i)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Manage merchants" }));
     expect(onManageMerchants).toHaveBeenCalledOnce();
   });
 
-  it("does not allow processor identities to become learning evidence", async () => {
+  it("does not allow a processor to be confirmed as a stable merchant", async () => {
     const user = userEvent.setup();
     const detail: HouseholdTransactionDetail = {
       transaction: syntheticTransactions[0]!,
@@ -643,7 +643,7 @@ describe("TransactionDetailPanel", () => {
         name: "I confirm this transaction is from the selected merchant",
       }),
     ).toBeDisabled();
-    expect(screen.getByText(/not a stable identity/i)).toBeInTheDocument();
+    expect(screen.getByText(/identity cannot be confirmed/i)).toBeInTheDocument();
   });
 
   describe("RuleManagementPanel", () => {

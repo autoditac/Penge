@@ -585,7 +585,7 @@ function HouseholdRulesPage(): React.JSX.Element {
             { ruleId, body: { disabled: true, expected_version: expectedVersion } },
             {
               onSuccess: () =>
-                notify("Rule disabled; previous automatic assignments need review.", "success"),
+                notify("Rule disabled. Manual classifications were not changed.", "success"),
               onError: (error) => notify(error.message, "error"),
             },
           );
@@ -858,7 +858,7 @@ function HouseholdReviewPage(): React.JSX.Element {
       { ruleId, body: { disabled: true, expected_version: rule.version } },
       {
         onSuccess: () =>
-          notify("Rule disabled; previous automatic assignments need review.", "success"),
+          notify("Rule disabled. Manual classifications were not changed.", "success"),
         onError: (mutationError) => notify(mutationError.message, "error"),
       },
     );

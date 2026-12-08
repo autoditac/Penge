@@ -54,7 +54,10 @@ def backfill(session: Session) -> DefaultsSummary:
     service.lock_household(session)
     reference = defaults.load_reference_index(session)
     targets = service.default_targets(session)
-    written = sum(service.apply_default(session, key, reference) for key in targets)
+    written = sum(
+        service.apply_cascade(session, key, service.movement_rule(session, key), lambda: reference)
+        for key in targets
+    )
     by_source = {
         str(source): int(count)
         for source, count in session.execute(

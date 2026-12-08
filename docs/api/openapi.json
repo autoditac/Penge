@@ -4665,9 +4665,38 @@
             "type": "string"
           },
           "merchant_id": {
-            "format": "uuid",
-            "title": "Merchant Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Merchant Id"
+          },
+          "normalized": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Normalized"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
           },
           "state": {
             "enum": [
@@ -4706,6 +4735,8 @@
         "required": [
           "id",
           "merchant_id",
+          "provider",
+          "normalized",
           "version",
           "state",
           "category_id",

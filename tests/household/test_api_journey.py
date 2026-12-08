@@ -11,7 +11,8 @@ from sqlalchemy import create_engine
 from sqlalchemy.pool import StaticPool
 
 from penge.api.merchant_reference.store_models import ReferenceBase
-from penge.household.models import Base
+from penge.household.models import Base, Category, Merchant
+from tests.household.fixtures import legacy_rule
 from tests.household.test_api import household_client  # noqa: F401
 from tests.household.test_service import (
     test_payment_detail_timestamp_comparison_normalizes_naive_utc as check_timestamp_comparison,
@@ -179,6 +180,11 @@ def test_rule_preview_requires_approval_and_preserves_manual_override(
         },
     )
     assert learned.status_code == 200, learned.text
+    merchant = session.get(Merchant, uuid.UUID(merchant_id))
+    category = session.get(Category, uuid.UUID(category_id))
+    assert merchant and category
+    legacy_rule(session, merchant, category)
+    session.commit()
     rules = household_client.get("/household/rules", params={"merchant_id": merchant_id})
     assert rules.status_code == 200, rules.text
     [rule] = [row for row in rules.json() if row["state"] == "active"]

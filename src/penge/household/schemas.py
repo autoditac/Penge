@@ -134,7 +134,9 @@ class ClassificationOut(Contract):
 
 class RuleOut(Contract):
     id: uuid.UUID
-    merchant_id: uuid.UUID
+    merchant_id: uuid.UUID | None
+    provider: str | None
+    normalized: str | None
     version: int
     state: Literal["active", "conflict", "disabled", "insufficient"]
     category_id: uuid.UUID | None

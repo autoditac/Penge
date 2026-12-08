@@ -168,9 +168,17 @@ export function mapHouseholdRules(
   const categoryPaths = new Map(
     flattenHouseholdCategories(categories).map(({ id, path }) => [id, path]),
   );
-  return rows.map((row) => ({
+  const current = new Map<string, HouseholdRuleResponse>();
+  for (const row of rows) {
+    const key = row.merchant_id ?? JSON.stringify([row.provider, row.normalized]);
+    if (row.version > (current.get(key)?.version ?? 0)) current.set(key, row);
+  }
+  return [...current.values()].map((row) => ({
     id: row.id,
-    merchantName: merchantNames.get(row.merchant_id) ?? "Unknown household merchant",
+    merchantName:
+      row.merchant_id === null
+        ? `${row.provider}: ${row.normalized}`
+        : (merchantNames.get(row.merchant_id) ?? "Unknown household merchant"),
     categoryPath:
       row.category_id === null ? null : (categoryPaths.get(row.category_id) ?? "Archived category"),
     treatment: row.treatment ?? "unclassified",

@@ -9,6 +9,7 @@ import {
   MAX_TRANSACTION_ALLOCATIONS,
 } from "../sources.js";
 import {
+  DefaultSourceSchema,
   EFFECTIVE_REVIEW_STATE_SQL,
   type HouseholdTransactionQueryRunner,
 } from "./searchHouseholdTransactions.js";
@@ -49,6 +50,7 @@ const ClassificationSchema = z
     merchant_name: z.string().max(200).nullable(),
     identity_confirmed: z.boolean(),
     provenance: z.enum(["manual", "rule", "default"]),
+    default_source: DefaultSourceSchema,
     rule_id: z.string().regex(UUID).nullable(),
     revision: z.number().int().positive(),
     explanation: z.string().max(1000),
@@ -123,6 +125,7 @@ const TransactionRowSchema = z
     merchant_name: z.string().nullable(),
     identity_confirmed: z.boolean().nullable(),
     provenance: z.enum(["manual", "rule", "default"]).nullable(),
+    default_source: DefaultSourceSchema,
     rule_id: z.string().regex(UUID).nullable(),
     revision: z.coerce.number().int().positive().nullable(),
     explanation: z.string().nullable(),
@@ -180,7 +183,7 @@ const TRANSACTION_SQL = `
     t.fee::text AS fee, t.tax::text AS tax, a.currency,
     t.description, t.counterparty,
     c.treatment, ${EFFECTIVE_REVIEW_STATE_SQL} AS review_state, c.merchant_id::text AS merchant_id,
-    m.name AS merchant_name, c.identity_confirmed, c.provenance,
+    m.name AS merchant_name, c.identity_confirmed, c.provenance, c.default_source,
     c.rule_id::text AS rule_id, c.revision, c.explanation
   FROM transaction AS t
   INNER JOIN account AS a ON a.id = t.account_id
@@ -306,6 +309,7 @@ export function getHouseholdTransactionDetailTool(
                   row.merchant_name === null ? null : redactTextBounded(row.merchant_name, 200),
                 identity_confirmed: row.identity_confirmed,
                 provenance: row.provenance,
+                default_source: row.default_source,
                 rule_id: row.rule_id,
                 revision: row.revision,
                 explanation: redactTextBounded(row.explanation, 1000),

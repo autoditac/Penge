@@ -79,6 +79,7 @@ def processor_only_label(label: str) -> bool:
         "a",
         "r",
         "l",
+        "sarl",
         "et",
         "cie",
         "sca",
@@ -423,7 +424,15 @@ def save_classification(
     validate_links(session, transaction, account, body)
     old_merchant = record.merchant_id if record else None
     if record is None:
-        record = m.Classification(transaction_id=key, revision=0)
+        # A cleared default has no live row, but stale clients still hold its revision.
+        last_cleared_revision = session.scalar(
+            select(func.max(m.Audit.before["revision"].as_integer())).where(
+                m.Audit.subject_id == key,
+                m.Audit.subject_type == "classification",
+                m.Audit.action == "default_clear",
+            )
+        )
+        record = m.Classification(transaction_id=key, revision=last_cleared_revision or 0)
         session.add(record)
     record.treatment = body.treatment
     record.review_state = "unclassified" if body.treatment == "unclassified" else "classified"
@@ -534,6 +543,13 @@ def new_rule(
     return result
 
 
+def _classification_snapshot(snapshot: dict[str, object]) -> s.ClassificationOut:
+    if "default_source" not in snapshot and snapshot.get("provenance") in ("manual", "rule"):
+        # Snapshots from before ADR-0060 are immutable; adapt only on read.
+        snapshot = {**snapshot, "default_source": None}
+    return s.ClassificationOut.model_validate(snapshot)
+
+
 def learn(session: Session, merchant_id: uuid.UUID) -> m.Rule:
     """Conservative deterministic learning from audited human confirmations.
 
@@ -556,7 +572,7 @@ def learn(session: Session, merchant_id: uuid.UUID) -> m.Rule:
         .execution_options(yield_per=100)
     )
     for event in events:
-        out = s.ClassificationOut.model_validate(event.after)
+        out = _classification_snapshot(event.after)
         if (
             out.provenance != "manual"
             or out.merchant_id != merchant_id
@@ -809,7 +825,7 @@ def undo_classification(session: Session, key: uuid.UUID, body: s.Undo) -> m.Cla
     current = require(session, m.Classification, key)
     check_revision(current.revision, body.expected_revision)
     if event.before:
-        old = s.ClassificationOut.model_validate(event.before)
+        old = _classification_snapshot(event.before)
         write = s.ClassificationWrite(
             expected_revision=current.revision,
             treatment=old.treatment,

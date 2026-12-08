@@ -358,6 +358,7 @@ describe("source coverage tools", () => {
           treatment: "expense",
           review_state: "classified",
           provenance: "manual",
+          default_source: null,
           revision: 1,
           merchant_id: MERCHANT,
           allocation_count: 1,
@@ -381,6 +382,7 @@ describe("source coverage tools", () => {
     tool.outputSchema.parse(out);
     expect(out.total).toBe(1);
     expect(out.items[0]?.classification?.allocation_count).toBe(1);
+    expect(out.items[0]?.classification?.default_source).toBeNull();
   });
 
   it("keeps transaction totals when the requested page is empty", async () => {
@@ -421,6 +423,7 @@ describe("source coverage tools", () => {
           treatment: null,
           review_state: null,
           provenance: null,
+          default_source: null,
           revision: null,
           merchant_id: null,
           allocation_count: 0,
@@ -460,6 +463,7 @@ describe("source coverage tools", () => {
           treatment: null,
           review_state: null,
           provenance: null,
+          default_source: null,
           revision: null,
           merchant_id: null,
           allocation_count: 0,
@@ -512,6 +516,7 @@ describe("source coverage tools", () => {
                 merchant_name: `${"x".repeat(180)} 123456789`,
                 identity_confirmed: true,
                 provenance: "manual",
+                default_source: null,
                 rule_id: null,
                 revision: 2,
                 explanation: "Synthetic manual classification for 123456789",
@@ -618,6 +623,7 @@ describe("source coverage tools", () => {
                 merchant_name: null,
                 identity_confirmed: null,
                 provenance: null,
+                default_source: null,
                 rule_id: null,
                 revision: null,
                 explanation: null,

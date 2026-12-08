@@ -732,6 +732,41 @@ def test_undo_restores_prior_classification_as_a_new_manual_revision(
     assert original_event.before is None
 
 
+def test_learning_and_undo_read_legacy_snapshots_without_rewriting_history(
+    session: Session, synthetic_sources: dict[str, uuid.UUID]
+) -> None:
+    key = synthetic_sources["gls"]
+    merchant = create_merchant(session)
+    category = create_category(session, "Food")
+    record = service.save_classification(
+        session,
+        key,
+        classification_body(
+            category, Decimal("-12.34"), merchant_id=merchant.id, identity_confirmed=True
+        ),
+    )
+    snapshot = service.classification_out(session, record).model_dump(mode="json")
+    del snapshot["default_source"]
+    legacy = m.Audit(
+        subject_type="classification",
+        subject_id=key,
+        action="save",
+        before=snapshot,
+        after=snapshot,
+    )
+    session.add(legacy)
+    session.flush()
+
+    rule = service.learn(session, merchant.id)
+    assert str(legacy.id) in {entry["audit_id"] for entry in rule.evidence}
+    undone = service.undo_classification(
+        session, key, s.Undo(expected_revision=record.revision, audit_id=legacy.id)
+    )
+    assert undone.provenance == "manual" and undone.default_source is None
+    assert service.classification_out(session, undone).allocations[0].category_id == category.id
+    assert legacy.before == legacy.after == snapshot and "default_source" not in snapshot
+
+
 def test_source_resync_flags_drift_but_retains_manual_allocations(
     session: Session, synthetic_sources: dict[str, uuid.UUID]
 ) -> None:

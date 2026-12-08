@@ -43,7 +43,8 @@ def upgrade() -> None:
     op.create_check_constraint(
         "ck_household_classification__default_source",
         "household_classification",
-        "(provenance = 'default' and default_source in ('bank_code','mcc','reference','keyword'))"
+        "(provenance = 'default' and default_source is not null"
+        " and default_source in ('bank_code','mcc','reference','keyword'))"
         " or (provenance <> 'default' and default_source is null)",
     )
 

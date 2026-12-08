@@ -177,7 +177,7 @@ refresh-merchant-reference *FLAGS:
 
 # Apply or recompute default household categories (ADR-0060); manual and rule decisions stay untouched.
 household-defaults *FLAGS:
-    uv run --group api --group db penge-household-defaults {{FLAGS}}
+    uv run --group api --group db --group http --group enablebanking penge-household-defaults {{FLAGS}}
 
 # --- Growney / Sutor Bank Depotauszug --------------------------------------
 #

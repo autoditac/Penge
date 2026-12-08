@@ -42,6 +42,7 @@ Every list uses `limit` (maximum 500) and `offset`.
 Browse filters include account, provider, merchant, category, treatment, review state, source currency, date interval and text search.
 The native amount/currency/date are always returned alongside classification revision and `provenance: manual | rule | default`.
 `default_source` (`bank_code | mcc | reference | keyword`) explains automatic defaults and is null for manual and rule decisions.
+The MCP transaction search and detail tools return the same field on each classification.
 `source_changed` compares the classification's amount/currency/date/counterparty/kind snapshot with current source facts.
 `detail_changed` compares approved detail revisions with current provider source revisions.
 Review is required before stale allocations can contribute category totals.
@@ -92,6 +93,7 @@ No data leaves Penge for defaults.
 Defaults are stored as `provenance: default` with single full-amount allocations and count in reports like other classifications.
 Bank sync applies an active rule first and otherwise a default to new movements, and recomputes defaults when their source facts change.
 Recomputation is idempotent and audited as `default_apply`; a default that no longer applies is removed and audited as `default_clear`.
+A later classification receives a higher revision than the cleared default, so edits based on the old default are rejected with HTTP 409.
 A default never replaces a manual or rule decision, and only manual corrections feed learning.
 Saving a correction turns a default into a protected manual decision.
 `just household-defaults` backfills movements imported before defaults existed and recomputes defaults after a mapping-version or public-reference change; `--dry-run` reports counts only.

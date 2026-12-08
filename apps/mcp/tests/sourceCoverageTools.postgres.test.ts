@@ -671,11 +671,13 @@ describe.skipIf(!enabled)("source coverage tools on disposable PostgreSQL", () =
       );
       await client.query(
         `INSERT INTO household_classification (
-           transaction_id, treatment, review_state, identity_confirmed, provenance, revision,
+           transaction_id, treatment, review_state, identity_confirmed, provenance, default_source, revision,
            source_amount, source_currency, source_ts, source_counterparty, source_kind,
            explanation
          )
-         SELECT t.id, 'expense', 'classified', false, 'manual', 1,
+         SELECT t.id, 'expense', 'classified', false,
+           CASE WHEN t.id = $1::uuid THEN 'default' ELSE 'manual' END,
+           CASE WHEN t.id = $1::uuid THEN 'mcc' ELSE NULL END, 1,
            CASE WHEN t.id = $1::uuid THEN -21.00 ELSE t.amount END,
            'EUR', t.ts, t.counterparty, t.kind, 'synthetic approval'
          FROM transaction AS t`,
@@ -720,6 +722,12 @@ describe.skipIf(!enabled)("source coverage tools on disposable PostgreSQL", () =
         [sourceDrift]: "needs_review",
         [detailDrift]: "needs_review",
       });
+      expect(
+        page.items.find((item) => item.stable_id === sourceDrift)?.classification,
+      ).toMatchObject({
+        provenance: "default",
+        default_source: "mcc",
+      });
       expect(page.items.map((item) => item.transaction_date)).toEqual([
         "2026-06-01",
         "2026-06-01",
@@ -744,6 +752,9 @@ describe.skipIf(!enabled)("source coverage tools on disposable PostgreSQL", () =
         detail.outputSchema.parse(record);
         expect(record.transaction.value_date).toBe("2026-06-02");
         expect(record.classification?.review_state).toBe(expected);
+        expect(record.classification?.default_source).toBe(
+          transactionId === sourceDrift ? "mcc" : null,
+        );
       }
     } finally {
       if (previousTimezone === undefined) delete process.env.TZ;

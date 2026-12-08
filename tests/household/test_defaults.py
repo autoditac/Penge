@@ -104,17 +104,20 @@ def test_bank_code_precedes_mcc_and_keywords() -> None:
     assert decision is not None and decision.source == "bank_code"
 
 
-def test_processor_only_label_keeps_bank_code_but_skips_merchant_sources() -> None:
+@pytest.mark.parametrize(
+    "label", ["PAYPAL EUROPE SARL ET CIE SCA", "PayPal Europe S.a.r.l. et Cie S.C.A"]
+)
+def test_processor_only_label_keeps_bank_code_but_skips_merchant_sources(label: str) -> None:
     reference = ReferenceIndex.build(uuid.uuid4(), [("PayPal", "brands/shop/supermarket")])
-    processor = debit(
-        counterparty="PayPal Europe S.a.r.l. et Cie S.C.A",
+    transaction = m.SourceTransaction(
+        amount=Decimal("-12.34"),
+        counterparty=label,
         merchant_category_code="5411",
         description="Miete",
-        processor_only=True,
     )
-    assert decide(processor, reference) is None
-    charged = debit(bank_transaction_code="CHRG", processor_only=True)
-    decision = decide(charged, reference)
+    assert decide(service.default_signals(transaction), reference) is None
+    transaction.bank_transaction_code = "CHRG"
+    decision = decide(service.default_signals(transaction), reference)
     assert decision is not None and decision.source == "bank_code"
 
 
@@ -233,6 +236,19 @@ def test_bank_sync_applies_default_and_recomputes_or_clears_on_change(
         session.scalars(select(m.Allocation).where(m.Allocation.transaction_id == key)).all() == []
     )
     assert actions(session, key) == ["default_apply", "default_apply", "default_clear"]
+
+    set_facts(session, key, merchant_category_code="5411")
+    assert service.apply_default(session, key, EMPTY)
+    assert service.require(session, m.Classification, key).revision > out.revision
+    with pytest.raises(service.HouseholdError, match="revision conflict") as stale:
+        service.save_classification(
+            session,
+            key,
+            s.ClassificationWrite(
+                expected_revision=out.revision, treatment="unclassified", explanation="stale edit"
+            ),
+        )
+    assert stale.value.status == 409
 
 
 @pytest.mark.usefixtures("roots")

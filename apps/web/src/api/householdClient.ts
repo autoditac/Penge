@@ -2,7 +2,7 @@
 
 import { getJson, requestJson } from "./client";
 import type { components, operations } from "./schema";
-import type { ZodType } from "zod";
+import { z, type ZodType } from "zod";
 import {
   householdAliasesResponseSchema,
   householdAuditResponseSchema,
@@ -210,6 +210,16 @@ export function correctHouseholdTransaction(
     `/household/transactions/${encodeURIComponent(transactionId)}/classification`,
     { method: "PATCH", jsonBody: body },
     householdClassificationSchema,
+  );
+}
+
+export function correctHouseholdTransactions(
+  body: Schemas["TransactionCorrection"][],
+): Promise<number> {
+  return requestJson(
+    "/household/classifications",
+    { method: "PATCH", jsonBody: body },
+    z.number().int().positive(),
   );
 }
 

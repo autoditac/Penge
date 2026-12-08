@@ -32,6 +32,7 @@ Every list uses `limit` (maximum 500) and `offset`.
 | `GET /household/transactions/{id}`                              | Source detail and effective allocation/explanation                                             |
 | `GET /household/transactions/{id}/suggestion`                   | Exact counterparty rule, optional merchant identity and source-kind hint; no mutation          |
 | `PATCH /household/transactions/{id}/classification`             | `ClassificationWrite`, atomic splits and reconciliation references                             |
+| `PATCH /household/classifications`                              | Nonempty list of `{transaction_id, classification: ClassificationWrite}`; returns saved count  |
 | `POST /household/transactions/{id}/undo`                        | `expected_revision`, `audit_id`; restore prior snapshot as a new protected manual revision     |
 | `GET /household/audit?subject_id={id}`                          | Append-only correction history                                                                 |
 | `POST /household/rules/{id}/preview`                            | Persist eligible changes from a bounded chronological source page                              |
@@ -69,6 +70,8 @@ No merchant or confirmed alias is required; creating a rule neither creates a me
 Aliases can still group multiple labels for browsing but do not pool learning evidence across labels or providers.
 
 Activation immediately applies the rule to eligible movements of the same key, including older defaults and previously unclassified movements, in the same audited transaction as the correction.
+Bulk corrections save every selected movement as manual before learning from the batch and applying rules to unselected history.
+Each transaction ID must appear only once. If any expected revision is stale, the API returns `409` and rolls back the entire selection.
 A contrary correction deactivates the rule. Affected automatic rows return to the local default cascade or, if nothing matches, to unclassified.
 Two later agreeing corrections can activate a different category. Manual classifications (including splits and exclusions) are never rewritten.
 For example, correcting two GLS debits from the same counterparty to Groceries also classifies its earlier eligible GLS debits; an identical Lunar label is unaffected.

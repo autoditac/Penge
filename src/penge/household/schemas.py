@@ -109,6 +109,11 @@ class ClassificationWrite(Revision):
     explanation: str = Field(min_length=1, max_length=1000)
 
 
+class TransactionCorrection(Contract):
+    transaction_id: uuid.UUID
+    classification: ClassificationWrite
+
+
 class ClassificationOut(Contract):
     transaction_id: uuid.UUID
     treatment: Treatment

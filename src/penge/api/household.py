@@ -13,7 +13,7 @@ from collections.abc import Iterator
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from sqlalchemy import and_, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -313,6 +313,14 @@ def correct_transaction(
     session: Write,
 ) -> s.ClassificationOut:
     return service.classification_out(session, service.save_classification(session, key, body))
+
+
+@router.patch("/classifications")
+def correct_transactions(
+    body: Annotated[list[s.TransactionCorrection], Body(min_length=1)], session: Write
+) -> int:
+    """Save a selection atomically and return the number of manual corrections."""
+    return service.save_corrections(session, body)
 
 
 @router.post("/transactions/{key}/undo", response_model=s.ClassificationOut)

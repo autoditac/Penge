@@ -404,6 +404,15 @@ def validate_detail_links(
                 raise HouseholdError("detail allocation sign must match the bank movement")
 
 
+def _learning_scopes(
+    provider: str, counterparty: str | None, old: s.ClassificationOut | None
+) -> set[tuple[str, str]]:
+    labels = {normalize_label(counterparty or "")}
+    if old and old.provenance == "manual":
+        labels.add(normalize_label(old.source_counterparty or ""))
+    return {(provider, label) for label in labels if label and not processor_only_label(label)}
+
+
 def save_classification(
     session: Session,
     key: uuid.UUID,
@@ -413,6 +422,7 @@ def save_classification(
     default_source: s.DefaultSource | None = None,
     replacing_rule_id: uuid.UUID | None = None,
     action: str = "save",
+    pending_learning: set[tuple[str, str]] | None = None,
 ) -> m.Classification:
     """Atomic correction/allocation/link/audit/learning operation.
 
@@ -486,13 +496,27 @@ def save_classification(
     )
     session.flush()
     if not automatic:
-        labels = {normalize_label(transaction.counterparty or "")}
-        if old and old.provenance == "manual":
-            labels.add(normalize_label(old.source_counterparty or ""))
-        for label in sorted(labels):
-            if label and not processor_only_label(label):
-                learn(session, account.provider, label)
+        scopes = _learning_scopes(account.provider, transaction.counterparty, old)
+        if pending_learning is None:
+            for provider, label in sorted(scopes):
+                learn(session, provider, label)
+        else:
+            pending_learning.update(scopes)
     return record
+
+
+def save_corrections(session: Session, corrections: list[s.TransactionCorrection]) -> int:
+    """Check and save all selected manual revisions before reclassifying history."""
+    if len({item.transaction_id for item in corrections}) != len(corrections):
+        raise HouseholdError("duplicate transaction in bulk correction")
+    pending: set[tuple[str, str]] = set()
+    for item in corrections:
+        save_classification(
+            session, item.transaction_id, item.classification, pending_learning=pending
+        )
+    for provider, label in sorted(pending):
+        learn(session, provider, label)
+    return len(corrections)
 
 
 def latest_rule(session: Session, merchant: m.Merchant) -> m.Rule | None:

@@ -18,6 +18,7 @@ import {
   useApplyHouseholdPreview,
   useControlHouseholdRule,
   useCorrectHouseholdTransaction,
+  useCorrectHouseholdTransactions,
   useHouseholdAudit,
   useHouseholdAliases,
   useHouseholdCategories,
@@ -635,6 +636,7 @@ function HouseholdReviewPage(): React.JSX.Element {
   const detailQuery = useHouseholdTransaction(selectedTransactionId);
   const auditQuery = useHouseholdAudit(selectedTransactionId);
   const correct = useCorrectHouseholdTransaction();
+  const bulkCorrect = useCorrectHouseholdTransactions();
   const undo = useUndoHouseholdTransaction();
   const controlRule = useControlHouseholdRule();
   const notify = useNotify();
@@ -708,7 +710,8 @@ function HouseholdReviewPage(): React.JSX.Element {
           categoryTree,
           paymentDetails.data,
         );
-  const saving = correct.isPending || undo.isPending || controlRule.isPending;
+  const saving =
+    correct.isPending || bulkCorrect.isPending || undo.isPending || controlRule.isPending;
   const detailError = detailQuery.error ?? auditQuery.error;
 
   function makeClassificationWrite(
@@ -872,12 +875,12 @@ function HouseholdReviewPage(): React.JSX.Element {
           categories={categoryTree}
           onOpen={setSelectedTransactionId}
           onBulkAssign={(transactionIds, categoryId) => {
-            void bulkAssignTransactions({
+            bulkAssignTransactions({
               ids: transactionIds,
               categoryId,
               rows: transactionRows,
               categories: categoryTree,
-              correct,
+              bulkCorrect,
               notify,
             });
           }}
@@ -936,28 +939,28 @@ function HouseholdReviewPage(): React.JSX.Element {
   );
 }
 
-async function bulkAssignTransactions({
+function bulkAssignTransactions({
   ids,
   categoryId,
   rows,
   categories,
-  correct,
+  bulkCorrect,
   notify,
 }: {
   readonly ids: readonly string[];
   readonly categoryId: string;
   readonly rows: readonly HouseholdTransactionResponse[];
   readonly categories: readonly HouseholdCategory[];
-  readonly correct: ReturnType<typeof useCorrectHouseholdTransaction>;
+  readonly bulkCorrect: ReturnType<typeof useCorrectHouseholdTransactions>;
   readonly notify: ReturnType<typeof useNotify>;
-}): Promise<void> {
+}): void {
   const category = flattenHouseholdCategories(categories).find(({ id }) => id === categoryId);
   if (category === undefined || category.archived) {
     notify("Choose an active category before applying the bulk correction.", "error");
     return;
   }
   const selectedRows = ids.map((id) => rows.find((row) => row.transaction_id === id));
-  if (selectedRows.some((row) => row === undefined)) {
+  if (!selectedRows.every((row) => row !== undefined)) {
     notify(
       "Some selected transactions are no longer loaded. Refresh the list before retrying.",
       "error",
@@ -965,9 +968,6 @@ async function bulkAssignTransactions({
     return;
   }
   const writes = selectedRows.map((row) => {
-    if (row === undefined) {
-      return null;
-    }
     const sign = householdAmountSign(row.amount);
     const treatment: HouseholdTreatment =
       category.kind === "income" ? "income" : sign > 0 ? "refund" : "expense";
@@ -980,8 +980,8 @@ async function bulkAssignTransactions({
     }
     const current = row.classification;
     return {
-      row,
-      body: {
+      transaction_id: row.transaction_id,
+      classification: {
         expected_revision: current?.revision ?? 0,
         treatment,
         merchant_id: current?.merchant_id ?? null,
@@ -993,7 +993,7 @@ async function bulkAssignTransactions({
       } satisfies ClassificationWrite,
     };
   });
-  if (writes.some((write) => write === null)) {
+  if (!writes.every((write) => write !== null)) {
     notify(
       "The selected category and transaction signs are incompatible. Nothing was changed.",
       "error",
@@ -1001,23 +1001,11 @@ async function bulkAssignTransactions({
     return;
   }
 
-  let saved = 0;
-  for (const write of writes) {
-    if (write === null) {
-      continue;
-    }
-    try {
-      await correct.mutateAsync({ transactionId: write.row.transaction_id, body: write.body });
-      saved += 1;
-    } catch (error) {
-      notify(
-        `${saved} of ${writes.length} corrections were saved before a guarded write failed: ${error instanceof Error ? error.message : "Unknown API error"}`,
-        "error",
-      );
-      return;
-    }
-  }
-  notify(`${saved} transaction correction${saved === 1 ? "" : "s"} saved.`, "success");
+  bulkCorrect.mutate(writes, {
+    onSuccess: (saved) =>
+      notify(`${saved} transaction correction${saved === 1 ? "" : "s"} saved.`, "success"),
+    onError: (error) => notify(error.message, "error"),
+  });
 }
 
 function householdAmountSign(amount: string): -1 | 0 | 1 {

@@ -6,6 +6,7 @@ import type { UseMutationResult, UseQueryResult } from "@tanstack/react-query";
 import {
   applyHouseholdPreview,
   correctHouseholdTransaction,
+  correctHouseholdTransactions,
   createHouseholdAlias,
   createHouseholdCategory,
   createHouseholdMerchant,
@@ -277,6 +278,10 @@ export function useCorrectHouseholdTransaction(): UseMutationResult<
   return useHouseholdMutation(({ transactionId, body }) =>
     correctHouseholdTransaction(transactionId, body),
   );
+}
+
+export function useCorrectHouseholdTransactions() {
+  return useHouseholdMutation(correctHouseholdTransactions);
 }
 
 type UndoTransactionVariables = {

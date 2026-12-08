@@ -2427,6 +2427,8 @@
       
         
       
+        
+      
     
     
     
@@ -3853,6 +3855,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0060-default-first-household-categorization/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0060 Default-first household categorization
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -4125,6 +4155,18 @@ in the shared <code>penge.ingest.enablebanking.mapping</code> module:</p>
 <tr>
 <td><code>description</code></td>
 <td><code>remittance_information</code> joined with single spaces; falls back to <code>note</code></td>
+</tr>
+<tr>
+<td><code>merchant_category_code</code></td>
+<td><code>merchant_category_code</code> when exactly four digits; otherwise null</td>
+</tr>
+<tr>
+<td><code>bank_transaction_code</code></td>
+<td><code>bank_transaction_code.code</code> (1–100 chars); otherwise null</td>
+</tr>
+<tr>
+<td><code>bank_transaction_sub_code</code></td>
+<td><code>bank_transaction_code.sub_code</code> (1–100 chars); otherwise null</td>
 </tr>
 <tr>
 <td><code>account_id</code></td>

@@ -2416,6 +2416,8 @@
       
         
       
+        
+      
     
     
     
@@ -3842,6 +3844,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0060-default-first-household-categorization/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0060 Default-first household categorization
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -4033,13 +4063,19 @@ Refresh requests contain only public package names and version identifiers.
 Transaction descriptions, payees, amounts, account IDs, and household-specific
 vendor selections are never sent to NSI, Wikidata, or another matching service.</p>
 <p>NSI feature categories are source hints, not household spending categories.
-They must not assign or change a household expense category.
+They never change a manual or rule decision.
+Since <a href="../../decisions/0060-default-first-household-categorization/">ADR-0060</a>,
+an exact cleaned counterparty match whose category paths map to exactly one
+root category through the reviewed table in <code>penge.household.defaults</code> can
+supply an automatic <code>reference</code> default for a debit; the household can correct
+it like any other default.
 Aliases are treated as literal strings; NSI matching or exclusion expressions
 are not executed.
 Duplicate names remain separate public references so local matching can treat
 collisions as ambiguous instead of merging identities.
 Processor, marketplace, and mixed-identity entries are suggestions only and
-must not create a default household merchant or expense category.
+must not create a household merchant; unmapped or conflicting category paths
+never produce a default category.
 Coverage is incomplete and may vary by region or release.</p>
 <p>The catalog's <code>locationSet</code> is not evaluated as a complete geographic model.
 It can contain country codes, exclusions, and external geometry references, so

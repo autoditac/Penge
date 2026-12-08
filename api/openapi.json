@@ -1041,6 +1041,23 @@
             "title": "Allocations",
             "type": "array"
           },
+          "default_source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "bank_code",
+                  "mcc",
+                  "reference",
+                  "keyword"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Source"
+          },
           "detail_changed": {
             "default": false,
             "title": "Detail Changed",
@@ -1083,7 +1100,8 @@
           "provenance": {
             "enum": [
               "manual",
-              "rule"
+              "rule",
+              "default"
             ],
             "title": "Provenance",
             "type": "string"
@@ -1172,6 +1190,7 @@
           "merchant_id",
           "identity_confirmed",
           "provenance",
+          "default_source",
           "rule_id",
           "revision",
           "source_amount",

@@ -1096,6 +1096,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#default-categories" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Default categories
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#paypal-provider-integration-contract" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2316,6 +2327,8 @@
       
         
           
+        
+      
         
       
         
@@ -3842,6 +3855,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0060-default-first-household-categorization/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0060 Default-first household categorization
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -3945,6 +3986,17 @@
     <span class="md-ellipsis">
       
         Corrections and learning
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#default-categories" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Default categories
       
     </span>
   </a>
@@ -4100,7 +4152,9 @@ Every list uses <code>limit</code> (maximum 500) and <code>offset</code>.</p>
 </tbody>
 </table>
 <p>Browse filters include account, provider, merchant, category, treatment, review state, source currency, date interval and text search.
-The native amount/currency/date are always returned alongside classification revision and <code>provenance: manual | rule</code>.
+The native amount/currency/date are always returned alongside classification revision and <code>provenance: manual | rule | default</code>.
+<code>default_source</code> (<code>bank_code | mcc | reference | keyword</code>) explains automatic defaults and is null for manual and rule decisions.
+The MCP transaction search and detail tools return the same field on each classification.
 <code>source_changed</code> compares the classification's amount/currency/date/counterparty/kind snapshot with current source facts.
 <code>detail_changed</code> compares approved detail revisions with current provider source revisions.
 Review is required before stale allocations can contribute category totals.
@@ -4128,6 +4182,27 @@ Automatic application during bank sync applies only to newly inserted movements.
 Previously imported movements require preview and explicit approval, even if still unclassified.
 Manual overrides and existing reconciliation are excluded from rule previews.
 Changed source facts preserve the manual decision but increment its revision and flag review.</p>
+<h2 id="default-categories">Default categories<a class="headerlink" href="#default-categories" title="Permanent link">&para;</a></h2>
+<p><a href="../../decisions/0060-default-first-household-categorization/">ADR-0060</a> gives every eligible bank movement a default before any human review.
+Eligible movements are GLS, Evangelische Bank and Lunar movements in EUR or DKK with a non-zero amount in exact cents.
+<code>penge.household.defaults</code> evaluates a versioned local cascade and uses the first source that yields exactly one usable seeded root category:</p>
+<ol>
+<li><code>bank_code</code>: ISO 20022 bank transaction code tokens such as <code>SALA</code>, <code>INTR</code>, <code>DIVD</code>, <code>CHRG</code> or <code>TAXE</code>.</li>
+<li><code>mcc</code>: ISO 18245 merchant category code ranges, for debits only.</li>
+<li><code>reference</code>: an exact cleaned counterparty match in the active <a href="../../connectors/merchant-reference/">public merchant reference</a> generation, mapped through a reviewed NSI category-path table, for debits only.</li>
+<li><code>keyword</code>: sign-checked German and Danish words in the counterparty or remittance text.</li>
+</ol>
+<p>Ambiguous sources, missing or archived categories, and processor-only PayPal labels for merchant sources fall through to the next source.
+Movements without any match stay unclassified.
+Cash withdrawals, money transfers, securities and gambling MCCs are deliberately unmapped.
+No data leaves Penge for defaults.</p>
+<p>Defaults are stored as <code>provenance: default</code> with single full-amount allocations and count in reports like other classifications.
+Bank sync applies an active rule first and otherwise a default to new movements, and recomputes defaults when their source facts change.
+Recomputation is idempotent and audited as <code>default_apply</code>; a default that no longer applies is removed and audited as <code>default_clear</code>.
+A later classification receives a higher revision than the cleared default, so edits based on the old default are rejected with HTTP 409.
+A default never replaces a manual or rule decision, and only manual corrections feed learning.
+Saving a correction turns a default into a protected manual decision.
+<code>just household-defaults</code> backfills movements imported before defaults existed and recomputes defaults after a mapping-version or public-reference change; <code>--dry-run</code> reports counts only.</p>
 <h2 id="paypal-provider-integration-contract">PayPal provider integration contract<a class="headerlink" href="#paypal-provider-integration-contract" title="Permanent link">&para;</a></h2>
 <p><code>penge.household.schemas.PaymentDetailWrite</code> validates:</p>
 <ul>

@@ -71,7 +71,9 @@ def test_cascade_maps_unambiguous_signals(signals: Signals, category: str, sourc
     decision = decide(signals, EMPTY)
     assert decision is not None
     assert (decision.category, decision.source) == (category, source)
-    assert decision.explanation.startswith(f"default {source} (mapping v1): ")
+    assert decision.explanation.startswith(
+        f"default {source} (mapping v{defaults.MAPPING_VERSION}): "
+    )
 
 
 @pytest.mark.parametrize(
@@ -169,6 +171,69 @@ def test_reference_requires_one_mapped_category_path() -> None:
     assert decide(debit(counterparty="Synthetic Bank"), reference) is None
     assert decide(debit(counterparty="X"), reference) is None
     assert decide(credit(counterparty="Synthetic Grocer"), reference) is None
+
+
+def test_reference_matches_only_explicit_card_payment_descriptions() -> None:
+    reference = ReferenceIndex.build(
+        uuid.uuid4(),
+        [
+            ("ALDI", "brands/shop/supermarket"),
+            ("Synthetic Fuel", "brands/amenity/fuel"),
+        ],
+    )
+    for description in (
+        "Kartenzahlung ALDI",
+        "Kartenzahlung mit Karte: ALDI",
+        "POS Zahlung ALDI Filiale Musterstadt 123",
+    ):
+        decision = decide(debit(description=description), reference)
+        assert decision is not None
+        assert (decision.category, decision.source) == ("Groceries", "reference")
+        assert "card-payment description" in decision.explanation
+
+    assert decide(debit(description="Überweisung ALDI"), reference) is None
+    assert decide(debit(description="ALDI Kartenzahlung"), reference) is None
+    assert decide(debit(description="Kartenzahlung Unbekannter Laden"), reference) is None
+    assert (
+        decide(
+            debit(
+                counterparty="PayPal Europe SARL ET CIE SCA",
+                description="Kartenzahlung ALDI",
+                processor_only=True,
+            ),
+            reference,
+        )
+        is None
+    )
+
+
+def test_reference_matches_brand_before_registered_store_operator_only() -> None:
+    reference = ReferenceIndex.build(uuid.uuid4(), [("REWE", "brands/shop/supermarket")])
+    exact_decision = decide(debit(counterparty="REWE Markt GmbH"), reference)
+    decision = decide(debit(counterparty="REWE Hansen OHG"), reference)
+    assert exact_decision is not None
+    assert (exact_decision.category, exact_decision.source) == ("Groceries", "reference")
+    assert decision is not None
+    assert (decision.category, decision.source) == ("Groceries", "reference")
+    assert decide(debit(counterparty="REWE Hansen"), reference) is None
+    assert decide(debit(counterparty="REWE Bank"), reference) is None
+
+
+def test_conflicting_counterparty_and_card_description_categories_are_ambiguous() -> None:
+    reference = ReferenceIndex.build(
+        uuid.uuid4(),
+        [
+            ("ALDI", "brands/shop/supermarket"),
+            ("Synthetic Fuel", "brands/amenity/fuel"),
+        ],
+    )
+    assert (
+        decide(
+            debit(counterparty="Synthetic Fuel", description="Kartenzahlung ALDI"),
+            reference,
+        )
+        is None
+    )
 
 
 # --------------------------------------------------------------------------- #

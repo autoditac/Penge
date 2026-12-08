@@ -35,8 +35,29 @@ from penge.api.merchant_reference.store_models import (
 )
 from penge.household.schemas import CategoryKind, DefaultSource
 
-MAPPING_VERSION = 1
+MAPPING_VERSION = 2
 REFERENCE_SOURCE_ID = "name-suggestion-index"
+_CARD_PAYMENT_PREFIX = re.compile(
+    r"""
+    ^\s*
+    (?:
+        kartenzahlung(?:\s+(?:mit\s+)?(?:(?:debit|giro|ec)[-\s]?)?karte)?
+        |(?:debit|ec)[-\s]?kartenzahlung
+        |kortbetaling
+        |debit\s+card\s+purchase
+        |card\s+payment
+        |pos(?:[-\s]+zahlung)?
+    )
+    \b[\s:;,#-]*
+    """,
+    re.IGNORECASE | re.VERBOSE,
+)
+_LEGAL_ENTITY_SUFFIX = re.compile(
+    r"(?:^|[\s,])(?:gmbh(?:\s*&\s*co\.?\s*kg)?|ohg|ag|se|kgaa|ug|kg|gbr|e\.?\s*k\.?|aps|a/s)"
+    r"\s*[.,]*$",
+    re.IGNORECASE,
+)
+_MAX_OPERATOR_NAME_TOKENS = 3
 
 
 def root_category_id(kind: CategoryKind, name: str) -> uuid.UUID:
@@ -294,14 +315,41 @@ class ReferenceIndex:
         return cls(generation_id, {key: frozenset(value) for key, value in collected.items()})
 
     def candidates(self, label: str | None) -> dict[str, str]:
-        cleaned = clean_label(label or "")
+        raw_label = label or ""
+        cleaned = clean_label(raw_label)
         paths = self.paths.get(cleaned)
+        if paths is None and _LEGAL_ENTITY_SUFFIX.search(raw_label):
+            words = cleaned.split()
+            for extra_tokens in range(1, _MAX_OPERATOR_NAME_TOKENS + 1):
+                if len(words) <= extra_tokens:
+                    continue
+                alias = " ".join(words[:-extra_tokens])
+                paths = self.paths.get(alias)
+                if paths is not None:
+                    cleaned = alias
+                    break
         if not paths:
             return {}
         mapped = {NSI_PATHS.get(path, "") for path in paths}
         if len(mapped) != 1 or "" in mapped:
             return {}
         return {mapped.pop(): f"public reference '{cleaned}' ({min(paths)})"}
+
+    def card_payment_candidates(self, description: str | None) -> dict[str, str]:
+        """Use a description as a merchant label only after an explicit card marker."""
+        if not description:
+            return {}
+        marker = _CARD_PAYMENT_PREFIX.match(description)
+        if marker is None:
+            return {}
+        merchant = description[marker.end() :].strip(" \t:;,#-")
+        merchant = re.split(
+            r"\b(?:filiale|fil|store|branch)\b", merchant, maxsplit=1, flags=re.IGNORECASE
+        )[0]
+        return {
+            category: f"{evidence} from card-payment description"
+            for category, evidence in self.candidates(merchant).items()
+        }
 
 
 _reference_cache: ReferenceIndex | None = None
@@ -411,7 +459,13 @@ def decide(
     if merchant:
         sources += [
             ("mcc", lambda: _mcc_candidates(signals)),
-            ("reference", lambda: reference.candidates(signals.counterparty)),
+            (
+                "reference",
+                lambda: (
+                    reference.candidates(signals.counterparty)
+                    | reference.card_payment_candidates(signals.description)
+                ),
+            ),
         ]
     if not signals.processor_only:
         sources.append(("keyword", lambda: _keyword_candidates(signals, kind)))

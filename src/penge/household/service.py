@@ -15,6 +15,7 @@ from decimal import Decimal
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
+from penge.household import defaults
 from penge.household import models as m
 from penge.household import schemas as s
 
@@ -78,6 +79,7 @@ def processor_only_label(label: str) -> bool:
         "a",
         "r",
         "l",
+        "sarl",
         "et",
         "cie",
         "sca",
@@ -398,27 +400,46 @@ def save_classification(
     body: s.ClassificationWrite,
     *,
     rule: m.Rule | None = None,
+    default_source: s.DefaultSource | None = None,
     action: str = "save",
 ) -> m.Classification:
-    """Atomic correction/allocation/link/audit/learning operation."""
+    """Atomic correction/allocation/link/audit/learning operation.
+
+    Automatic writes (rule or default) never replace a manual decision, and a
+    default never replaces a rule decision. Only manual saves feed learning.
+    """
+    if rule is not None and default_source is not None:
+        raise HouseholdError("a classification cannot be both rule and default")
     lock_household(session)
     transaction, account = source(session, key)
     record = session.get(m.Classification, key, with_for_update=True)
     check_revision(record.revision if record else 0, body.expected_revision)
     old = classification_out(session, record) if record else None
-    if rule and record and record.provenance == "manual":
+    automatic = rule is not None or default_source is not None
+    if automatic and record and record.provenance == "manual":
         raise HouseholdError("manual override is protected", status=409)
+    if default_source and record and record.provenance == "rule":
+        raise HouseholdError("rule decision is protected from defaults", status=409)
     validate_splits(session, transaction, account, body, old)
     validate_links(session, transaction, account, body)
     old_merchant = record.merchant_id if record else None
     if record is None:
-        record = m.Classification(transaction_id=key, revision=0)
+        # A cleared default has no live row, but stale clients still hold its revision.
+        last_cleared_revision = session.scalar(
+            select(func.max(m.Audit.before["revision"].as_integer())).where(
+                m.Audit.subject_id == key,
+                m.Audit.subject_type == "classification",
+                m.Audit.action == "default_clear",
+            )
+        )
+        record = m.Classification(transaction_id=key, revision=last_cleared_revision or 0)
         session.add(record)
     record.treatment = body.treatment
     record.review_state = "unclassified" if body.treatment == "unclassified" else "classified"
     record.merchant_id = body.merchant_id
     record.identity_confirmed = body.identity_confirmed
-    record.provenance = "rule" if rule else "manual"
+    record.provenance = "rule" if rule else "default" if default_source else "manual"
+    record.default_source = default_source
     record.rule_id = rule.id if rule else None
     record.revision += 1
     record.source_amount = transaction.amount
@@ -449,7 +470,7 @@ def save_classification(
         session, "classification", key, action, old.model_dump(mode="json") if old else None, after
     )
     session.flush()
-    if rule is None:
+    if not automatic:
         for merchant_id in {old_merchant, body.merchant_id} - {None}:
             if merchant_id is not None:
                 learn(session, merchant_id)
@@ -522,6 +543,13 @@ def new_rule(
     return result
 
 
+def _classification_snapshot(snapshot: dict[str, object]) -> s.ClassificationOut:
+    if "default_source" not in snapshot and snapshot.get("provenance") in ("manual", "rule"):
+        # Snapshots from before ADR-0060 are immutable; adapt only on read.
+        snapshot = {**snapshot, "default_source": None}
+    return s.ClassificationOut.model_validate(snapshot)
+
+
 def learn(session: Session, merchant_id: uuid.UUID) -> m.Rule:
     """Conservative deterministic learning from audited human confirmations.
 
@@ -544,7 +572,7 @@ def learn(session: Session, merchant_id: uuid.UUID) -> m.Rule:
         .execution_options(yield_per=100)
     )
     for event in events:
-        out = s.ClassificationOut.model_validate(event.after)
+        out = _classification_snapshot(event.after)
         if (
             out.provenance != "manual"
             or out.merchant_id != merchant_id
@@ -797,7 +825,7 @@ def undo_classification(session: Session, key: uuid.UUID, body: s.Undo) -> m.Cla
     current = require(session, m.Classification, key)
     check_revision(current.revision, body.expected_revision)
     if event.before:
-        old = s.ClassificationOut.model_validate(event.before)
+        old = _classification_snapshot(event.before)
         write = s.ClassificationWrite(
             expected_revision=current.revision,
             treatment=old.treatment,
@@ -856,22 +884,181 @@ def upsert_payment_detail(session: Session, body: s.PaymentDetailWrite) -> m.Pay
     return detail
 
 
+def default_signals(transaction: m.SourceTransaction) -> defaults.Signals:
+    """Local source facts the default cascade may read."""
+    return defaults.Signals(
+        amount=transaction.amount,
+        counterparty=transaction.counterparty,
+        description=transaction.description,
+        merchant_category_code=transaction.merchant_category_code,
+        bank_transaction_code=transaction.bank_transaction_code,
+        bank_transaction_sub_code=transaction.bank_transaction_sub_code,
+        processor_only=processor_only_label(transaction.counterparty or ""),
+    )
+
+
+def decide_default(
+    session: Session, key: uuid.UUID, reference: defaults.ReferenceIndex
+) -> defaults.DefaultDecision | None:
+    """Default for one eligible bank movement; usable root categories only."""
+    transaction, account = source(session, key)
+    if (
+        account.provider not in BANK_PROVIDERS
+        or account.currency not in ("EUR", "DKK")
+        or transaction.amount == 0
+        or transaction.amount != transaction.amount.quantize(Decimal("0.01"))
+    ):
+        return None
+
+    def usable(category_id: uuid.UUID) -> bool:
+        category = session.get(m.Category, category_id)
+        return category is not None and not category.archived
+
+    return defaults.decide(default_signals(transaction), reference, usable)
+
+
+def _default_is_current(
+    session: Session, record: m.Classification, decision: defaults.DefaultDecision
+) -> bool:
+    out = classification_out(session, record)
+    transaction, _ = source(session, record.transaction_id)
+    return (
+        out.review_state == "classified"
+        and out.treatment == decision.kind
+        and out.default_source == decision.source
+        and out.explanation == decision.explanation
+        and not out.links
+        and not out.detail_links
+        and [(x.category_id, x.amount) for x in out.allocations]
+        == [(decision.category_id, transaction.amount)]
+    )
+
+
+def clear_default(session: Session, record: m.Classification) -> None:
+    """Remove a default that no longer applies; the audit keeps its last state."""
+    key = record.transaction_id
+    before = classification_out(session, record).model_dump(mode="json")
+    for model in (m.Allocation, m.Link, m.DetailLink):
+        session.execute(delete(model).where(model.transaction_id == key))
+    session.delete(record)
+    session.flush()
+    audit(
+        session,
+        "classification",
+        key,
+        "default_clear",
+        before,
+        {"transaction_id": str(key), "cleared": True},
+    )
+    session.flush()
+
+
+def apply_default(session: Session, key: uuid.UUID, reference: defaults.ReferenceIndex) -> bool:
+    """Create, recompute or clear one default; manual and rule decisions are untouched.
+
+    Returns whether anything was written. Idempotent for unchanged inputs.
+    """
+    lock_household(session)
+    record = session.get(m.Classification, key, with_for_update=True, populate_existing=True)
+    if record is not None and record.provenance != "default":
+        return False
+    decision = decide_default(session, key, reference)
+    if decision is None:
+        if record is None:
+            return False
+        clear_default(session, record)
+        return True
+    if record is not None and _default_is_current(session, record, decision):
+        return False
+    transaction, _ = source(session, key)
+    save_classification(
+        session,
+        key,
+        s.ClassificationWrite(
+            expected_revision=record.revision if record else 0,
+            treatment=decision.kind,
+            allocations=[s.Split(category_id=decision.category_id, amount=transaction.amount)],
+            explanation=decision.explanation,
+        ),
+        default_source=decision.source,
+        action="default_apply",
+    )
+    return True
+
+
+def default_targets(session: Session) -> list[uuid.UUID]:
+    """Bank movements without a decision or with a recomputable default."""
+    return list(
+        session.scalars(
+            select(m.SourceTransaction.id)
+            .join(m.Account, m.Account.id == m.SourceTransaction.account_id)
+            .outerjoin(
+                m.Classification,
+                m.Classification.transaction_id == m.SourceTransaction.id,
+            )
+            .where(m.Account.provider.in_(BANK_PROVIDERS))
+            .where(
+                (m.Classification.transaction_id.is_(None))
+                | (m.Classification.provenance == "default")
+            )
+            .order_by(m.SourceTransaction.ts, m.SourceTransaction.id)
+        )
+    )
+
+
+def _apply_new_rule(session: Session, key: uuid.UUID) -> bool:
+    suggestion = suggest(session, key)
+    if suggestion.rule is None or suggestion.rule.state != "active":
+        return False
+    rule = require(session, m.Rule, suggestion.rule.id)
+    candidate = eligible_candidate(session, rule, key)
+    category = require(session, m.Category, rule.category_id) if rule.category_id else None
+    if candidate is None or category is None or category.archived:
+        return False
+    save_classification(
+        session,
+        key,
+        s.ClassificationWrite(
+            expected_revision=0,
+            treatment="expense" if rule.treatment == "expense" else "income",
+            merchant_id=rule.merchant_id,
+            allocations=[s.Split(category_id=category.id, amount=candidate.source_amount)],
+            explanation=f"new source movement: rule {rule.id} version {rule.version}",
+        ),
+        rule=rule,
+        action="rule_apply",
+    )
+    return True
+
+
 def on_bank_sync(
     session: Session,
     *,
     inserted_ids: list[uuid.UUID],
     changed_ids: list[uuid.UUID],
+    reference: defaults.ReferenceIndex | None = None,
 ) -> int:
-    """Classify only newly inserted movements; historical rows require preview.
+    """Classify new movements by active rule, otherwise by default (ADR-0060).
 
-    Re-imports preserve all prior decisions. Changed source facts invalidate
-    reporting/review state rather than silently redistributing manual splits.
+    Re-imports preserve all manual and rule decisions; changed source facts
+    invalidate their reporting/review state rather than silently redistributing
+    manual splits. Defaults are recomputed from the changed facts. Historical
+    rows only receive rule decisions through an approved preview.
     """
     lock_household(session)
+    index = reference
+
+    def reference_index() -> defaults.ReferenceIndex:
+        nonlocal index
+        if index is None:
+            index = defaults.load_reference_index(session)
+        return index
+
     writes = 0
     for key in changed_ids:
         record = session.get(m.Classification, key)
-        if record is None:
+        if record is None or record.provenance == "default":
+            writes += apply_default(session, key, reference_index())
             continue
         out = classification_out(session, record)
         if not out.source_changed:
@@ -894,28 +1081,8 @@ def on_bank_sync(
             )
         writes += 1
     for key in inserted_ids:
-        suggestion = suggest(session, key)
-        if suggestion.rule is None or suggestion.rule.state != "active":
-            continue
-        rule = require(session, m.Rule, suggestion.rule.id)
-        candidate = eligible_candidate(session, rule, key)
-        category = require(session, m.Category, rule.category_id) if rule.category_id else None
-        if candidate is None or category is None or category.archived:
-            continue
-        save_classification(
-            session,
-            key,
-            s.ClassificationWrite(
-                expected_revision=0,
-                treatment="expense" if rule.treatment == "expense" else "income",
-                merchant_id=rule.merchant_id,
-                allocations=[s.Split(category_id=category.id, amount=candidate.source_amount)],
-                explanation=f"new source movement: rule {rule.id} version {rule.version}",
-            ),
-            rule=rule,
-            action="rule_apply",
-        )
-        writes += 1
+        if _apply_new_rule(session, key) or apply_default(session, key, reference_index()):
+            writes += 1
     return writes
 
 

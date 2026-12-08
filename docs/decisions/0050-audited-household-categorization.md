@@ -4,6 +4,7 @@
 - **Date:** 2026-10-03
 - **Deciders:** @autoditac
 - **Tags:** data, ingest, web, security
+- **Amended by:** [ADR-0060](0060-default-first-household-categorization.md) (default classifications, correction-driven learning, automatic reapplication of non-manual rows)
 
 ## Context and Problem Statement
 

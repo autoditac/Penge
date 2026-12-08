@@ -72,11 +72,18 @@ models:
         data_tests:
           - not_null
       - name: provenance
-        description: Whether the decision was entered manually or by a deterministic rule.
+        description: >-
+          Whether the decision was entered manually, by a deterministic learned rule,
+          or as an automatic default from bank signals and public references (ADR-0060).
         data_tests:
           - not_null
           - accepted_values:
-              values: ["manual", "rule"]
+              values: ["manual", "rule", "default"]
+      - name: default_source
+        description: Cascade source of an automatic default; null for manual and rule decisions.
+        data_tests:
+          - accepted_values:
+              values: ["bank_code", "mcc", "reference", "keyword"]
       - name: rule_id
         description: Deterministic rule identifier, when rule-derived.
       - name: revision

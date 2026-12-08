@@ -18,6 +18,7 @@ from sqlalchemy.pool import StaticPool
 from penge.api import data
 from penge.api.app import create_app
 from penge.api.imports.engine import get_import_engine
+from penge.api.merchant_reference.store_models import ReferenceBase
 from penge.household.models import Account, Base, SourceTransaction
 from tests.household.database_setup import upgrade_isolated_database
 from tests.household.db_guard import validate_isolated_test_database_url
@@ -57,6 +58,7 @@ def engine() -> Iterator[Engine]:
         poolclass=StaticPool,
     )
     Base.metadata.create_all(database)
+    ReferenceBase.metadata.create_all(database)
     try:
         yield database
     finally:

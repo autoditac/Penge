@@ -166,8 +166,14 @@ Split, refund, processor, marketplace, mixed, unknown, archived, or unconfirmed 
 
 Bulk category correction never confirms a new merchant identity.
 It preserves only identity evidence already confirmed on each transaction, so bulk selection cannot turn a shared label into a merchant identity.
-An active rule can classify only newly inserted eligible movements during sync.
+An active rule can classify only newly inserted eligible movements during sync; otherwise sync applies an automatic default (ADR-0060).
 For existing history, create a persisted rule preview under **Rules**, review the candidates, and explicitly approve it; manual overrides and reconciled transactions remain protected.
+
+### Default categories
+
+After deploying default categorization, and after each public merchant-reference refresh or default mapping-version change, run `just household-defaults --dry-run` and then `just household-defaults` with `PENGE_HOUSEHOLD_ENABLED=true`.
+The command takes the shared refresh lock, applies or recomputes defaults for bank movements without a manual or rule decision, and prints only aggregate counts per default source.
+Manual and rule decisions are never changed.
 
 ## Outstanding acceptance gates
 

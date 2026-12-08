@@ -4,6 +4,7 @@
 - **Date:** 2026-10-03
 - **Deciders:** @autoditac
 - **Tags:** ingest, security, privacy, web
+- **Amended by:** [ADR-0060](0060-default-first-household-categorization.md) (reviewed NSI category mapping may produce default classifications)
 
 ## Context and Problem Statement
 

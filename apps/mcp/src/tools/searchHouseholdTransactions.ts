@@ -8,6 +8,7 @@ import { HOUSEHOLD_TRANSACTION_PROVIDERS } from "../sources.js";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const DECIMAL = /^-?\d+(?:\.\d+)?$/;
 const ProviderSchema = z.enum(HOUSEHOLD_TRANSACTION_PROVIDERS);
+export const DefaultSourceSchema = z.enum(["bank_code", "mcc", "reference", "keyword"]).nullable();
 const DEFAULT_MAX_DATE_RANGE_DAYS = 367;
 const DEFAULT_MAX_LIMIT = 50;
 
@@ -51,7 +52,8 @@ const TransactionItemSchema = z
       .object({
         treatment: z.string().max(30),
         review_state: z.enum(["classified", "needs_review", "unclassified"]),
-        provenance: z.enum(["manual", "rule"]),
+        provenance: z.enum(["manual", "rule", "default"]),
+        default_source: DefaultSourceSchema,
         revision: z.number().int().positive(),
         merchant_id: z.string().regex(UUID).nullable(),
         allocation_count: z.number().int().nonnegative(),
@@ -93,7 +95,8 @@ const RowSchema = z
     currency: z.enum(["DKK", "EUR"]),
     treatment: z.string().nullable(),
     review_state: z.enum(["classified", "needs_review", "unclassified"]).nullable(),
-    provenance: z.enum(["manual", "rule"]).nullable(),
+    provenance: z.enum(["manual", "rule", "default"]).nullable(),
+    default_source: DefaultSourceSchema,
     revision: z.coerce.number().int().positive().nullable(),
     merchant_id: z.string().regex(UUID).nullable(),
     allocation_count: z.coerce.number().int().nonnegative(),
@@ -158,7 +161,7 @@ const SEARCH_SQL = `
     a.currency,
     c.treatment,
     ${EFFECTIVE_REVIEW_STATE_SQL} AS review_state,
-    c.provenance,
+    c.provenance, c.default_source,
     c.revision,
     c.merchant_id::text AS merchant_id,
     (SELECT count(*)::int FROM household_allocation x WHERE x.transaction_id = t.id)
@@ -273,6 +276,7 @@ export function searchHouseholdTransactionsTool(
                   treatment: row.treatment,
                   review_state: row.review_state,
                   provenance: row.provenance,
+                  default_source: row.default_source,
                   revision: row.revision,
                   merchant_id: row.merchant_id,
                   allocation_count: row.allocation_count,

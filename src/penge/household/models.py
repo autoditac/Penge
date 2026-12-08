@@ -48,6 +48,9 @@ class SourceTransaction(Base):
     counterparty: Mapped[str | None] = mapped_column(String)
     description: Mapped[str | None] = mapped_column(String)
     external_id: Mapped[str | None] = mapped_column(String)
+    merchant_category_code: Mapped[str | None] = mapped_column(String(4))
+    bank_transaction_code: Mapped[str | None] = mapped_column(String(100))
+    bank_transaction_sub_code: Mapped[str | None] = mapped_column(String(100))
 
 
 class Category(Base):
@@ -137,6 +140,7 @@ class Classification(Base):
     )
     identity_confirmed: Mapped[bool] = mapped_column(default=False)
     provenance: Mapped[str] = mapped_column(String(20))
+    default_source: Mapped[str | None] = mapped_column(String(20))
     rule_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("household_rule.id", name="fk_household_classification__rule_id")
     )

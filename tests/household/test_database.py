@@ -8,8 +8,11 @@ from typing import TYPE_CHECKING
 
 import pytest
 from sqlalchemy import event, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import ORMExecuteState, Session
 
+from penge.household import schemas as s
+from penge.household import service
 from tests.dbt.conftest import DBT_AVAILABLE, run_dbt
 from tests.household.conftest import DB_URL
 from tests.household.fixtures import BANK_ENTRIES, seed_household_source_facts
@@ -43,6 +46,25 @@ def test_source_fixture_seeds_synthetic_accounts_entries_and_fx(
     assert set(seeded.entity_ids) == {"member-a", "member-b"}
     assert set(seeded.account_ids) == {"eur-checking", "dkk-checking"}
     assert all("Synthetic" in entry.description for entry in BANK_ENTRIES)
+
+
+def test_default_provenance_requires_a_non_null_source(
+    postgres_engine: Engine, clean_postgres_database: None
+) -> None:
+    key = seed_household_source_facts(postgres_engine).transaction_ids["supermarket-split"]
+    with Session(postgres_engine) as session:
+        record = service.save_classification(
+            session,
+            key,
+            s.ClassificationWrite(
+                expected_revision=0,
+                treatment="unclassified",
+                explanation="Synthetic manual decision",
+            ),
+        )
+        record.provenance = "default"
+        with pytest.raises(IntegrityError, match="ck_household_classification__default_source"):
+            session.flush()
 
 
 def test_concurrent_household_reads_do_not_take_mutation_row_locks(

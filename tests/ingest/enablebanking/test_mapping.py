@@ -18,6 +18,7 @@ from penge.ingest.enablebanking.models import (
     Amount,
     Balance,
     BalancesResponse,
+    BankTransactionCode,
     PartyIdentification,
     Transaction,
 )
@@ -110,6 +111,37 @@ def test_transaction_to_row_falls_back_to_value_date() -> None:
         instrument_id="i",
     )
     assert row["ts"] == datetime(2026, 5, 2, tzinfo=UTC)
+
+
+def test_transaction_to_row_keeps_categorization_signals() -> None:
+    row = transaction_to_row(
+        _txn(
+            merchant_category_code=" 5411 ",
+            bank_transaction_code=BankTransactionCode(
+                code="PMNT-ICDT-ESCT", sub_code="SALA", description="ignored"
+            ),
+        ),
+        account_id="a",
+        instrument_id="i",
+    )
+    assert row["merchant_category_code"] == "5411"
+    assert row["bank_transaction_code"] == "PMNT-ICDT-ESCT"
+    assert row["bank_transaction_sub_code"] == "SALA"
+
+
+@pytest.mark.parametrize("mcc", [None, "", "54", "54111", "ABCD"])
+def test_transaction_to_row_drops_missing_or_malformed_signals(mcc: str | None) -> None:
+    row = transaction_to_row(
+        _txn(
+            merchant_category_code=mcc,
+            bank_transaction_code=BankTransactionCode(code="  ", sub_code="X" * 101),
+        ),
+        account_id="a",
+        instrument_id="i",
+    )
+    assert row["merchant_category_code"] is None
+    assert row["bank_transaction_code"] is None
+    assert row["bank_transaction_sub_code"] is None
 
 
 def test_transaction_to_row_raises_without_any_date() -> None:

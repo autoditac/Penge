@@ -1,0 +1,425 @@
+"""Deterministic default categorization cascade (ADR-0060).
+
+Every bank movement without a manual or rule decision receives a default from
+the first local source that yields exactly one category:
+
+1. bank transaction code (ISO 20022 sub-family tokens),
+2. merchant category code (ISO 18245, debits only),
+3. exact public merchant reference match via a reviewed NSI path mapping
+   (debits only),
+4. sign-checked German/Danish keywords.
+
+Ambiguous sources are skipped. Merchant signals never classify credits and are
+ignored for processor-only labels. All tables below are versioned by
+``MAPPING_VERSION``; changing any mapping requires bumping it so defaults are
+recomputed and the change is visible in the audit trail.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+import uuid
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field
+from decimal import Decimal
+from typing import Literal
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from penge.api.merchant_reference.store_models import (
+    MerchantReference,
+    MerchantReferenceAlias,
+    MerchantReferenceRefreshState,
+)
+from penge.household.schemas import CategoryKind, DefaultSource
+
+MAPPING_VERSION = 1
+REFERENCE_SOURCE_ID = "name-suggestion-index"
+
+
+def root_category_id(kind: CategoryKind, name: str) -> uuid.UUID:
+    """Stable identifier of a seeded root category (see the household migration)."""
+    return uuid.uuid5(uuid.NAMESPACE_URL, f"penge:household:{kind}:{name}")
+
+
+@dataclass(frozen=True, slots=True)
+class Signals:
+    """Source facts the cascade may read; never amounts beyond their sign."""
+
+    amount: Decimal
+    counterparty: str | None = None
+    description: str | None = None
+    merchant_category_code: str | None = None
+    bank_transaction_code: str | None = None
+    bank_transaction_sub_code: str | None = None
+    processor_only: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class DefaultDecision:
+    """One explainable default: a single root category of the movement's sign."""
+
+    kind: CategoryKind
+    category: str
+    source: DefaultSource
+    evidence: str
+
+    @property
+    def category_id(self) -> uuid.UUID:
+        return root_category_id(self.kind, self.category)
+
+    @property
+    def explanation(self) -> str:
+        return (
+            f"default {self.source} (mapping v{MAPPING_VERSION}): "
+            f"{self.evidence} -> {self.category}"
+        )[:1000]
+
+
+# --------------------------------------------------------------------------- #
+# Bank transaction codes
+# --------------------------------------------------------------------------- #
+
+_BANK_CODES: dict[tuple[CategoryKind, str], str] = {
+    ("income", "SALA"): "Salary",
+    ("income", "INTR"): "Interest/Dividends",
+    ("income", "DIVD"): "Interest/Dividends",
+    ("expense", "CHRG"): "Taxes/Fees",
+    ("expense", "FEES"): "Taxes/Fees",
+    ("expense", "COMM"): "Taxes/Fees",
+    ("expense", "TAXE"): "Taxes/Fees",
+}
+
+
+def _bank_code_candidates(signals: Signals, kind: CategoryKind) -> dict[str, str]:
+    tokens: set[str] = set()
+    for value in (signals.bank_transaction_code, signals.bank_transaction_sub_code):
+        tokens.update(token for token in re.split(r"[-_/\s]+", (value or "").upper()) if token)
+    return {
+        _BANK_CODES[(kind, token)]: f"bank code {token}"
+        for token in sorted(tokens)
+        if (kind, token) in _BANK_CODES
+    }
+
+
+# --------------------------------------------------------------------------- #
+# Merchant category codes (ISO 18245). First matching row wins.
+# --------------------------------------------------------------------------- #
+
+type _CodeSet = tuple[tuple[int, int], ...]
+
+
+def _codes(*items: int | tuple[int, int]) -> _CodeSet:
+    return tuple(item if isinstance(item, tuple) else (item, item) for item in items)
+
+
+_MCC: tuple[tuple[_CodeSet, str], ...] = (
+    # Cash, quasi-cash, money transfer, securities and gambling stay unmapped.
+    (_codes(4829, 6010, 6011, 6012, 6051, 6211, 6540, 7995), ""),
+    (_codes((5400, 5499)), "Groceries"),
+    (_codes((5811, 5814)), "Dining"),
+    (_codes(5912, 5975, 5976, (8011, 8099)), "Health"),
+    (_codes(5960, 6300), "Insurance"),
+    (_codes(4900, 6513), "Housing"),
+    (_codes(4814, 4816, 4899, (5815, 5818), 5968), "Subscriptions"),
+    (
+        _codes(4111, 4112, 4121, 4131, 4784, 4789, 5532, 5533, 5541, 5542, 7523, 7531, 7538),
+        "Transport",
+    ),
+    (_codes((3000, 3999), 4411, 4511, 4582, 4722, 7011, 7012, 7512), "Travel"),
+    (_codes(7832, 7911, 7922, 7932, 7933, 7941, 7991, 7996, 7997, 7999), "Leisure"),
+    (_codes(8211, 8351), "Children"),
+    (_codes(9211, 9222, 9311, 9399), "Taxes/Fees"),
+    (_codes((5200, 5399), (5600, 5799), (5900, 5999)), "Shopping"),
+)
+
+
+def _mcc_candidates(signals: Signals) -> dict[str, str]:
+    code = signals.merchant_category_code or ""
+    if not re.fullmatch(r"\d{4}", code):
+        return {}
+    value = int(code)
+    for codes, category in _MCC:
+        if any(low <= value <= high for low, high in codes):
+            return {category: f"MCC {code}"} if category else {}
+    return {}
+
+
+# --------------------------------------------------------------------------- #
+# Public merchant reference (NSI) category paths
+# --------------------------------------------------------------------------- #
+
+
+def _nsi(category: str, prefix: str, *names: str) -> dict[str, str]:
+    return {f"brands/{prefix}/{name}": category for name in names}
+
+
+NSI_PATHS: Mapping[str, str] = {
+    **_nsi(
+        "Groceries",
+        "shop",
+        "supermarket",
+        "convenience",
+        "bakery",
+        "butcher",
+        "greengrocer",
+        "deli",
+        "beverages",
+        "alcohol",
+        "frozen_food",
+        "pastry",
+        "confectionery",
+        "seafood",
+        "cheese",
+        "wholesale",
+    ),
+    **_nsi("Dining", "amenity", "fast_food", "restaurant", "cafe", "ice_cream", "bar", "pub"),
+    **_nsi("Transport", "amenity", "fuel", "charging_station", "car_wash", "parking"),
+    **_nsi("Transport", "shop", "car_parts", "car_repair", "tyres"),
+    **_nsi("Health", "amenity", "pharmacy", "dentist", "doctors", "clinic"),
+    **_nsi("Health", "shop", "optician", "hearing_aids", "medical_supply"),
+    **_nsi(
+        "Shopping",
+        "shop",
+        "clothes",
+        "shoes",
+        "electronics",
+        "department_store",
+        "furniture",
+        "doityourself",
+        "hardware",
+        "sports",
+        "toys",
+        "books",
+        "variety_store",
+        "computer",
+        "jewelry",
+        "gift",
+        "garden_centre",
+        "houseware",
+        "chemist",
+        "cosmetics",
+        "bag",
+        "outdoor",
+        "baby_goods",
+        "pet",
+        "stationery",
+        "bed",
+        "interior_decoration",
+        "kitchen",
+        "appliance",
+        "perfumery",
+        "craft",
+        "fabric",
+        "hifi",
+        "video_games",
+    ),
+    **_nsi("Leisure", "leisure", "fitness_centre", "sports_centre"),
+    **_nsi("Leisure", "amenity", "cinema"),
+    **_nsi("Travel", "tourism", "hotel", "motel", "hostel"),
+    **_nsi("Travel", "shop", "travel_agency"),
+    **_nsi("Insurance", "office", "insurance"),
+    **_nsi("Subscriptions", "shop", "mobile_phone"),
+    **_nsi("Subscriptions", "office", "telecommunication"),
+    **_nsi("Housing", "office", "energy_supplier"),
+}
+
+_LEGAL_FORMS = frozenset(
+    {
+        "gmbh",
+        "mbh",
+        "ag",
+        "se",
+        "kg",
+        "kgaa",
+        "ohg",
+        "ug",
+        "co",
+        "as",
+        "aps",
+        "ivs",
+        "ek",
+        "ev",
+        "ltd",
+        "inc",
+        "bv",
+        "nv",
+        "sa",
+        "sarl",
+        "srl",
+        "spa",
+        "plc",
+        "llc",
+    }
+)
+_NOISE = frozenset({"sagt", "danke", "dankt", "filiale", "fil", "markt"})
+_MIN_ALIAS_LENGTH = 2
+
+
+def clean_label(value: str) -> str:
+    """Comparable merchant label: no legal forms, store numbers or thank-you noise."""
+    text = unicodedata.normalize("NFKC", value).casefold()
+    text = re.sub(r"\b(?:\w\.){2,}", lambda match: match.group().replace(".", ""), text)
+    text = re.sub(r"(?<!\w)[aikp]/s(?!\w)", " ", text)
+    text = text.replace("'", "").replace("\u2019", "")
+    tokens = [
+        token
+        for token in re.split(r"[\W_]+", text)
+        if token
+        and not any(char.isdigit() for char in token)
+        and token not in _LEGAL_FORMS
+        and token not in _NOISE
+    ]
+    return " ".join(tokens)
+
+
+@dataclass(frozen=True, slots=True)
+class ReferenceIndex:
+    """Cleaned public alias -> NSI category paths of one active generation."""
+
+    generation_id: uuid.UUID | None = None
+    paths: Mapping[str, frozenset[str]] = field(default_factory=dict)
+
+    @classmethod
+    def build(
+        cls, generation_id: uuid.UUID | None, rows: Iterable[tuple[str, str]]
+    ) -> ReferenceIndex:
+        collected: dict[str, set[str]] = {}
+        for alias, path in rows:
+            cleaned = clean_label(alias)
+            if len(cleaned) >= _MIN_ALIAS_LENGTH:
+                collected.setdefault(cleaned, set()).add(path)
+        return cls(generation_id, {key: frozenset(value) for key, value in collected.items()})
+
+    def candidates(self, label: str | None) -> dict[str, str]:
+        cleaned = clean_label(label or "")
+        paths = self.paths.get(cleaned)
+        if not paths:
+            return {}
+        mapped = {NSI_PATHS.get(path, "") for path in paths}
+        if len(mapped) != 1 or "" in mapped:
+            return {}
+        return {mapped.pop(): f"public reference '{cleaned}' ({min(paths)})"}
+
+
+_reference_cache: ReferenceIndex | None = None
+
+
+def load_reference_index(session: Session) -> ReferenceIndex:
+    """Active NSI generation as an in-memory index, cached per generation."""
+    global _reference_cache  # noqa: PLW0603 - immutable per-generation process cache
+    generation_id = session.scalar(
+        select(MerchantReferenceRefreshState.active_generation_id).where(
+            MerchantReferenceRefreshState.source_id == REFERENCE_SOURCE_ID
+        )
+    )
+    if generation_id is None:
+        return ReferenceIndex()
+    cached = _reference_cache
+    if cached is not None and cached.generation_id == generation_id:
+        return cached
+    rows = session.execute(
+        select(MerchantReferenceAlias.normalized_alias, MerchantReference.category_path)
+        .join(MerchantReference, MerchantReference.id == MerchantReferenceAlias.reference_id)
+        .where(MerchantReferenceAlias.generation_id == generation_id)
+        .execution_options(yield_per=5000)
+    )
+    index = ReferenceIndex.build(generation_id, ((alias, path) for alias, path in rows))
+    _reference_cache = index
+    return index
+
+
+# --------------------------------------------------------------------------- #
+# German / Danish keywords on counterparty and remittance text
+# --------------------------------------------------------------------------- #
+
+type _Mode = Literal["exact", "prefix", "contains"]
+
+_KEYWORDS: tuple[tuple[CategoryKind, str, _Mode, str], ...] = (
+    ("expense", "miete", "contains", "Housing"),
+    ("expense", "hausgeld", "contains", "Housing"),
+    ("expense", "nebenkosten", "contains", "Housing"),
+    ("expense", "husleje", "contains", "Housing"),
+    ("expense", "kita", "exact", "Children"),
+    ("expense", "kindergarten", "contains", "Children"),
+    ("expense", "tagesmutter", "contains", "Children"),
+    ("expense", "vuggestue", "contains", "Children"),
+    ("expense", "børnehave", "contains", "Children"),
+    ("expense", "daginstitution", "contains", "Children"),
+    ("expense", "versicherung", "contains", "Insurance"),
+    ("expense", "forsikring", "contains", "Insurance"),
+    ("expense", "apotheke", "contains", "Health"),
+    ("expense", "apotek", "contains", "Health"),
+    ("expense", "finanzamt", "contains", "Taxes/Fees"),
+    ("expense", "skattestyrelsen", "contains", "Taxes/Fees"),
+    ("expense", "rundfunk", "contains", "Taxes/Fees"),
+    ("expense", "beitragsservice", "contains", "Taxes/Fees"),
+    ("income", "gehalt", "contains", "Salary"),
+    ("income", "lohn", "exact", "Salary"),
+    ("income", "løn", "prefix", "Salary"),
+    ("income", "kindergeld", "contains", "Benefits"),
+    ("income", "familienkasse", "contains", "Benefits"),
+    ("income", "elterngeld", "contains", "Benefits"),
+    ("income", "børneydelse", "contains", "Benefits"),
+    ("income", "ungeydelse", "contains", "Benefits"),
+    ("income", "zinsen", "contains", "Interest/Dividends"),
+    ("income", "zinsgutschrift", "contains", "Interest/Dividends"),
+    ("income", "renter", "exact", "Interest/Dividends"),
+    ("income", "dividende", "contains", "Interest/Dividends"),
+    ("income", "udbytte", "contains", "Interest/Dividends"),
+)
+
+
+def _keyword_candidates(signals: Signals, kind: CategoryKind) -> dict[str, str]:
+    tokens = clean_label(f"{signals.counterparty or ''} {signals.description or ''}").split()
+    found: dict[str, str] = {}
+    for keyword_kind, keyword, mode, category in _KEYWORDS:
+        if keyword_kind != kind:
+            continue
+        hit = any(
+            token == keyword
+            or (mode == "prefix" and token.startswith(keyword))
+            or (mode == "contains" and keyword in token)
+            for token in tokens
+        )
+        if hit:
+            found.setdefault(category, f"keyword '{keyword}'")
+    return found
+
+
+# --------------------------------------------------------------------------- #
+# Cascade
+# --------------------------------------------------------------------------- #
+
+
+def decide(
+    signals: Signals,
+    reference: ReferenceIndex,
+    usable: Callable[[uuid.UUID], bool] = lambda _: True,
+) -> DefaultDecision | None:
+    """Return the first unambiguous usable default, or ``None`` (unclassified)."""
+    if signals.amount == 0:
+        return None
+    kind: CategoryKind = "expense" if signals.amount < 0 else "income"
+    debit = kind == "expense"
+    merchant = debit and not signals.processor_only
+    sources: list[tuple[DefaultSource, Callable[[], dict[str, str]]]] = [
+        ("bank_code", lambda: _bank_code_candidates(signals, kind)),
+    ]
+    if merchant:
+        sources += [
+            ("mcc", lambda: _mcc_candidates(signals)),
+            ("reference", lambda: reference.candidates(signals.counterparty)),
+        ]
+    if not signals.processor_only:
+        sources.append(("keyword", lambda: _keyword_candidates(signals, kind)))
+    for source, evaluate in sources:
+        candidates = evaluate()
+        if len(candidates) != 1:
+            continue
+        category, evidence = next(iter(candidates.items()))
+        if category and usable(root_category_id(kind, category)):
+            return DefaultDecision(kind, category, source, evidence)
+    return None

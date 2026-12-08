@@ -40,7 +40,9 @@ Every list uses `limit` (maximum 500) and `offset`.
 | `GET /household/payment-details`                                | Detail-only provider records, optional `unmatched=true`                                        |
 
 Browse filters include account, provider, merchant, category, treatment, review state, source currency, date interval and text search.
-The native amount/currency/date are always returned alongside classification revision and `provenance: manual | rule`.
+The native amount/currency/date are always returned alongside classification revision and `provenance: manual | rule | default`.
+`default_source` (`bank_code | mcc | reference | keyword`) explains automatic defaults and is null for manual and rule decisions.
+The MCP transaction search and detail tools return the same field on each classification.
 `source_changed` compares the classification's amount/currency/date/counterparty/kind snapshot with current source facts.
 `detail_changed` compares approved detail revisions with current provider source revisions.
 Review is required before stale allocations can contribute category totals.
@@ -71,6 +73,30 @@ Automatic application during bank sync applies only to newly inserted movements.
 Previously imported movements require preview and explicit approval, even if still unclassified.
 Manual overrides and existing reconciliation are excluded from rule previews.
 Changed source facts preserve the manual decision but increment its revision and flag review.
+
+## Default categories
+
+[ADR-0060](../decisions/0060-default-first-household-categorization.md) gives every eligible bank movement a default before any human review.
+Eligible movements are GLS, Evangelische Bank and Lunar movements in EUR or DKK with a non-zero amount in exact cents.
+`penge.household.defaults` evaluates a versioned local cascade and uses the first source that yields exactly one usable seeded root category:
+
+1. `bank_code`: ISO 20022 bank transaction code tokens such as `SALA`, `INTR`, `DIVD`, `CHRG` or `TAXE`.
+2. `mcc`: ISO 18245 merchant category code ranges, for debits only.
+3. `reference`: an exact cleaned counterparty match in the active [public merchant reference](../connectors/merchant-reference.md) generation, mapped through a reviewed NSI category-path table, for debits only.
+4. `keyword`: sign-checked German and Danish words in the counterparty or remittance text.
+
+Ambiguous sources, missing or archived categories, and processor-only PayPal labels for merchant sources fall through to the next source.
+Movements without any match stay unclassified.
+Cash withdrawals, money transfers, securities and gambling MCCs are deliberately unmapped.
+No data leaves Penge for defaults.
+
+Defaults are stored as `provenance: default` with single full-amount allocations and count in reports like other classifications.
+Bank sync applies an active rule first and otherwise a default to new movements, and recomputes defaults when their source facts change.
+Recomputation is idempotent and audited as `default_apply`; a default that no longer applies is removed and audited as `default_clear`.
+A later classification receives a higher revision than the cleared default, so edits based on the old default are rejected with HTTP 409.
+A default never replaces a manual or rule decision, and only manual corrections feed learning.
+Saving a correction turns a default into a protected manual decision.
+`just household-defaults` backfills movements imported before defaults existed and recomputes defaults after a mapping-version or public-reference change; `--dry-run` reports counts only.
 
 ## PayPal provider integration contract
 

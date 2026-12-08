@@ -13,6 +13,7 @@ CategoryKind = Literal["expense", "income"]
 Treatment = Literal["expense", "income", "refund", "transfer", "excluded", "unclassified"]
 ReviewState = Literal["classified", "needs_review", "unclassified"]
 IdentityKind = Literal["stable", "processor", "marketplace", "mixed", "unknown"]
+DefaultSource = Literal["bank_code", "mcc", "reference", "keyword"]
 
 
 class Contract(BaseModel):
@@ -114,7 +115,8 @@ class ClassificationOut(Contract):
     review_state: ReviewState
     merchant_id: uuid.UUID | None
     identity_confirmed: bool
-    provenance: Literal["manual", "rule"]
+    provenance: Literal["manual", "rule", "default"]
+    default_source: DefaultSource | None
     rule_id: uuid.UUID | None
     revision: int
     source_amount: Decimal

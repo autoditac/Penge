@@ -68,19 +68,22 @@ The loader produces canonical `transaction` rows from Berlin Group
 PSD2 transactions. The mapping is identical to GLS — all of it lives
 in the shared `penge.ingest.enablebanking.mapping` module:
 
-| Penge column   | Source (Enable Banking / Berlin Group)                                                  |
-|----------------|------------------------------------------------------------------------------------------|
-| `external_id`  | `entry_reference` (immutable per-account); falls back to `transaction_id`                |
-| `ts`           | `booking_date` promoted to UTC midnight; falls back to `value_date`, `transaction_date`  |
-| `value_date`   | `value_date` (verbatim)                                                                  |
-| `kind`         | `credit_debit_indicator`: `CRDT`→`deposit`, `DBIT`→`withdrawal`                          |
-| `amount`       | `transaction_amount.amount` with sign from `credit_debit_indicator` (DBIT negated)       |
-| `quantity`     | Always `1` (cash transactions)                                                           |
-| `price`        | Mirrors `amount`                                                                         |
-| `fee`, `tax`   | Always `0` — PSD2 doesn't surface fees as line items                                     |
-| `counterparty` | `debtor.name` for credits, `creditor.name` for debits                                    |
-| `description`  | `remittance_information` joined with single spaces; falls back to `note`                 |
-| `account_id`   | Synthesised from session UID (Enable Banking `accounts[].uid`)                           |
+| Penge column                | Source (Enable Banking / Berlin Group)                                                  |
+|-----------------------------|-----------------------------------------------------------------------------------------|
+| `external_id`               | `entry_reference` (immutable per-account); falls back to `transaction_id`               |
+| `ts`                        | `booking_date` promoted to UTC midnight; falls back to `value_date`, `transaction_date` |
+| `value_date`                | `value_date` (verbatim)                                                                 |
+| `kind`                      | `credit_debit_indicator`: `CRDT`→`deposit`, `DBIT`→`withdrawal`                         |
+| `amount`                    | `transaction_amount.amount` with sign from `credit_debit_indicator` (DBIT negated)      |
+| `quantity`                  | Always `1` (cash transactions)                                                          |
+| `price`                     | Mirrors `amount`                                                                        |
+| `fee`, `tax`                | Always `0` — PSD2 doesn't surface fees as line items                                    |
+| `counterparty`              | `debtor.name` for credits, `creditor.name` for debits                                   |
+| `description`               | `remittance_information` joined with single spaces; falls back to `note`                |
+| `merchant_category_code`    | `merchant_category_code` when exactly four digits; otherwise null                       |
+| `bank_transaction_code`     | `bank_transaction_code.code` (1–100 chars); otherwise null                              |
+| `bank_transaction_sub_code` | `bank_transaction_code.sub_code` (1–100 chars); otherwise null                          |
+| `account_id`                | Synthesised from session UID (Enable Banking `accounts[].uid`)                          |
 
 `holding_snapshot` rows are produced from `GET /accounts/{uid}/balances`,
 preferring balance types in this order: `CLBD` (closing booked) → `ITBD`

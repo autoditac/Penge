@@ -53,3 +53,4 @@ We use the [MADR](https://adr.github.io/madr/) template — see [`adr-template.m
 | [0057](0057-github-hosted-ci-runners.md) | GitHub-hosted CI runners | Proposed |
 | [0058](0058-local-copilot-sdk-financial-analysis.md) | Local Copilot SDK financial analysis over Penge MCP | Accepted |
 | [0059](0059-self-hosted-copilot-sdk-chat-container.md) | Self-hosted Copilot SDK chat container and public repository sanitization | Proposed |
+| [0060](0060-default-first-household-categorization.md) | Default-first household categorization with correction-driven learning | Proposed |

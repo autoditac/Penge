@@ -1322,6 +1322,8 @@ export interface components {
     ClassificationOut: {
       /** Allocations */
       allocations: components["schemas"]["Split-Output"][];
+      /** Default Source */
+      default_source: ("bank_code" | "mcc" | "reference" | "keyword") | null;
       /**
        * Detail Changed
        * @default false
@@ -1341,7 +1343,7 @@ export interface components {
        * Provenance
        * @enum {string}
        */
-      provenance: "manual" | "rule";
+      provenance: "manual" | "rule" | "default";
       /**
        * Review State
        * @enum {string}

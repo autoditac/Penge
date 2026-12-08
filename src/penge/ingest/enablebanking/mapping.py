@@ -6,6 +6,7 @@ without a database.
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING
@@ -19,6 +20,9 @@ if TYPE_CHECKING:
 # ITBD = InterimBooked (in-day booked), CLAV = ClosingAvailable,
 # XPCD = Expected.
 _BALANCE_PREFERENCE: tuple[str, ...] = ("CLBD", "ITBD", "CLAV", "XPCD")
+
+_MCC = re.compile(r"\d{4}")
+_MAX_BANK_CODE_LENGTH = 100
 
 
 def signed_amount(t: Transaction) -> Decimal:
@@ -71,6 +75,18 @@ def _counterparty(t: Transaction) -> str | None:
     return None
 
 
+def _merchant_category_code(t: Transaction) -> str | None:
+    """ISO 18245 code as a categorization signal; malformed values are dropped."""
+    code = (t.merchant_category_code or "").strip()
+    return code if _MCC.fullmatch(code) else None
+
+
+def _bank_code(value: str | None) -> str | None:
+    """Bank transaction (sub)code as a categorization signal, never an identifier."""
+    code = (value or "").strip()
+    return code if 0 < len(code) <= _MAX_BANK_CODE_LENGTH else None
+
+
 def transaction_to_row(
     t: Transaction,
     *,
@@ -103,6 +119,13 @@ def transaction_to_row(
         "counterparty": _counterparty(t),
         "description": _description(t),
         "external_id": external_id(t),
+        "merchant_category_code": _merchant_category_code(t),
+        "bank_transaction_code": _bank_code(
+            t.bank_transaction_code.code if t.bank_transaction_code else None
+        ),
+        "bank_transaction_sub_code": _bank_code(
+            t.bank_transaction_code.sub_code if t.bank_transaction_code else None
+        ),
     }
 
 

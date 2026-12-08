@@ -91,10 +91,12 @@ Eligible movements are GLS, Evangelische Bank and Lunar movements in EUR or DKK 
 
 1. `bank_code`: ISO 20022 bank transaction code tokens such as `SALA`, `INTR`, `DIVD`, `CHRG` or `TAXE`.
 2. `mcc`: ISO 18245 merchant category code ranges, for debits only.
-3. `reference`: an exact cleaned counterparty match in the active [public merchant reference](../connectors/merchant-reference.md) generation, mapped through a reviewed NSI category-path table, for debits only.
+3. `reference`: an exact cleaned counterparty match in the active [public merchant reference](../connectors/merchant-reference.md) generation, mapped through a reviewed NSI category-path table, for debits only. A transaction description is considered only when it begins with a recognized card-payment marker; a known brand may be followed by up to three operator-name words only when a recognized legal-form suffix closes the label.
 4. `keyword`: sign-checked German and Danish words in the counterparty or remittance text.
 
-Ambiguous sources, missing or archived categories, and processor-only PayPal labels for merchant sources fall through to the next source.
+The reference lookup tries the full merchant label before dropping store-location metadata; the operator-word limit excludes the final legal form.
+If either reference alias is ambiguous, or the two fields point to different categories, the cascade skips the reference source.
+Missing or archived categories and processor-only PayPal labels for merchant sources still fall through.
 Movements without any match stay unclassified.
 Cash withdrawals, money transfers, securities and gambling MCCs are deliberately unmapped.
 No data leaves Penge for defaults.

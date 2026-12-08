@@ -11,7 +11,8 @@ from sqlalchemy import create_engine
 from sqlalchemy.pool import StaticPool
 
 from penge.api.merchant_reference.store_models import ReferenceBase
-from penge.household.models import Base
+from penge.household.models import Base, Category, Merchant
+from tests.household.fixtures import another_movement, legacy_rule
 from tests.household.test_api import household_client  # noqa: F401
 from tests.household.test_service import (
     test_payment_detail_timestamp_comparison_normalizes_naive_utc as check_timestamp_comparison,
@@ -131,6 +132,55 @@ def test_nested_category_split_and_audit_journey(
     assert restored["source_amount"] == saved.json()["source_amount"]
 
 
+@pytest.mark.parametrize("concurrent_edit", [False, True])
+def test_bulk_corrections_guard_selection_before_learning(
+    household_client: TestClient,  # noqa: F811
+    session: Session,
+    synthetic_sources: dict[str, uuid.UUID],
+    concurrent_edit: bool,
+) -> None:
+    first = synthetic_sources["gls"]
+    selected = [first, another_movement(session, first), another_movement(session, first)]
+    historical = another_movement(session, first)
+    session.commit()
+    category = household_client.post(
+        "/household/categories",
+        json={"expected_revision": 0, "name": "Synthetic groceries", "kind": "expense"},
+    ).json()
+    body = {
+        "expected_revision": 0,
+        "treatment": "expense",
+        "allocations": [{"category_id": category["id"], "amount": "-12.34"}],
+        "explanation": "Synthetic bulk correction",
+    }
+    if concurrent_edit:
+        edit = household_client.patch(
+            f"/household/transactions/{selected[-1]}/classification",
+            json={"expected_revision": 0, "treatment": "excluded", "explanation": "Manual edit"},
+        )
+        assert edit.status_code == 200, edit.text
+    response = household_client.patch(
+        "/household/classifications",
+        json=[{"transaction_id": str(key), "classification": body} for key in selected],
+    )
+    rows = [
+        household_client.get(f"/household/transactions/{key}").json()["classification"]
+        for key in [*selected, historical]
+    ]
+    if concurrent_edit:
+        assert response.status_code == 409, response.text
+        assert rows == [None, None, edit.json(), None]
+        assert household_client.get("/household/rules").json() == []
+    else:
+        assert response.status_code == 200, response.text
+        assert response.json() == len(selected)
+        assert [row["provenance"] for row in rows] == ["manual", "manual", "manual", "rule"]
+        assert all(
+            row["revision"] == 1 and row["allocations"][0]["category_id"] == category["id"]
+            for row in rows
+        )
+
+
 def test_rule_preview_requires_approval_and_preserves_manual_override(
     household_client: TestClient,  # noqa: F811
     session: Session,
@@ -179,6 +229,11 @@ def test_rule_preview_requires_approval_and_preserves_manual_override(
         },
     )
     assert learned.status_code == 200, learned.text
+    merchant = session.get(Merchant, uuid.UUID(merchant_id))
+    category = session.get(Category, uuid.UUID(category_id))
+    assert merchant and category
+    legacy_rule(session, merchant, category)
+    session.commit()
     rules = household_client.get("/household/rules", params={"merchant_id": merchant_id})
     assert rules.status_code == 200, rules.text
     [rule] = [row for row in rules.json() if row["state"] == "active"]

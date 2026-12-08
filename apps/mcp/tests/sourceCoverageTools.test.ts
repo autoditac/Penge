@@ -701,7 +701,20 @@ describe("source coverage tools", () => {
           treatment: "expense",
           explanation: "Synthetic exact alias 123456789",
           created_at: "2026-06-01T00:00:00.000Z",
-          total_count: 1,
+          total_count: 2,
+        },
+        {
+          rule_id: RULE,
+          merchant_id: null,
+          merchant_name: null,
+          version: 2,
+          state: "active",
+          category_id: CATEGORY,
+          category_name: "Synthetic groceries",
+          treatment: "expense",
+          explanation: "Two counterparty corrections agree",
+          created_at: "2026-06-02T00:00:00.000Z",
+          total_count: 2,
         },
       ]),
       now: () => NOW,
@@ -736,7 +749,8 @@ describe("source coverage tools", () => {
     );
     merchants.outputSchema.parse(merchantOut);
     expect(taxonomyOut.entries).toHaveLength(1);
-    expect(ruleOut.rules).toHaveLength(1);
+    expect(ruleOut.rules).toHaveLength(2);
+    expect(ruleOut.rules[1]).toMatchObject({ merchant_id: null, merchant_name: null });
     expect(taxonomyOut.entries[0]?.name).toBe("Groceries [REDACTED]");
     expect(ruleOut.rules[0]?.merchant_name).toBe("Synthetic Market [REDACTED]");
     expect(ruleOut.rules[0]?.category_name).toBe("Groceries [REDACTED]");

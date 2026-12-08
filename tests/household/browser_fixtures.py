@@ -15,6 +15,7 @@ from penge.household import models as m
 from penge.household import schemas as s
 from penge.household import service
 from penge.ingest.merchant_reference.nsi import NsiRelease, NsiSnapshot, PublicMerchantReference
+from tests.household.fixtures import legacy_rule
 
 if TYPE_CHECKING:
     from sqlalchemy.engine import Engine
@@ -52,6 +53,7 @@ def seed_browser_journeys(engine: Engine, account_id: uuid.UUID) -> None:
                     confirmed=True,
                 ),
             )
+            legacy_rule(session, merchant, category)
             for key, amount in (
                 ("evidence", "-10.00"),
                 ("history", "-12.00"),

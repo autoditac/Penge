@@ -20,8 +20,8 @@ const InputSchema = z
 const RuleSchema = z
   .object({
     rule_id: z.string().regex(UUID),
-    merchant_id: z.string().regex(UUID),
-    merchant_name: z.string().max(200),
+    merchant_id: z.string().regex(UUID).nullable(),
+    merchant_name: z.string().max(200).nullable(),
     version: z.number().int().positive(),
     state: StateSchema,
     category_id: z.string().regex(UUID).nullable(),
@@ -46,7 +46,7 @@ const RowSchema = RuleSchema.omit({ created_at: true }).extend({
   version: z.coerce.number().int().positive(),
   // Database text is accepted unbounded: `redactTextBounded` redacts the full
   // value first and then applies the sole wire bound enforced by RuleSchema.
-  merchant_name: z.string(),
+  merchant_name: z.string().nullable(),
   category_name: z.string().nullable(),
   explanation: z.string(),
   created_at: z.union([z.date(), z.string()]),
@@ -67,7 +67,7 @@ const RULE_SQL = `
     r.category_id::text AS category_id, c.name AS category_name,
     r.treatment, r.explanation, r.created_at, count(*) OVER()::int AS total_count
   FROM household_rule AS r
-  INNER JOIN household_merchant AS m ON m.id = r.merchant_id
+  LEFT JOIN household_merchant AS m ON m.id = r.merchant_id
   LEFT JOIN household_category AS c ON c.id = r.category_id
   WHERE ($1::text IS NULL OR r.state = $1)
     AND ($2::uuid IS NULL OR r.merchant_id = $2)
@@ -116,7 +116,8 @@ export function getHouseholdRuleSummaryTool(
         offset: args.offset,
         rules: rows.map(({ total_count: _total, created_at, ...row }) => ({
           ...row,
-          merchant_name: redactTextBounded(row.merchant_name, 200),
+          merchant_name:
+            row.merchant_name === null ? null : redactTextBounded(row.merchant_name, 200),
           category_name:
             row.category_name === null ? null : redactTextBounded(row.category_name, 200),
           explanation: redactTextBounded(row.explanation, 1000),

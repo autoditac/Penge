@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import re
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
 from decimal import Decimal
+from functools import cache
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
@@ -20,6 +22,7 @@ from penge.household import models as m
 from penge.household import schemas as s
 
 BANK_PROVIDERS = ("gls", "ebank", "lunar")
+CORRECTIONS_REQUIRED = 2
 
 
 class HouseholdError(ValueError):
@@ -179,7 +182,10 @@ def save_merchant(
         before,
         s.MerchantOut.model_validate(merchant).model_dump(mode="json"),
     )
-    learn(session, merchant.id)
+    if merchant.rule_version and (
+        not merchant.confirmed or merchant.archived or merchant.identity_kind != "stable"
+    ):
+        disable_rule(session, merchant.id, "merchant identity is no longer confirmed and stable")
     return merchant
 
 
@@ -218,7 +224,11 @@ def save_alias(session: Session, body: s.AliasWrite, key: uuid.UUID | None = Non
         before,
         s.AliasOut.model_validate(alias).model_dump(mode="json"),
     )
-    if old_merchant and old_merchant != alias.merchant_id:
+    if (
+        old_merchant
+        and old_merchant != alias.merchant_id
+        and require(session, m.Merchant, old_merchant).rule_version
+    ):
         disable_rule(session, old_merchant, "alias identity corrected; review previous assignments")
     return alias
 
@@ -394,6 +404,15 @@ def validate_detail_links(
                 raise HouseholdError("detail allocation sign must match the bank movement")
 
 
+def _learning_scopes(
+    provider: str, counterparty: str | None, old: s.ClassificationOut | None
+) -> set[tuple[str, str]]:
+    labels = {normalize_label(counterparty or "")}
+    if old and old.provenance == "manual":
+        labels.add(normalize_label(old.source_counterparty or ""))
+    return {(provider, label) for label in labels if label and not processor_only_label(label)}
+
+
 def save_classification(
     session: Session,
     key: uuid.UUID,
@@ -401,7 +420,9 @@ def save_classification(
     *,
     rule: m.Rule | None = None,
     default_source: s.DefaultSource | None = None,
+    replacing_rule_id: uuid.UUID | None = None,
     action: str = "save",
+    pending_learning: set[tuple[str, str]] | None = None,
 ) -> m.Classification:
     """Atomic correction/allocation/link/audit/learning operation.
 
@@ -418,18 +439,22 @@ def save_classification(
     automatic = rule is not None or default_source is not None
     if automatic and record and record.provenance == "manual":
         raise HouseholdError("manual override is protected", status=409)
-    if default_source and record and record.provenance == "rule":
+    if (
+        default_source
+        and record
+        and record.provenance == "rule"
+        and (replacing_rule_id is None or record.rule_id != replacing_rule_id)
+    ):
         raise HouseholdError("rule decision is protected from defaults", status=409)
     validate_splits(session, transaction, account, body, old)
     validate_links(session, transaction, account, body)
-    old_merchant = record.merchant_id if record else None
     if record is None:
-        # A cleared default has no live row, but stale clients still hold its revision.
+        # A cleared automatic assignment has no live row, but stale clients retain its revision.
         last_cleared_revision = session.scalar(
             select(func.max(m.Audit.before["revision"].as_integer())).where(
                 m.Audit.subject_id == key,
                 m.Audit.subject_type == "classification",
-                m.Audit.action == "default_clear",
+                m.Audit.action.in_(("default_clear", "rule_clear")),
             )
         )
         record = m.Classification(transaction_id=key, revision=last_cleared_revision or 0)
@@ -471,10 +496,27 @@ def save_classification(
     )
     session.flush()
     if not automatic:
-        for merchant_id in {old_merchant, body.merchant_id} - {None}:
-            if merchant_id is not None:
-                learn(session, merchant_id)
+        scopes = _learning_scopes(account.provider, transaction.counterparty, old)
+        if pending_learning is None:
+            for provider, label in sorted(scopes):
+                learn(session, provider, label)
+        else:
+            pending_learning.update(scopes)
     return record
+
+
+def save_corrections(session: Session, corrections: list[s.TransactionCorrection]) -> int:
+    """Check and save all selected manual revisions before reclassifying history."""
+    if len({item.transaction_id for item in corrections}) != len(corrections):
+        raise HouseholdError("duplicate transaction in bulk correction")
+    pending: set[tuple[str, str]] = set()
+    for item in corrections:
+        save_classification(
+            session, item.transaction_id, item.classification, pending_learning=pending
+        )
+    for provider, label in sorted(pending):
+        learn(session, provider, label)
+    return len(corrections)
 
 
 def latest_rule(session: Session, merchant: m.Merchant) -> m.Rule | None:
@@ -488,8 +530,10 @@ def latest_rule(session: Session, merchant: m.Merchant) -> m.Rule | None:
 
 def new_rule(
     session: Session,
-    merchant: m.Merchant,
+    previous: m.Rule | None,
     *,
+    provider: str | None,
+    normalized: str | None,
     state: str,
     category_id: uuid.UUID | None,
     treatment: str | None,
@@ -497,10 +541,11 @@ def new_rule(
     evidence: list[dict[str, object]],
 ) -> m.Rule:
     """Append a rule version; earlier explanations remain reproducible."""
-    merchant.rule_version += 1
     result = m.Rule(
-        merchant_id=merchant.id,
-        version=merchant.rule_version,
+        merchant_id=previous.merchant_id if previous else None,
+        provider=provider,
+        normalized=normalized,
+        version=previous.version + 1 if previous else 1,
         state=state,
         category_id=category_id,
         treatment=treatment,
@@ -517,11 +562,14 @@ def new_rule(
         None,
         s.RuleOut.model_validate(result).model_dump(mode="json"),
     )
-    if state != "active":
+    if result.merchant_id is not None:
+        merchant = require(session, m.Merchant, result.merchant_id)
+        merchant.rule_version = result.version
         records = session.scalars(
             select(m.Classification)
+            .join(m.Rule, m.Rule.id == m.Classification.rule_id)
             .where(
-                m.Classification.merchant_id == merchant.id,
+                m.Rule.merchant_id == merchant.id,
                 m.Classification.provenance == "rule",
                 m.Classification.review_state != "needs_review",
             )
@@ -540,6 +588,12 @@ def new_rule(
                 before,
                 classification_out(session, record).model_dump(mode="json"),
             )
+    elif (
+        provider is not None
+        and normalized is not None
+        and (state == "active" or (previous and previous.state == "active"))
+    ):
+        reapply_counterparty(session, result, provider, normalized)
     return result
 
 
@@ -550,84 +604,135 @@ def _classification_snapshot(snapshot: dict[str, object]) -> s.ClassificationOut
     return s.ClassificationOut.model_validate(snapshot)
 
 
-def learn(session: Session, merchant_id: uuid.UUID) -> m.Rule:
-    """Conservative deterministic learning from audited human confirmations.
+def counterparty_rule(session: Session, provider: str, normalized: str) -> m.Rule | None:
+    """Look up only the newest version for this exact provider and label."""
+    return session.scalar(
+        select(m.Rule)
+        .where(m.Rule.provider == provider, m.Rule.normalized == normalized)
+        .order_by(m.Rule.version.desc())
+        .limit(1)
+    )
 
-    Contradictory corrections remain evidence even if the current row changes.
-    Split/mixed spending and refund/transfer confirmations never establish a
-    blanket category. Disabled rules remain disabled until explicit review.
-    """
-    merchant = require(session, m.Merchant, merchant_id)
-    previous = latest_rule(session, merchant)
-    evidence: list[dict[str, object]] = []
-    choices: set[tuple[uuid.UUID, str]] = set()
-    ambiguous = False
-    events = session.scalars(
-        select(m.Audit)
-        .where(
-            m.Audit.subject_type == "classification",
-            m.Audit.after["merchant_id"].as_string() == str(merchant_id),
-        )
-        .order_by(m.Audit.created_at, m.Audit.id)
+
+def current_rule(session: Session, rule: m.Rule) -> m.Rule | None:
+    if rule.provider is not None and rule.normalized is not None:
+        return counterparty_rule(session, rule.provider, rule.normalized)
+    if rule.merchant_id is not None:
+        return latest_rule(session, require(session, m.Merchant, rule.merchant_id))
+    raise HouseholdError("rule has no scope")
+
+
+def matching_labels(session: Session, provider: str, normalized: str) -> list[str]:
+    """Resolve raw spellings once; SQL lower() is not Unicode case folding."""
+    labels = session.scalars(
+        select(m.SourceTransaction.counterparty)
+        .join(m.Account, m.Account.id == m.SourceTransaction.account_id)
+        .where(m.Account.provider == provider, m.SourceTransaction.counterparty.is_not(None))
+        .distinct()
         .execution_options(yield_per=100)
     )
+    return [label for label in labels if label and normalize_label(label) == normalized]
+
+
+def manual_choice(snapshot: dict[str, object] | None) -> tuple[uuid.UUID, str] | None:
+    if not snapshot or snapshot.get("provenance") != "manual":
+        return None
+    out = _classification_snapshot(snapshot)
+    if (
+        out.review_state != "classified"
+        or out.treatment not in ("expense", "income")
+        or len(out.allocations) != 1
+    ):
+        return None
+    return out.allocations[0].category_id, out.treatment
+
+
+def correction_evidence(
+    session: Session, provider: str, normalized: str
+) -> tuple[list[dict[str, object]], set[tuple[uuid.UUID, str]]]:
+    """Read material human corrections in audit order, not source booking order."""
+    events = session.scalars(
+        select(m.Audit)
+        .select_from(m.Classification)
+        .join(m.SourceTransaction, m.SourceTransaction.id == m.Classification.transaction_id)
+        .join(m.Account, m.Account.id == m.SourceTransaction.account_id)
+        .join(m.Audit, m.Audit.subject_id == m.SourceTransaction.id)
+        .where(
+            m.Account.provider == provider,
+            m.SourceTransaction.counterparty.in_(matching_labels(session, provider, normalized)),
+            m.Classification.provenance == "manual",
+            m.Classification.review_state == "classified",
+            m.Classification.treatment.in_(("expense", "income")),
+            m.Audit.subject_type == "classification",
+            m.Audit.action.in_(("save", "undo", "source_changed")),
+        )
+        .order_by(m.Audit.created_at.desc(), m.Audit.id.desc())
+        .execution_options(yield_per=100)
+    )
+    evidence: list[dict[str, object]] = []
+    choices: set[tuple[uuid.UUID, str]] = set()
+    withdrawn: set[uuid.UUID] = set()
     for event in events:
-        out = _classification_snapshot(event.after)
+        if event.subject_id in withdrawn:
+            continue
+        choice = manual_choice(event.after)
+        if event.action != "save" or choice is None:
+            withdrawn.add(event.subject_id)
+            continue
+        label = event.after.get("source_counterparty")
+        if not isinstance(label, str) or normalize_label(label) != normalized:
+            continue
+        if choice == manual_choice(event.before):
+            continue  # Editing a note or enrichment is not another category correction.
         if (
-            out.provenance != "manual"
-            or out.merchant_id != merchant_id
-            or not out.identity_confirmed
+            evidence
+            and evidence[0]["transaction_id"] == str(event.subject_id)
+            and choice in choices
         ):
             continue
+        choices.add(choice)
         evidence.append(
             {
                 "audit_id": str(event.id),
-                "transaction_id": str(out.transaction_id),
-                "revision": out.revision,
+                "transaction_id": str(event.subject_id),
+                "revision": event.after["revision"],
             }
         )
-        if (
-            len(out.allocations) != 1
-            or out.treatment not in ("expense", "income")
-            or processor_only_label(out.source_counterparty or "")
-        ):
-            ambiguous = True
-        else:
-            choices.add((out.allocations[0].category_id, out.treatment))
-    state = "insufficient"
-    explanation = "requires confirmed stable identity and unambiguous human evidence"
-    category_id = None
-    treatment = None
-    if previous and previous.state == "disabled":
-        state, explanation = "disabled", previous.explanation
-    elif ambiguous or len(choices) > 1:
-        state, explanation = (
-            "conflict",
-            "conflicting corrections or mixed/split spending; review required",
-        )
-    elif (
-        merchant.confirmed
-        and merchant.identity_kind == "stable"
-        and not merchant.archived
-        and choices
-        and not processor_only_label(merchant.name)
-    ):
+        if len(evidence) == CORRECTIONS_REQUIRED:
+            break
+    events.close()
+    return evidence, choices
+
+
+def learn(
+    session: Session, provider: str, normalized: str, *, enable: bool = False
+) -> m.Rule | None:
+    previous = counterparty_rule(session, provider, normalized)
+    if previous and previous.state == "disabled" and not enable:
+        return previous
+    evidence, choices = correction_evidence(session, provider, normalized)
+    if not evidence and not previous:
+        return None
+    category_id, treatment = None, None
+    if len(choices) > 1:
+        state, explanation = "conflict", "latest two counterparty corrections disagree"
+    elif len(evidence) == CORRECTIONS_REQUIRED:
         category_id, treatment = next(iter(choices))
-        state, explanation = (
-            "active",
-            "exact confirmed merchant identity; consistent human category evidence",
-        )
-    if previous and (
-        previous.state,
-        previous.category_id,
-        previous.treatment,
-        previous.evidence,
-        previous.explanation,
-    ) == (state, category_id, treatment, evidence, explanation):
+        state, explanation = "active", "latest two counterparty corrections agree"
+    else:
+        state, explanation = "insufficient", "two single-category counterparty corrections required"
+    if (
+        previous
+        and previous.state == state
+        and previous.category_id == category_id
+        and (state == "active" or previous.evidence == evidence)
+    ):
         return previous
     return new_rule(
         session,
-        merchant,
+        previous,
+        provider=provider,
+        normalized=normalized,
         state=state,
         category_id=category_id,
         treatment=treatment,
@@ -640,14 +745,18 @@ def disable_rule(session: Session, merchant_id: uuid.UUID, explanation: str) -> 
     """Disable without deleting history or silently reverting classified rows."""
     merchant = require(session, m.Merchant, merchant_id)
     previous = latest_rule(session, merchant)
+    if previous is None:
+        raise HouseholdError("no merchant rule to disable")
     return new_rule(
         session,
-        merchant,
+        previous,
+        provider=None,
+        normalized=None,
         state="disabled",
         category_id=None,
         treatment=None,
         explanation=explanation,
-        evidence=previous.evidence if previous else [],
+        evidence=previous.evidence,
     )
 
 
@@ -655,22 +764,28 @@ def control_rule(session: Session, key: uuid.UUID, body: s.RuleControl) -> m.Rul
     """Disable or explicitly re-evaluate the latest rule; conflicts cannot be forced active."""
     lock_household(session)
     rule = require(session, m.Rule, key)
-    merchant = require(session, m.Merchant, rule.merchant_id)
-    check_revision(merchant.rule_version, body.expected_version)
-    if rule.version != merchant.rule_version:
+    current = current_rule(session, rule)
+    if current is None or current.id != key:
         raise HouseholdError("only the current rule version can be controlled", status=409)
+    check_revision(rule.version, body.expected_version)
     if body.disabled:
-        return disable_rule(session, merchant.id, "explicitly disabled by household")
-    new_rule(
-        session,
-        merchant,
-        state="insufficient",
-        category_id=None,
-        treatment=None,
-        explanation="explicit learning re-evaluation",
-        evidence=rule.evidence,
-    )
-    return learn(session, merchant.id)
+        return new_rule(
+            session,
+            rule,
+            provider=rule.provider,
+            normalized=rule.normalized,
+            state="disabled",
+            category_id=None,
+            treatment=None,
+            explanation="explicitly disabled by household",
+            evidence=rule.evidence,
+        )
+    if rule.provider is None or rule.normalized is None:
+        raise HouseholdError("legacy merchant rules cannot be reactivated; correct two movements")
+    updated = learn(session, rule.provider, rule.normalized, enable=True)
+    if updated is None:
+        raise HouseholdError("current counterparty rule not found", status=409)
+    return updated
 
 
 def suggest(session: Session, key: uuid.UUID) -> s.Suggestion:
@@ -682,16 +797,42 @@ def suggest(session: Session, key: uuid.UUID) -> s.Suggestion:
             m.Alias.normalized == normalize_label(transaction.counterparty or ""),
         )
     )
-    rule = None
     merchant = require(session, m.Merchant, alias.merchant_id) if alias else None
-    if alias and alias.confirmed and merchant:
+    rule = counterparty_rule(
+        session, account.provider, normalize_label(transaction.counterparty or "")
+    )
+    if not rule and alias and alias.confirmed and merchant:
         rule = latest_rule(session, merchant)
     return s.Suggestion(
         transaction_id=key,
         merchant_id=merchant.id if merchant else None,
         rule=s.RuleOut.model_validate(rule) if rule else None,
-        explanation=rule.explanation if rule else "no confirmed deterministic merchant rule",
+        explanation=rule.explanation if rule else "no learned counterparty rule",
         source_hint=transaction.kind,
+    )
+
+
+def rule_matches(
+    session: Session, rule: m.Rule, provider: str, normalized: str, alias: m.Alias | None
+) -> bool:
+    if rule.merchant_id is None:
+        return (rule.provider, rule.normalized) == (provider, normalized)
+    if not alias or not alias.confirmed or alias.merchant_id != rule.merchant_id:
+        return False
+    scoped = counterparty_rule(session, provider, normalized)
+    return scoped is None or scoped.state == "insufficient"
+
+
+def has_reconciliation(session: Session, key: uuid.UUID) -> bool:
+    return bool(
+        session.scalar(
+            select(
+                select(m.Link.transaction_id).where(m.Link.transaction_id == key).exists()
+                | select(m.DetailLink.transaction_id)
+                .where(m.DetailLink.transaction_id == key)
+                .exists()
+            )
+        )
     )
 
 
@@ -701,12 +842,12 @@ def eligible_candidate(session: Session, rule: m.Rule, key: uuid.UUID) -> s.Cand
     record = session.get(m.Classification, key)
     if account.provider not in BANK_PROVIDERS or account.currency not in ("EUR", "DKK"):
         return None
-    if record and (record.provenance == "manual" or record.rule_id == rule.id):
-        return None
     if record and (
-        session.scalar(select(m.Link).where(m.Link.transaction_id == key).limit(1))
-        or session.scalar(select(m.DetailLink).where(m.DetailLink.transaction_id == key).limit(1))
+        record.provenance == "manual"
+        or (record.rule_id == rule.id and not classification_out(session, record).source_changed)
     ):
+        return None
+    if record and has_reconciliation(session, key):
         return None
     if (
         transaction.amount == 0
@@ -714,15 +855,15 @@ def eligible_candidate(session: Session, rule: m.Rule, key: uuid.UUID) -> s.Cand
         or transaction.amount != transaction.amount.quantize(Decimal("0.01"))
     ):
         return None
-    suggestion = suggest(session, key)
-    if suggestion.rule is None or suggestion.rule.id != rule.id:
-        return None
+    normalized = normalize_label(transaction.counterparty or "")
     alias = session.scalar(
         select(m.Alias).where(
             m.Alias.provider == account.provider,
-            m.Alias.normalized == normalize_label(transaction.counterparty or ""),
+            m.Alias.normalized == normalized,
         )
     )
+    if not rule_matches(session, rule, account.provider, normalized, alias):
+        return None
     return s.Candidate(
         transaction_id=key,
         expected_revision=record.revision if record else 0,
@@ -732,7 +873,7 @@ def eligible_candidate(session: Session, rule: m.Rule, key: uuid.UUID) -> s.Cand
         source_kind=transaction.kind,
         source_counterparty=transaction.counterparty,
         provider=account.provider,
-        normalized_counterparty=normalize_label(transaction.counterparty or ""),
+        normalized_counterparty=normalized,
         alias_id=alias.id if alias else None,
         alias_revision=alias.revision if alias else None,
     )
@@ -742,11 +883,10 @@ def preview_rule(session: Session, key: uuid.UUID, limit: int, offset: int) -> m
     """Persist a bounded preview; creation makes no transaction assignments."""
     lock_household(session)
     rule = require(session, m.Rule, key)
-    merchant = require(session, m.Merchant, rule.merchant_id)
     category = require(session, m.Category, rule.category_id) if rule.category_id else None
     if (
         rule.state != "active"
-        or rule.version != merchant.rule_version
+        or rule != current_rule(session, rule)
         or not category
         or category.archived
     ):
@@ -783,9 +923,7 @@ def apply_preview(session: Session, key: uuid.UUID) -> m.Preview:
     if preview.applied:
         raise HouseholdError("preview already applied", status=409)
     rule = require(session, m.Rule, preview.rule_id)
-    merchant = require(session, m.Merchant, rule.merchant_id)
-    check_revision(merchant.rule_version, rule.version)
-    if rule.state != "active" or rule.category_id is None:
+    if current_rule(session, rule) != rule or rule.state != "active" or rule.category_id is None:
         raise HouseholdError("rule is no longer active", status=409)
     for raw in preview.candidates:
         candidate = s.Candidate.model_validate(raw)
@@ -794,14 +932,7 @@ def apply_preview(session: Session, key: uuid.UUID) -> m.Preview:
             raise HouseholdError("preview is stale; create and approve a new preview", status=409)
     for raw in preview.candidates:
         candidate = s.Candidate.model_validate(raw)
-        body = s.ClassificationWrite(
-            expected_revision=candidate.expected_revision,
-            treatment="expense" if rule.treatment == "expense" else "income",
-            merchant_id=merchant.id,
-            allocations=[s.Split(category_id=rule.category_id, amount=candidate.source_amount)],
-            explanation=f"rule {rule.id} version {rule.version}: {rule.explanation}",
-        )
-        save_classification(session, candidate.transaction_id, body, rule=rule, action="rule_apply")
+        assign_rule(session, rule, candidate)
     before = s.PreviewOut.model_validate(preview).model_dump(mode="json")
     preview.applied = True
     session.flush()
@@ -842,11 +973,7 @@ def undo_classification(session: Session, key: uuid.UUID, body: s.Undo) -> m.Cla
             treatment="unclassified",
             explanation=f"undo audit {event.id}",
         )
-    merchant_id = current.merchant_id
-    result = save_classification(session, key, write, action="undo")
-    if merchant_id:
-        disable_rule(session, merchant_id, "classification undone; explicit rule review required")
-    return result
+    return save_classification(session, key, write, action="undo")
 
 
 def upsert_payment_detail(session: Session, body: s.PaymentDetailWrite) -> m.PaymentDetail:
@@ -934,8 +1061,8 @@ def _default_is_current(
     )
 
 
-def clear_default(session: Session, record: m.Classification) -> None:
-    """Remove a default that no longer applies; the audit keeps its last state."""
+def clear_automatic(session: Session, record: m.Classification) -> None:
+    """Remove an automatic decision with no fallback; the audit retains its last state."""
     key = record.transaction_id
     before = classification_out(session, record).model_dump(mode="json")
     for model in (m.Allocation, m.Link, m.DetailLink):
@@ -946,27 +1073,41 @@ def clear_default(session: Session, record: m.Classification) -> None:
         session,
         "classification",
         key,
-        "default_clear",
+        "rule_clear" if before["provenance"] == "rule" else "default_clear",
         before,
         {"transaction_id": str(key), "cleared": True},
     )
     session.flush()
 
 
-def apply_default(session: Session, key: uuid.UUID, reference: defaults.ReferenceIndex) -> bool:
+def apply_default(
+    session: Session,
+    key: uuid.UUID,
+    reference: defaults.ReferenceIndex,
+    *,
+    replacing_rule_id: uuid.UUID | None = None,
+) -> bool:
     """Create, recompute or clear one default; manual and rule decisions are untouched.
 
     Returns whether anything was written. Idempotent for unchanged inputs.
     """
     lock_household(session)
     record = session.get(m.Classification, key, with_for_update=True, populate_existing=True)
-    if record is not None and record.provenance != "default":
+    if (
+        record is not None
+        and record.provenance != "default"
+        and not (
+            record.provenance == "rule"
+            and replacing_rule_id
+            and record.rule_id == replacing_rule_id
+        )
+    ):
         return False
     decision = decide_default(session, key, reference)
     if decision is None:
         if record is None:
             return False
-        clear_default(session, record)
+        clear_automatic(session, record)
         return True
     if record is not None and _default_is_current(session, record, decision):
         return False
@@ -981,6 +1122,7 @@ def apply_default(session: Session, key: uuid.UUID, reference: defaults.Referenc
             explanation=decision.explanation,
         ),
         default_source=decision.source,
+        replacing_rule_id=replacing_rule_id,
         action="default_apply",
     )
     return True
@@ -1006,29 +1148,89 @@ def default_targets(session: Session) -> list[uuid.UUID]:
     )
 
 
-def _apply_new_rule(session: Session, key: uuid.UUID) -> bool:
-    suggestion = suggest(session, key)
-    if suggestion.rule is None or suggestion.rule.state != "active":
-        return False
-    rule = require(session, m.Rule, suggestion.rule.id)
-    candidate = eligible_candidate(session, rule, key)
-    category = require(session, m.Category, rule.category_id) if rule.category_id else None
-    if candidate is None or category is None or category.archived:
-        return False
+def assign_rule(session: Session, rule: m.Rule, candidate: s.Candidate) -> None:
+    if rule.category_id is None:
+        raise HouseholdError("cannot assign a rule without a category")
+    merchant_id = rule.merchant_id
+    if candidate.alias_id is not None:
+        alias = require(session, m.Alias, candidate.alias_id)
+        if alias.confirmed and not require(session, m.Merchant, alias.merchant_id).archived:
+            merchant_id = alias.merchant_id
     save_classification(
         session,
-        key,
+        candidate.transaction_id,
         s.ClassificationWrite(
-            expected_revision=0,
+            expected_revision=candidate.expected_revision,
             treatment="expense" if rule.treatment == "expense" else "income",
-            merchant_id=rule.merchant_id,
-            allocations=[s.Split(category_id=category.id, amount=candidate.source_amount)],
-            explanation=f"new source movement: rule {rule.id} version {rule.version}",
+            merchant_id=merchant_id,
+            allocations=[s.Split(category_id=rule.category_id, amount=candidate.source_amount)],
+            explanation=f"rule {rule.id} version {rule.version}: {rule.explanation}",
         ),
         rule=rule,
         action="rule_apply",
     )
-    return True
+
+
+def movement_rule(session: Session, key: uuid.UUID) -> m.Rule | None:
+    transaction, account = source(session, key)
+    return counterparty_rule(
+        session, account.provider, normalize_label(transaction.counterparty or "")
+    )
+
+
+def apply_cascade(
+    session: Session,
+    key: uuid.UUID,
+    rule: m.Rule | None,
+    reference: Callable[[], defaults.ReferenceIndex],
+) -> bool:
+    """Apply the effective rule or fall back in place, preserving edit and audit continuity."""
+    record = session.get(m.Classification, key)
+    if record and record.provenance == "manual":
+        return False
+    if (
+        rule
+        and rule.state == "active"
+        and rule.category_id
+        and not require(session, m.Category, rule.category_id).archived
+    ):
+        if (
+            record
+            and record.rule_id == rule.id
+            and not classification_out(session, record).source_changed
+        ):
+            return False
+        candidate = eligible_candidate(session, rule, key)
+        if candidate:
+            assign_rule(session, rule, candidate)
+            return True
+    if record and has_reconciliation(session, key):
+        return False
+    return apply_default(
+        session, key, reference(), replacing_rule_id=record.rule_id if record else None
+    )
+
+
+def reapply_counterparty(session: Session, rule: m.Rule, provider: str, normalized: str) -> None:
+    """Reclassify non-manual history under the caller's lock, without a preview."""
+    rows = session.scalars(
+        select(m.SourceTransaction.id)
+        .join(m.Account, m.Account.id == m.SourceTransaction.account_id)
+        .outerjoin(m.Classification, m.Classification.transaction_id == m.SourceTransaction.id)
+        .where(
+            m.Account.provider == provider,
+            m.SourceTransaction.counterparty.in_(matching_labels(session, provider, normalized)),
+            (m.Classification.transaction_id.is_(None)) | (m.Classification.provenance != "manual"),
+        )
+        .execution_options(yield_per=100)
+    )
+
+    @cache
+    def reference() -> defaults.ReferenceIndex:
+        return defaults.load_reference_index(session)
+
+    for key in rows:
+        apply_cascade(session, key, rule, reference)
 
 
 def on_bank_sync(
@@ -1040,25 +1242,23 @@ def on_bank_sync(
 ) -> int:
     """Classify new movements by active rule, otherwise by default (ADR-0060).
 
-    Re-imports preserve all manual and rule decisions; changed source facts
-    invalidate their reporting/review state rather than silently redistributing
-    manual splits. Defaults are recomputed from the changed facts. Historical
-    rows only receive rule decisions through an approved preview.
+    Manual source drift flags review and withdraws stale evidence; automatic
+    assignments follow the current source key and cascade.
     """
     lock_household(session)
-    index = reference
 
+    @cache
     def reference_index() -> defaults.ReferenceIndex:
-        nonlocal index
-        if index is None:
-            index = defaults.load_reference_index(session)
-        return index
+        return reference if reference is not None else defaults.load_reference_index(session)
 
     writes = 0
     for key in changed_ids:
         record = session.get(m.Classification, key)
-        if record is None or record.provenance == "default":
-            writes += apply_default(session, key, reference_index())
+        scoped = movement_rule(session, key)
+        assigned = session.get(m.Rule, record.rule_id) if record and record.rule_id else None
+        legacy = assigned and assigned.merchant_id is not None and scoped is None
+        if record is None or (record.provenance != "manual" and not legacy):
+            writes += apply_cascade(session, key, scoped, reference_index)
             continue
         out = classification_out(session, record)
         if not out.source_changed:
@@ -1075,14 +1275,15 @@ def on_bank_sync(
             before,
             classification_out(session, record).model_dump(mode="json"),
         )
-        if record.merchant_id:
-            disable_rule(
-                session, record.merchant_id, "source movement changed; confirm identity again"
-            )
+        _, account = source(session, key)
+        label = normalize_label(record.source_counterparty or "")
+        if legacy and assigned and assigned.merchant_id:
+            disable_rule(session, assigned.merchant_id, "legacy source movement changed")
+        elif label and not processor_only_label(label):
+            learn(session, account.provider, label)
         writes += 1
     for key in inserted_ids:
-        if _apply_new_rule(session, key) or apply_default(session, key, reference_index()):
-            writes += 1
+        writes += apply_cascade(session, key, movement_rule(session, key), reference_index)
     return writes
 
 

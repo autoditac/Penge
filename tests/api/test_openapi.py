@@ -49,6 +49,7 @@ class TestOpenApiSchema:
             "/household/transactions/{key}",
             "/household/transactions/{key}/suggestion",
             "/household/transactions/{key}/classification",
+            "/household/classifications",
             "/household/transactions/{key}/undo",
             "/household/audit",
             "/household/payment-details",

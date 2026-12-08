@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 import uuid
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -23,6 +24,7 @@ from penge.household import service
 from penge.ingest.enablebanking.loader import _persist
 from penge.ingest.enablebanking.models import BalancesResponse, Transaction
 from tests.household.conftest import DB_URL
+from tests.household.database_setup import upgrade_isolated_database
 
 pytestmark = pytest.mark.skipif(
     DB_URL is None, reason="isolated household test database not configured"
@@ -73,12 +75,13 @@ def test_sync_learning_manual_override_source_drift_and_details(
     account = str(uuid.uuid4())
     label = f"Synthetic Grocer {account}"
     first, second = f"synthetic-{uuid.uuid4()}", f"synthetic-{uuid.uuid4()}"
-    sync(postgres_engine, account, [booked(first, label=label)])
+    confirmation = f"synthetic-{uuid.uuid4()}"
+    sync(postgres_engine, account, [booked(first, label=label), booked(confirmation, label=label)])
     with Session(postgres_engine) as session, session.begin():
         txn = session.scalar(
             select(m.SourceTransaction)
             .join(m.Account, m.SourceTransaction.account_id == m.Account.id)
-            .where(m.Account.external_id == account)
+            .where(m.Account.external_id == account, m.SourceTransaction.external_id == first)
             .limit(1)
         )
         assert txn is not None
@@ -160,6 +163,20 @@ def test_sync_learning_manual_override_source_drift_and_details(
         assert session.scalar(select(func.count()).select_from(m.SourceTransaction)) == count_before
         assert txn.amount == Decimal("-12.34")
         revision = record.revision
+        confirmation_key = session.scalar(
+            select(m.SourceTransaction.id).where(m.SourceTransaction.external_id == confirmation)
+        )
+        assert confirmation_key
+        service.save_classification(
+            session,
+            confirmation_key,
+            s.ClassificationWrite(
+                expected_revision=0,
+                treatment="expense",
+                explanation="second category correction",
+                allocations=[s.Split(category_id=category.id, amount=Decimal("-12.34"))],
+            ),
+        )
     assert sync(postgres_engine, account, [booked(first, label=label)]) == 0
     sync(postgres_engine, account, [booked(first, label=label), booked(second, label=label)])
     with Session(postgres_engine) as session:
@@ -178,8 +195,8 @@ def test_sync_learning_manual_override_source_drift_and_details(
         assert record.revision == revision + 1
         assert out.allocations == [s.Split(category_id=category_id, amount=Decimal("-12.34"))]
         assert len(out.detail_links) == 1
-        rule = service.latest_rule(session, service.require(session, m.Merchant, merchant_id))
-        assert rule is not None and rule.state == "disabled"
+        rule = service.counterparty_rule(session, "gls", service.normalize_label(label))
+        assert rule is not None and rule.state == "insufficient"
     assert sync(postgres_engine, account, [booked(first, "15.00", label)]) == 0
 
 
@@ -350,3 +367,77 @@ def test_migration_downgrade_keeps_raw_facts(postgres_engine: Engine) -> None:
     with postgres_engine.connect() as connection:
         assert connection.scalar(select(func.count()).select_from(m.SourceTransaction)) == before
         assert connection.scalar(text("SELECT count(*) FROM household_category")) == 17
+
+
+def test_scope_downgrade_preserves_versions_and_manual_history(
+    postgres_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert DB_URL is not None
+    monkeypatch.setenv("PENGE_HOUSEHOLD_ENABLED", "true")
+    label = f"Synthetic shop {uuid.uuid4()}"
+    account = str(uuid.uuid4())
+    sync(postgres_engine, account, [booked(str(uuid.uuid4()), label=label) for _ in range(3)])
+    with Session(postgres_engine) as session, session.begin():
+        ids = session.scalars(
+            select(m.SourceTransaction.id).where(m.SourceTransaction.counterparty == label)
+        ).all()
+        category = service.save_category(
+            session, s.CategoryWrite(expected_revision=0, name="Synthetic rollback", kind="expense")
+        )
+        for key in ids[:2]:
+            service.save_classification(
+                session,
+                key,
+                s.ClassificationWrite(
+                    expected_revision=0,
+                    treatment="expense",
+                    explanation="synthetic rollback evidence",
+                    allocations=[s.Split(category_id=category.id, amount=Decimal("-12.34"))],
+                ),
+            )
+        rule = service.counterparty_rule(session, "gls", service.normalize_label(label))
+        assert rule and rule.state == "active"
+        rule_id = rule.id
+        audits = session.scalars(select(m.Audit.id).where(m.Audit.subject_id.in_(ids))).all()
+    env = {**os.environ, "DATABASE_URL": DB_URL}
+    command = [sys.executable, "-m", "alembic", "downgrade", "b54348aa9275"]
+    subprocess.run(  # noqa: S603 - fixed Alembic argv; guarded disposable database
+        command,
+        env=env,
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        timeout=120,
+    )
+    try:
+        with Session(postgres_engine) as session:
+            owner = session.scalar(
+                select(m.Merchant)
+                .join(m.Rule, m.Rule.merchant_id == m.Merchant.id)
+                .where(m.Rule.id == rule_id)
+            )
+            assert owner and owner.archived and not owner.confirmed
+            assert (
+                session.scalar(
+                    select(m.Rule.state).where(
+                        m.Rule.merchant_id == owner.id, m.Rule.version == owner.rule_version
+                    )
+                )
+                == "disabled"
+            )
+            assert (
+                session.scalar(
+                    select(m.Classification.rule_id).where(
+                        m.Classification.transaction_id == ids[2]
+                    )
+                )
+                == rule_id
+            )
+            assert set(
+                session.scalars(select(m.Audit.id).where(m.Audit.subject_id.in_(ids)))
+            ) == set(audits)
+            for key in ids[:2]:
+                assert service.require(session, m.Classification, key).provenance == "manual"
+    finally:
+        upgrade_isolated_database(DB_URL)

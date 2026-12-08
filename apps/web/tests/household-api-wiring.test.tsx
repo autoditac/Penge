@@ -14,9 +14,39 @@ import {
   type HouseholdTransactionResponse,
 } from "../src/api/schemas";
 import { reportCurrencyView } from "../src/household/reporting";
+import { mapHouseholdRules } from "../src/household/adapters";
 import { renderWithTheme } from "./test-utils";
 
 type ClassificationWrite = components["schemas"]["ClassificationWrite"];
+
+it("shows only the current counterparty rule for each bank, without a merchant identity", () => {
+  const rule: components["schemas"]["RuleOut"] = {
+    id: "first",
+    merchant_id: null,
+    provider: "gls",
+    normalized: "example shop",
+    version: 1,
+    category_id: "example",
+    treatment: "expense",
+    state: "active",
+    evidence: [],
+    explanation: "Two corrections agree",
+    created_at: "2026-10-03T12:00:00Z",
+  };
+  const rows = mapHouseholdRules(
+    [
+      { ...rule, id: "latest", version: 2, state: "conflict", category_id: null, treatment: null },
+      rule,
+      { ...rule, id: "other-bank", provider: "lunar" },
+    ],
+    [],
+    [],
+  );
+  expect(rows.map(({ merchantName, state }) => [merchantName, state])).toEqual([
+    ["gls: example shop", "conflict"],
+    ["lunar: example shop", "active"],
+  ]);
+});
 
 vi.mock("../src/components/EChart", () => ({
   EChart: ({ ariaLabel }: { readonly ariaLabel: string }) => (
@@ -127,6 +157,7 @@ function installReviewApi(
   requests: Array<{ readonly url: URL; readonly init: RequestInit | undefined }>,
   patchStatus = 200,
   sourceTransaction = transaction,
+  additionalTransactions: HouseholdTransactionResponse[] = [],
 ): void {
   vi.stubGlobal(
     "fetch",
@@ -153,6 +184,12 @@ function installReviewApi(
       if (url.pathname === `/household/transactions/${sourceTransaction.transaction_id}`) {
         return new Response(JSON.stringify(sourceTransaction), { status: 200 });
       }
+      if (url.pathname === "/household/classifications" && init?.method === "PATCH") {
+        const writes = JSON.parse(
+          String(init.body),
+        ) as components["schemas"]["TransactionCorrection"][];
+        return new Response(JSON.stringify(writes.length), { status: 200 });
+      }
       if (
         url.pathname ===
           `/household/transactions/${sourceTransaction.transaction_id}/classification` &&
@@ -169,7 +206,9 @@ function installReviewApi(
         });
       }
       if (url.pathname === "/household/transactions") {
-        return new Response(JSON.stringify([sourceTransaction]), { status: 200 });
+        return new Response(JSON.stringify([sourceTransaction, ...additionalTransactions]), {
+          status: 200,
+        });
       }
       throw new Error(`Unexpected API route ${url.pathname}`);
     }),
@@ -245,29 +284,36 @@ describe("household live API wiring", () => {
     });
   });
 
-  it("keeps bulk categorization from confirming a first merchant identity", async () => {
+  it("submits all selected revisions together without confirming a first merchant identity", async () => {
     const user = userEvent.setup();
     const requests: Array<{ readonly url: URL; readonly init: RequestInit | undefined }> = [];
-    installReviewApi(requests);
+    const second = {
+      ...transaction,
+      transaction_id: "transaction-2",
+      description: "Second payment",
+    };
+    const third = { ...transaction, transaction_id: "transaction-3", description: "Third payment" };
+    installReviewApi(requests, 200, transaction, [second, third]);
 
     renderPage("/household");
     await user.click(
       await screen.findByRole("checkbox", { name: "Select Synthetic card payment" }),
     );
+    await user.click(screen.getByRole("checkbox", { name: "Select Second payment" }));
+    await user.click(screen.getByRole("checkbox", { name: "Select Third payment" }));
     await user.click(screen.getByRole("combobox", { name: "Assign category" }));
     await user.click(await screen.findByRole("option", { name: "Synthetic groceries" }));
     await user.click(screen.getByRole("button", { name: "Apply to selected" }));
-    expect(await screen.findByText("1 transaction correction saved.")).toBeInTheDocument();
+    expect(await screen.findByText("3 transaction corrections saved.")).toBeInTheDocument();
 
-    const write = requests.find(
-      ({ url, init }) =>
-        url.pathname === `/household/transactions/${transaction.transaction_id}/classification` &&
-        init?.method === "PATCH",
+    const patches = requests.filter(({ init }) => init?.method === "PATCH");
+    expect(patches.map(({ url }) => url.pathname)).toEqual(["/household/classifications"]);
+    expect(JSON.parse(String(patches[0]?.init?.body))).toMatchObject(
+      [transaction, second, third].map(({ transaction_id }) => ({
+        transaction_id,
+        classification: { expected_revision: 0, merchant_id: null, identity_confirmed: false },
+      })),
     );
-    expect(JSON.parse(String(write?.init?.body))).toMatchObject({
-      merchant_id: null,
-      identity_confirmed: false,
-    });
   });
 
   it("clears an existing merchant identity when the reviewer explicitly selects none", async () => {

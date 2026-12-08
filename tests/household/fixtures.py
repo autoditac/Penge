@@ -6,12 +6,49 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING
-from uuid import NAMESPACE_URL, UUID, uuid5
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from sqlalchemy import text
 
+from penge.household import models as m
+
 if TYPE_CHECKING:
     from sqlalchemy.engine import Engine
+    from sqlalchemy.orm import Session
+
+
+def legacy_rule(session: Session, merchant: m.Merchant, category: m.Category) -> m.Rule:
+    """A persisted pre-ADR-0060 rule for backwards-compatible preview journeys."""
+    merchant.rule_version = 1
+    rule = m.Rule(
+        merchant_id=merchant.id,
+        version=1,
+        state="active",
+        category_id=category.id,
+        treatment=category.kind,
+        explanation="exact confirmed legacy merchant rule",
+        evidence=[],
+    )
+    session.add(rule)
+    session.flush()
+    return rule
+
+
+def another_movement(session: Session, original: UUID, *, label: str | None = None) -> UUID:
+    """Insert a distinct synthetic movement on the same account, without running sync."""
+    source = session.get(m.SourceTransaction, original)
+    assert source is not None
+    row = m.SourceTransaction(
+        id=uuid4(),
+        account_id=source.account_id,
+        ts=source.ts,
+        amount=source.amount,
+        kind=source.kind,
+        counterparty=label if label is not None else source.counterparty,
+    )
+    session.add(row)
+    session.flush()
+    return row.id
 
 
 @dataclass(frozen=True, slots=True)

@@ -109,6 +109,11 @@ class ClassificationWrite(Revision):
     explanation: str = Field(min_length=1, max_length=1000)
 
 
+class TransactionCorrection(Contract):
+    transaction_id: uuid.UUID
+    classification: ClassificationWrite
+
+
 class ClassificationOut(Contract):
     transaction_id: uuid.UUID
     treatment: Treatment
@@ -134,7 +139,9 @@ class ClassificationOut(Contract):
 
 class RuleOut(Contract):
     id: uuid.UUID
-    merchant_id: uuid.UUID
+    merchant_id: uuid.UUID | None
+    provider: str | None
+    normalized: str | None
     version: int
     state: Literal["active", "conflict", "disabled", "insufficient"]
     category_id: uuid.UUID | None

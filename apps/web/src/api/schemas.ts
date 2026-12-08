@@ -334,7 +334,9 @@ export const householdRuleSchema = z.object({
   evidence: z.array(z.record(z.string(), z.unknown())),
   explanation: z.string(),
   id: z.string(),
-  merchant_id: z.string(),
+  merchant_id: z.string().nullable(),
+  provider: z.string().nullable(),
+  normalized: z.string().nullable(),
   state: z.enum(["active", "conflict", "disabled", "insufficient"]),
   treatment: z
     .enum(["expense", "income", "refund", "transfer", "excluded", "unclassified"])

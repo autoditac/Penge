@@ -109,9 +109,11 @@ class Rule(Base):
         UniqueConstraint("merchant_id", "version", name="ux_household_rule__merchant_version"),
     )
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
-    merchant_id: Mapped[uuid.UUID] = mapped_column(
+    merchant_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("household_merchant.id", name="fk_household_rule__merchant_id")
     )
+    provider: Mapped[str | None] = mapped_column(String(100))
+    normalized: Mapped[str | None] = mapped_column(String)
     version: Mapped[int]
     state: Mapped[str] = mapped_column(String(20))
     category_id: Mapped[uuid.UUID | None] = mapped_column(

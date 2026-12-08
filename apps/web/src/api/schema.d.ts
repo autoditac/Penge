@@ -317,6 +317,26 @@ export interface paths {
     patch: operations["update_category_household_categories__key__patch"];
     trace?: never;
   };
+  "/household/classifications": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Correct Transactions
+     * @description Save a selection atomically and return the number of manual corrections.
+     */
+    patch: operations["correct_transactions_household_classifications_patch"];
+    trace?: never;
+  };
   "/household/merchants": {
     parameters: {
       query?: never;
@@ -2691,11 +2711,12 @@ export interface components {
        * Format: uuid
        */
       id: string;
-      /**
-       * Merchant Id
-       * Format: uuid
-       */
-      merchant_id: string;
+      /** Merchant Id */
+      merchant_id: string | null;
+      /** Normalized */
+      normalized: string | null;
+      /** Provider */
+      provider: string | null;
       /**
        * State
        * @enum {string}
@@ -2782,6 +2803,15 @@ export interface components {
       payment_details: number;
       /** Transactions */
       transactions: number;
+    };
+    /** TransactionCorrection */
+    TransactionCorrection: {
+      classification: components["schemas"]["ClassificationWrite"];
+      /**
+       * Transaction Id
+       * Format: uuid
+       */
+      transaction_id: string;
     };
     /** TransactionOut */
     TransactionOut: {
@@ -3399,6 +3429,39 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["CategoryOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  correct_transactions_household_classifications_patch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TransactionCorrection"][];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": number;
         };
       };
       /** @description Validation Error */

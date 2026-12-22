@@ -145,7 +145,9 @@ that readers compare across rows or time.
 
 The shell keeps a single horizontal text navigation at wider viewports and
 switches to three direct destinations plus a More menu below 680px. Keep
-page content in one column at every viewport width. Stack related charts,
+page content in one column at every viewport width. Align the header and
+content within a centred 80rem shell. Keep phone gutters compact and grow
+them to 4rem on desktop before adding equal outer margins. Stack related charts,
 metrics and panels in reading order rather than moving them into a sidebar.
 On Overview, the total precedes the trend, then accounts, then the allocation
 donut and its table. Keep controls and tabular rows aligned horizontally.

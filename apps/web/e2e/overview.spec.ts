@@ -45,4 +45,22 @@ test("keeps Overview in one column from the total through the allocation legend"
     bottom = bounds.bottom;
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+  if (testInfo.project.name === "desktop") {
+    let previousInset = 0;
+    for (const width of [1200, 1440, 1920]) {
+      await page.setViewportSize({ width, height: 1080 });
+      const heading = page.getByRole("heading", { name: "Overview" });
+      const { left, right } = await heading.evaluate((el) => {
+        const bounds = el.getBoundingClientRect();
+        return { left: bounds.left, right: document.documentElement.clientWidth - bounds.right };
+      });
+      const logo = page.getByRole("link", { name: "Penge", exact: true });
+      expect(await logo.evaluate((el) => el.getBoundingClientRect().left)).toBeCloseTo(left);
+      expect(left).toBeCloseTo(right);
+      expect(left).toBeGreaterThanOrEqual(48);
+      expect(left).toBeGreaterThan(previousInset);
+      previousInset = left;
+    }
+  }
 });

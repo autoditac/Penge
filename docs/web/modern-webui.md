@@ -26,7 +26,10 @@ are recorded in ADR-0036.
 
 ## Surfaces
 
-- **Overview** — net-worth trend (365 days, EUR + DKK), current allocation by
+- **Overview** — household net worth leads with the latest DKK and EUR totals
+  side by side, the change since the first DKK point in the 365-day window
+  (measured on the DKK series), and the 365-day trend of both currencies;
+  current allocation by
   reporting kind/currency/entity with a slim donut (EUR total in the centre) and a
   table that doubles as its legend: each category gets its own colour from
   the 8-colour theme palette, and any categories beyond that are grouped as
@@ -39,8 +42,10 @@ are recorded in ADR-0036.
   exist does not advance it. Each account also shows the date its balance
   last changed (`balance_changed_on`: the latest `mart_net_worth_daily` day
   whose account-currency balance differs from the previous day). Accounts
-  render as a responsive card grid (one, two, or three columns) and retain
-  the original source `kind`. For reporting, `opsparingskonto` is grouped
+  render as compact aligned rows (name, provider, original source `kind`,
+  owner, balance, and one-month change); each row is a native disclosure
+  that reveals the masked IBAN, currency, import timestamp, and
+  balance-change date. For reporting, `opsparingskonto` is grouped
   with `savings`; the canonical account kind remains unchanged for connector
   and audit use (ADR-0048).
 - **Performance** — dashboard v2 (#204, #206): KPI header (net worth,

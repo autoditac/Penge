@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING
+
+from penge.api.routes import _currency_summary
 
 if TYPE_CHECKING:
     from fastapi.testclient import TestClient
@@ -76,6 +79,27 @@ class TestCashflow:
         ).json()
         assert body["points"] == []
         assert body["total"] == 0
+
+
+class TestReturns:
+    def test_unknown_external_flows_make_summary_unavailable(self) -> None:
+        summary = _currency_summary(
+            [
+                {
+                    "as_of": date(2026, 6, 1),
+                    "begin_mv_eur": Decimal("800"),
+                    "end_mv_eur": Decimal("1000"),
+                    "net_flow_eur": Decimal("0"),
+                    "return_factor_eur": None,
+                }
+            ],
+            "eur",
+        )
+
+        assert summary.cumulative_return is None
+        assert summary.annualized_return is None
+        assert summary.mwr_annualized is None
+        assert summary.error == "external cash flows are unknown for one or more days"
 
 
 class TestAllocation:

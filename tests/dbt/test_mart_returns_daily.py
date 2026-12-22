@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date
+from decimal import Decimal
 from typing import TYPE_CHECKING
 
 import pytest
@@ -278,3 +279,85 @@ def test_mart_returns_daily_nulls_non_positive_end_mv(engine: Engine, _truncate:
     funding_day = by_day[("asset_class", date(2026, 2, 1))]
     assert funding_day.return_factor_eur == 1
     assert funding_day.return_factor_dkk == 1
+
+
+def test_pfa_product_balances_have_unavailable_returns(engine: Engine, _truncate: None) -> None:
+    """Product totals stay in net worth but do not imply product-level cash flows."""
+    entity_id = str(uuid.uuid4())
+    account_id = str(uuid.uuid4())
+    instrument_id = str(uuid.uuid4())
+    with engine.begin() as conn:
+        conn.execute(
+            text("insert into entity (id, name, kind) values (:id, 'PFA test', 'person')"),
+            {"id": entity_id},
+        )
+        conn.execute(
+            text(
+                "insert into account "
+                "(id, entity_id, provider, external_id, name, kind, currency) "
+                "values (:id, :entity_id, 'pfa', '12345678:ratepension:1', "
+                "'PFA ratepension', 'ratepension', 'DKK')"
+            ),
+            {"id": account_id, "entity_id": entity_id},
+        )
+        conn.execute(
+            text(
+                "insert into instrument (id, name, kind, currency, ticker) "
+                "values (:id, 'PFA ratepension total', 'fund', 'DKK', "
+                "'PFA:PRODUCT:RATEPENSION')"
+            ),
+            {"id": instrument_id},
+        )
+        conn.execute(
+            text(
+                "insert into fx_rate (id, as_of, base_ccy, quote_ccy, rate) "
+                "values (:id, '2025-01-01', 'EUR', 'DKK', 7.46)"
+            ),
+            {"id": str(uuid.uuid4())},
+        )
+        conn.execute(
+            text(
+                "insert into holding_snapshot "
+                "(id, account_id, instrument_id, as_of, quantity, market_value) "
+                "values (:id, :account_id, :instrument_id, :as_of, 1, :market_value)"
+            ),
+            [
+                {
+                    "id": str(uuid.uuid4()),
+                    "account_id": account_id,
+                    "instrument_id": instrument_id,
+                    "as_of": date(2025, 1, 1),
+                    "market_value": Decimal("800"),
+                },
+                {
+                    "id": str(uuid.uuid4()),
+                    "account_id": account_id,
+                    "instrument_id": instrument_id,
+                    "as_of": date(2025, 1, 2),
+                    "market_value": Decimal("1000"),
+                },
+            ],
+        )
+
+    build = run_dbt("build", "--select", "mart_position_value_daily+", "mart_returns_daily+")
+    assert build.returncode == 0, build.stdout + build.stderr
+
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                "select scope, scope_key, as_of, return_factor_eur, return_factor_dkk "
+                "from analytics_marts.mart_returns_daily "
+                "where as_of = '2025-01-02' "
+                "and (scope = 'account' and scope_key = :account_id "
+                "or scope = 'asset_class' and scope_key = 'fund' "
+                "or scope = 'household')"
+            ),
+            {"account_id": account_id},
+        ).all()
+
+    assert {(row.scope, row.scope_key) for row in rows} == {
+        ("account", account_id),
+        ("asset_class", "fund"),
+        ("household", "household"),
+    }
+    assert all(row.return_factor_eur is None and row.return_factor_dkk is None for row in rows)

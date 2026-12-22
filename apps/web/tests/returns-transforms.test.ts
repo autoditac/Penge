@@ -54,6 +54,35 @@ describe("twrIndexSeries", () => {
     expect(series[2]?.[1]).toBeCloseTo(121, 8);
   });
 
+  it("breaks the series when positive balances have unknown external flows", () => {
+    const series = twrIndexSeries(
+      [
+        point({ as_of: "2026-01-01", return_factor_eur: "1.1000000000" }),
+        point({
+          as_of: "2026-01-02",
+          begin_mv_eur: "800.0000",
+          end_mv_eur: "1000.0000",
+          net_flow_eur: "0.0000",
+          return_factor_eur: null,
+        }),
+        point({
+          as_of: "2026-01-03",
+          begin_mv_eur: "1000.0000",
+          end_mv_eur: "1000.0000",
+          net_flow_eur: "0.0000",
+          return_factor_eur: "1.0000000000",
+        }),
+      ],
+      "EUR",
+    );
+
+    expect(series).toEqual([
+      ["2026-01-01", 110.00000000000001],
+      ["2026-01-02", null],
+      ["2026-01-03", null],
+    ]);
+  });
+
   it("reads the DKK leg when asked", () => {
     const series = twrIndexSeries(
       [point({ as_of: "2026-01-01", return_factor_dkk: "1.0500000000" })],

@@ -231,6 +231,7 @@ def _commit_pfa(
     rows: Sequence[RowRecord],
     *,
     entity_name: str | None,
+    reconcile_products: bool,
     on_write: Callable[[int], None] | None,
 ) -> CommitCounts:
     from penge.ingest.pfa.loader import load_records
@@ -248,7 +249,12 @@ def _commit_pfa(
             "policy_summary": summaries[0] if summaries else None,
         }
     )
-    result = load_records(engine, statements=[statement], entity_name=resolved_entity)
+    result = load_records(
+        engine,
+        statements=[statement],
+        entity_name=resolved_entity,
+        reconcile_products=reconcile_products,
+    )
     counts = CommitCounts(
         entities=result.entities,
         accounts=result.accounts,
@@ -344,6 +350,9 @@ def commit_session(
                 session,
                 included,
                 entity_name=entity_name,
+                reconcile_products=not any(
+                    row.kind == staging.ROW_KIND_PRODUCT and row.excluded for row in rows
+                ),
                 on_write=on_write,
             )
         if session.source == SOURCE_MANUAL_BALANCES:

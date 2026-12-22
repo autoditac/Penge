@@ -6,6 +6,7 @@ import {
   benchmarkSeriesResponseSchema,
   benchmarksResponseSchema,
   cashflowSeriesResponseSchema,
+  commitCountsSchema,
   feesResponseSchema,
   freshnessResponseSchema,
   netWorthTotalSeriesResponseSchema,
@@ -83,5 +84,17 @@ describe("api schemas", () => {
         marts: [{ mart: "mart_net_worth_daily", row_count: 0, latest_as_of: null }],
       }),
     ).not.toThrow();
+  });
+
+  it("defaults the optional PFA summary count for older API responses", () => {
+    const counts = commitCountsSchema.parse({
+      accounts: 1,
+      entities: 1,
+      holding_snapshots: 2,
+      instruments: 2,
+      transactions: 0,
+    });
+
+    expect(counts.pfa_summaries).toBe(0);
   });
 });

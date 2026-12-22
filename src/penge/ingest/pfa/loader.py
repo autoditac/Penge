@@ -17,6 +17,7 @@ from __future__ import annotations
 import logging
 import re
 import unicodedata
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -24,7 +25,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from sqlalchemy import MetaData, Table, func, select
+from sqlalchemy import MetaData, Table, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from penge.ingest.pfa.constants import (
@@ -99,11 +100,14 @@ def load_records(
     *,
     statements: Sequence[ParsedPensionsoversigt],
     entity_name: str,
+    reconcile_products: bool = True,
 ) -> LoadResult:
     """Upsert pre-parsed PFA records.
 
     All writes happen inside a single transaction; a failure rolls
-    the whole load back, leaving the database unchanged.
+    the whole load back, leaving the database unchanged. Complete
+    product overviews reconcile same-date corrections; callers that
+    excluded reviewed product rows must disable that reconciliation.
     """
 
     if not statements:
@@ -135,13 +139,27 @@ def load_records(
                 continue
             _check_position_scope(conn, account, instrument, holding_snapshot, stmt)
             entries: Sequence[ParsedScheme | ParsedProduct] = stmt.schemes or stmt.products
+            if stmt.products and reconcile_products:
+                _reconcile_product_snapshots(
+                    conn,
+                    account=account,
+                    instrument=instrument,
+                    snapshot=holding_snapshot,
+                    statement=stmt,
+                )
+            kind_counts = Counter(entry.scheme_kind for entry in entries)
             for scheme in entries:
-                account_id = _get_or_create_account(
+                (
+                    account_id,
+                    transaction_policy_number,
+                    transaction_sub_policy_id,
+                ) = _get_or_create_account(
                     conn,
                     account,
                     entity_id=entity_id,
                     policy_number=stmt.policy_number,
                     scheme=scheme,
+                    match_by_scheme=kind_counts[scheme.scheme_kind] == 1,
                 )
                 accounts.add(account_id)
                 holdings: tuple[ParsedHolding, ...]
@@ -159,7 +177,8 @@ def load_records(
                         conn,
                         transaction,
                         account_id=account_id,
-                        policy_number=stmt.policy_number,
+                        policy_number=transaction_policy_number,
+                        sub_policy_id=transaction_sub_policy_id,
                         scheme=scheme,
                         period_to=stmt.period_to or stmt.as_of,
                     )
@@ -197,7 +216,9 @@ def _upsert_policy_summary(
     values = statement.policy_summary.model_dump()
     values.update(entity_id=entity_id, period_from=statement.period_from)
     insert = pg_insert(table).values(
-        policy_number=statement.policy_number, as_of=statement.as_of, **values
+        policy_number=_normalize_policy_number(statement.policy_number),
+        as_of=statement.as_of,
+        **values,
     )
     conn.execute(insert.on_conflict_do_update(constraint="pk_pfa_policy_summary", set_=values))
 
@@ -214,7 +235,7 @@ def _check_position_scope(
     kinds.update(s.scheme_kind for s in stmt.schemes if s.holdings)
     if not kinds:
         return
-    policy = stmt.policy_number.replace("-", "")
+    policy = _normalize_policy_number(stmt.policy_number)
     product = func.coalesce(instrument.c.ticker, "").startswith(_PRODUCT_PREFIX)
     conflict = conn.scalar(
         select(snapshot.c.id)
@@ -222,7 +243,7 @@ def _check_position_scope(
         .join(instrument, instrument.c.id == snapshot.c.instrument_id)
         .where(
             account.c.provider == PROVIDER,
-            func.replace(account.c.external_id, "-", "").startswith(f"{policy}:"),
+            func.replace(func.split_part(account.c.external_id, ":", 1), "-", "") == policy,
             func.split_part(account.c.external_id, ":", 2).in_(kinds),
             ~product if stmt.products else product,
         )
@@ -235,7 +256,55 @@ def _check_position_scope(
         )
 
 
+def _reconcile_product_snapshots(
+    conn: Connection,
+    *,
+    account: Table,
+    instrument: Table,
+    snapshot: Table,
+    statement: ParsedPensionsoversigt,
+) -> None:
+    """Zero products omitted from a complete correction of the same snapshot date.
+
+    Later observations do not close omitted products; their latest
+    known balances remain carried forward.
+    """
+    policy = _normalize_policy_number(statement.policy_number)
+    included_kinds = {product.scheme_kind for product in statement.products}
+    existing = conn.execute(
+        select(
+            snapshot.c.id,
+            func.split_part(account.c.external_id, ":", 2).label("scheme_kind"),
+        )
+        .join(account, account.c.id == snapshot.c.account_id)
+        .join(instrument, instrument.c.id == snapshot.c.instrument_id)
+        .where(
+            account.c.provider == PROVIDER,
+            func.replace(func.split_part(account.c.external_id, ":", 1), "-", "") == policy,
+            snapshot.c.as_of == statement.as_of,
+            instrument.c.ticker.like(f"{_PRODUCT_PREFIX}%"),
+        )
+    ).all()
+    stale_ids = [row.id for row in existing if row.scheme_kind not in included_kinds]
+    if stale_ids:
+        conn.execute(
+            update(snapshot)
+            .where(snapshot.c.id.in_(stale_ids))
+            .values(
+                quantity=Decimal("1"),
+                price=None,
+                market_value=Decimal("0"),
+                cost_basis=None,
+            )
+        )
+
+
 # --- helpers: entity / account / instrument --------------------------------
+
+
+def _normalize_policy_number(policy_number: str) -> str:
+    """Use the same account identity when PFA varies policy-number hyphens."""
+    return policy_number.replace("-", "")
 
 
 def _get_or_create_entity(conn: Connection, entity: Table, *, name: str) -> str:
@@ -264,7 +333,8 @@ def _get_or_create_account(
     entity_id: str,
     policy_number: str,
     scheme: ParsedScheme | ParsedProduct,
-) -> str:
+    match_by_scheme: bool,
+) -> tuple[str, str, str]:
     """Upsert one ``account`` row per (policy, scheme).
 
     ``account.kind`` carries the canonical Danish pension regime
@@ -274,7 +344,49 @@ def _get_or_create_account(
     """
 
     external_id = _account_external_id(policy_number, scheme)
+    normalized_policy = _normalize_policy_number(policy_number)
+    sub_policy_id = scheme.sub_policy_id if isinstance(scheme, ParsedScheme) else "1"
+    candidates = conn.execute(
+        select(account.c.id, account.c.external_id).where(
+            account.c.provider == PROVIDER,
+            func.replace(func.split_part(account.c.external_id, ":", 1), "-", "")
+            == normalized_policy,
+            func.split_part(account.c.external_id, ":", 2) == scheme.scheme_kind,
+        )
+    ).all()
+    exact_matches = [row for row in candidates if row.external_id.split(":")[2] == sub_policy_id]
+    if len(exact_matches) > 1:
+        raise ValueError(
+            "Ambiguous PFA accounts match this policy, scheme, and sub-policy; "
+            "refusing to merge them."
+        )
+    if exact_matches:
+        matched = exact_matches[0]
+    elif match_by_scheme and len(candidates) == 1:
+        matched = candidates[0]
+    elif candidates:
+        raise ValueError(
+            "Ambiguous PFA sub-policy match for this policy and scheme; refusing to merge accounts."
+        )
+    else:
+        matched = None
+
     name = f"PFA {scheme.scheme_kind.replace('_', ' ').title()} {policy_number}"
+    if matched is not None:
+        conn.execute(
+            update(account)
+            .where(account.c.id == matched.id)
+            .values(
+                entity_id=entity_id,
+                name=name,
+                kind=scheme.scheme_kind,
+                currency=ACCOUNT_CURRENCY,
+                updated_at=func.now(),
+            )
+        )
+        matched_parts = matched.external_id.split(":")
+        return str(matched.id), matched_parts[0], matched_parts[2]
+
     stmt = pg_insert(account).values(
         entity_id=entity_id,
         provider=PROVIDER,
@@ -293,7 +405,7 @@ def _get_or_create_account(
             "updated_at": func.now(),
         },
     ).returning(account.c.id)
-    return str(conn.execute(upsert).scalar_one())
+    return str(conn.execute(upsert).scalar_one()), policy_number, sub_policy_id
 
 
 _TICKER_SLUG_RE = re.compile(r"[^A-Z0-9]+")
@@ -414,6 +526,7 @@ def _upsert_scheme_transactions(
     *,
     account_id: str,
     policy_number: str,
+    sub_policy_id: str,
     scheme: ParsedScheme,
     period_to: date,
 ) -> int:
@@ -441,7 +554,7 @@ def _upsert_scheme_transactions(
                 external_id=synthesize_external_id(
                     policy_number=policy_number,
                     scheme_kind=scheme.scheme_kind,
-                    sub_policy_id=scheme.sub_policy_id,
+                    sub_policy_id=sub_policy_id,
                     txn_kind=TXN_KIND_CONTRIBUTION,
                     period_to=period_to,
                     detail=contribution.source,
@@ -461,7 +574,7 @@ def _upsert_scheme_transactions(
                 external_id=synthesize_external_id(
                     policy_number=policy_number,
                     scheme_kind=scheme.scheme_kind,
-                    sub_policy_id=scheme.sub_policy_id,
+                    sub_policy_id=sub_policy_id,
                     txn_kind=TXN_KIND_RETURN,
                     period_to=period_to,
                     detail="afkast",
@@ -483,7 +596,7 @@ def _upsert_scheme_transactions(
                 external_id=synthesize_external_id(
                     policy_number=policy_number,
                     scheme_kind=scheme.scheme_kind,
-                    sub_policy_id=scheme.sub_policy_id,
+                    sub_policy_id=sub_policy_id,
                     txn_kind=TXN_KIND_FEE,
                     period_to=period_to,
                     detail="omkostninger",
@@ -503,7 +616,7 @@ def _upsert_scheme_transactions(
                 external_id=synthesize_external_id(
                     policy_number=policy_number,
                     scheme_kind=scheme.scheme_kind,
-                    sub_policy_id=scheme.sub_policy_id,
+                    sub_policy_id=sub_policy_id,
                     txn_kind=TXN_KIND_PAL_SKAT,
                     period_to=period_to,
                     detail="pal-skat",

@@ -28,6 +28,9 @@
 --   - household: deposit, withdrawal (internal transfers net out).
 --     Fees and taxes are NOT flows at these scopes, so account and
 --     household returns are net of costs as recorded.
+--   - PFA product-total snapshots have no product-level cash flows. Their
+--     account, asset-class, and household return factors are NULL while
+--     those balances are present; the balances still contribute to net worth.
 --   - asset_class: instrument-linked transactions move value between
 --     the instrument's class and the account's *attribution class*
 --     (the cash class when the account has a cash position, else the
@@ -73,6 +76,44 @@ scope_values as (
         sum(mv_dkk) as end_mv_dkk
     from {{ ref('mart_position_value_daily') }}
     group by as_of
+),
+
+unknown_flow_positions as (
+    select
+        p.account_id,
+        p.instrument_kind,
+        p.as_of
+    from {{ ref('mart_position_value_daily') }} as p
+    inner join {{ source('raw', 'instrument') }} as i on p.instrument_id = i.id
+    inner join {{ source('raw', 'account') }} as a on p.account_id = a.id
+    where
+        a.provider = 'pfa'
+        and i.ticker like 'PFA:PRODUCT:%'
+        and p.mv_acct_ccy > 0
+),
+
+unavailable_scopes as (
+    select
+        'account' as scope,
+        account_id::text as scope_key,
+        as_of
+    from unknown_flow_positions
+
+    union
+
+    select
+        'asset_class' as scope,
+        instrument_kind as scope_key,
+        as_of
+    from unknown_flow_positions
+
+    union
+
+    select
+        'household' as scope,
+        'household' as scope_key,
+        as_of
+    from unknown_flow_positions
 ),
 
 flows_raw as (
@@ -245,13 +286,19 @@ joined as (
         lag(v.end_mv_dkk, 1, 0::numeric)
             over (partition by v.scope, v.scope_key order by v.as_of)
             as begin_mv_dkk,
-        coalesce(f.net_flow_dkk, 0) as net_flow_dkk
+        coalesce(f.net_flow_dkk, 0) as net_flow_dkk,
+        u.scope is not null as returns_unavailable
     from scope_values as v
     left join scope_flows_agg as f
         on
             v.scope = f.scope
             and v.scope_key = f.scope_key
             and v.as_of = f.as_of
+    left join unavailable_scopes as u
+        on
+            v.scope = u.scope
+            and v.scope_key = u.scope_key
+            and v.as_of = u.as_of
 )
 
 select
@@ -265,12 +312,14 @@ select
     end_mv_dkk::numeric(20, 4) as end_mv_dkk,
     net_flow_dkk::numeric(20, 4) as net_flow_dkk,
     case
+        when returns_unavailable then null
         when (begin_mv_eur + net_flow_eur) > 0 and end_mv_eur > 0
             then
                 (end_mv_eur / (begin_mv_eur + net_flow_eur))
                 ::numeric(20, 10)
     end as return_factor_eur,
     case
+        when returns_unavailable then null
         when (begin_mv_dkk + net_flow_dkk) > 0 and end_mv_dkk > 0
             then
                 (end_mv_dkk / (begin_mv_dkk + net_flow_dkk))

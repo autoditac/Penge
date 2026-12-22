@@ -57,18 +57,23 @@ def _detect_pdf(path: Path) -> str | None:
         with pdfplumber.open(path) as pdf:
             if not pdf.pages:
                 return None
-            text = pdf.pages[0].extract_text() or ""
+            first_page = pdf.pages[0].extract_text() or ""
+            lowered = first_page.lower()
+            if "sutor" in lowered or "growney" in lowered:
+                return SOURCE_GROWNEY
+            if (
+                "pensionsoversigt" in lowered
+                or lowered.startswith("pfa")
+                or " pfa " in lowered
+                or is_portal_statement(first_page)
+            ):
+                return SOURCE_PFA
+            document_text = "\n".join(
+                [first_page, *(page.extract_text() or "" for page in pdf.pages[1:])]
+            )
     except Exception:
         return None
-    lowered = text.lower()
-    if "sutor" in lowered or "growney" in lowered:
-        return SOURCE_GROWNEY
-    if (
-        "pensionsoversigt" in lowered
-        or lowered.startswith("pfa")
-        or " pfa " in lowered
-        or is_portal_statement(text)
-    ):
+    if is_portal_statement(document_text):
         return SOURCE_PFA
     return None
 

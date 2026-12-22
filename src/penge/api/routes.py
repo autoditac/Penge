@@ -780,12 +780,15 @@ def _currency_summary(rows: list[dict[str, object]], suffix: str) -> CurrencyRet
         if not isinstance(as_of, date):  # pragma: no cover - driver always returns date
             missing += 1
             continue
+        net_flow = flow if isinstance(flow, Decimal) else Decimal(0)
+        if row[f"return_factor_{suffix}"] is None and begin + net_flow > 0 and end > 0:
+            return _summary_error("external cash flows are unknown for one or more days")
         points.append(
             ReturnPoint(
                 as_of=as_of,
                 begin_value=begin,
                 end_value=end,
-                net_flow=flow if isinstance(flow, Decimal) else Decimal(0),
+                net_flow=net_flow,
             )
         )
     if missing:

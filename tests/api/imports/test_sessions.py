@@ -713,6 +713,40 @@ def test_pfa_product_review_and_policy_reimports(
         )
 
 
+def test_excluded_pfa_product_is_not_treated_as_a_closure(
+    client: TestClient, engine: Engine, tmp_path: Path
+) -> None:
+    initial = upload(client, portal_pdf(tmp_path, PRODUCTS), entity_name="Owner P")
+    session = initial.json()
+    assert client.post(f"/imports/{session['id']}/commit").status_code == 200
+
+    corrected = PRODUCTS.replace("800,00", "820,00").replace("1.152,01", "1.172,01")
+    upload_response = upload(client, portal_pdf(tmp_path, corrected), entity_name="Owner P")
+    session = upload_response.json()
+    excluded = next(row for row in session["rows"] if row["payload"]["scheme_kind"] == "livrente")
+    patch = client.patch(
+        f"/imports/{session['id']}/rows/{excluded['id']}",
+        json={"excluded": True},
+    )
+    assert patch.status_code == 200, patch.text
+    committed = client.post(f"/imports/{session['id']}/commit")
+    assert committed.status_code == 200, committed.text
+
+    with engine.connect() as conn:
+        balances = conn.execute(
+            text(
+                "SELECT i.ticker, hs.market_value FROM holding_snapshot hs "
+                "JOIN instrument i ON i.id = hs.instrument_id "
+                "WHERE hs.as_of = '2025-06-30' ORDER BY i.ticker"
+            )
+        ).all()
+
+    assert [(row.ticker, row.market_value) for row in balances] == [
+        ("PFA:PRODUCT:LIVRENTE", Decimal("352.00")),
+        ("PFA:PRODUCT:RATEPENSION", Decimal("820.00")),
+    ]
+
+
 def test_pfa_summary_edits_must_still_reconcile(client: TestClient, tmp_path: Path) -> None:
     created = upload(client, portal_pdf(tmp_path, SUMMARY), source="pfa", entity_name="Owner P")
     body = created.json()

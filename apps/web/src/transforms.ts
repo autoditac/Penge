@@ -12,6 +12,7 @@ import type {
 } from "./api/schemas";
 
 export type SeriesPoint = readonly [string, number];
+export type ChartSeriesPoint = readonly [string, number | null];
 
 export type AccountBalanceSnapshot = {
   readonly accountId: string;
@@ -229,7 +230,7 @@ export function savingsRateSeries(
 
 export type LabelledSeries = {
   readonly label: string;
-  readonly series: SeriesPoint[];
+  readonly series: ChartSeriesPoint[];
 };
 
 function eurByDate(points: readonly NetWorthPoint[]): Map<string, Map<string, number>> {
@@ -395,19 +396,38 @@ export function liquidShare(
 
 /** Chain daily return factors of ONE scope key into an index (base 100).
  *
- * Days without a factor (no capital at risk) carry the level forward, so
- * dormant stretches render flat instead of breaking the line.
+ * Days without capital at risk carry the level forward. If a positive
+ * balance has no factor, external cash flows are unknown and the series
+ * stays unavailable for the rest of the window.
  */
 export function twrIndexSeries(
   points: readonly ReturnsPoint[],
   currency: "EUR" | "DKK",
-): SeriesPoint[] {
-  const series: SeriesPoint[] = [];
+): ChartSeriesPoint[] {
+  const series: ChartSeriesPoint[] = [];
   let level = 100;
+  let unavailable = false;
   for (const point of points) {
     const factor = parseDecimal(
       currency === "EUR" ? point.return_factor_eur : point.return_factor_dkk,
     );
+    const begin = parseDecimal(currency === "EUR" ? point.begin_mv_eur : point.begin_mv_dkk);
+    const end = parseDecimal(currency === "EUR" ? point.end_mv_eur : point.end_mv_dkk);
+    const flow = parseDecimal(currency === "EUR" ? point.net_flow_eur : point.net_flow_dkk);
+    if (
+      factor === null &&
+      begin !== null &&
+      end !== null &&
+      flow !== null &&
+      begin + flow > 0 &&
+      end > 0
+    ) {
+      unavailable = true;
+    }
+    if (unavailable) {
+      series.push([point.as_of, null]);
+      continue;
+    }
     if (factor !== null) {
       level *= factor;
     }

@@ -1,5 +1,4 @@
 import { useState } from "react";
-import AddOutlinedIcon from "@mui/icons-material/AddOutlined";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -22,6 +21,7 @@ import type {
   VendorReferenceSearchResult,
 } from "../../household/types";
 import { EmptyState, Pill } from "../primitives";
+import { LineIcon } from "../LineIcon";
 
 type MerchantManagementPanelProps = {
   readonly merchants: readonly HouseholdMerchant[];
@@ -138,7 +138,7 @@ export function MerchantManagementPanel({
         {onCreateMerchant !== undefined ? (
           <Button
             variant="outlined"
-            startIcon={<AddOutlinedIcon />}
+            startIcon={<LineIcon name="add" />}
             onClick={() => onSelectMerchant(null)}
             sx={{ mb: 1.5 }}
           >
@@ -440,7 +440,7 @@ function AliasManager({
         />
         <Button
           variant="outlined"
-          startIcon={<AddOutlinedIcon />}
+          startIcon={<LineIcon name="add" />}
           disabled={saving || provider.trim() === "" || label.trim() === ""}
           onClick={() =>
             onSave(editingAlias, {

@@ -1,7 +1,6 @@
 /** Overview: net-worth trend, allocation donut, account dimension. */
 
 import { useMemo, useState } from "react";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
 
@@ -19,6 +18,7 @@ import type {
 } from "../api/schemas";
 import { EChart } from "../components/EChart";
 import type { EChartOption } from "../components/EChart";
+import { LineIcon } from "../components/LineIcon";
 import {
   EmptyState,
   ErrorState,
@@ -38,8 +38,9 @@ import {
   parseDecimal,
 } from "../money";
 import type { Currency } from "../money";
-import { chartPalette, chartTextColor, useThemeMode } from "../theme";
+import { useThemeMode } from "../theme";
 import { paletteTokens } from "../theme/tokens";
+import type { ColorTokens } from "../theme/tokens";
 import {
   accountBalanceSnapshots,
   allocationData,
@@ -78,6 +79,10 @@ const calendarDateFormat = new Intl.DateTimeFormat("en-DK", {
   dateStyle: "medium",
   timeZone: "UTC",
 });
+const netWorthAxisFormat = new Intl.NumberFormat("en-DK", {
+  notation: "compact",
+  maximumFractionDigits: 2,
+});
 
 function formatCalendarDate(value: string): string {
   return calendarDateFormat.format(new Date(`${value}T00:00:00Z`));
@@ -96,11 +101,11 @@ export function OverviewPage(): React.JSX.Element {
           alignItems: "start",
         }}
       >
-        <Box sx={{ gridColumn: { lg: "span 5" }, minWidth: 0 }}>
-          <AllocationSection />
-        </Box>
         <Box sx={{ gridColumn: { lg: "span 7" }, minWidth: 0 }}>
           <AccountsSection />
+        </Box>
+        <Box sx={{ gridColumn: { lg: "span 5" }, minWidth: 0 }}>
+          <AllocationSection />
         </Box>
       </Box>
     </>
@@ -130,49 +135,101 @@ function NetWorthSection(): React.JSX.Element {
   }
 
   const points = netWorth.data.points;
+  const { theme } = useThemeMode();
+  const option = buildNetWorthOption(points, paletteTokens[theme]);
+
+  return (
+    <Panel title="Household net worth">
+      <Box
+        sx={{
+          display: "grid",
+          gridTemplateColumns: "minmax(0, 1fr)",
+          gap: 2,
+          alignItems: "center",
+          "@media (min-width: 1200px)": {
+            gridTemplateColumns: "minmax(15rem, 0.32fr) minmax(0, 1fr)",
+            gap: 2,
+          },
+        }}
+      >
+        <NetWorthSummary points={points} />
+        <EChart
+          option={option}
+          height={284}
+          ariaLabel="Linked DKK and EUR household net-worth trends with separate currency scales"
+        />
+      </Box>
+    </Panel>
+  );
+}
+
+export function buildNetWorthOption(
+  points: readonly NetWorthTotalPoint[],
+  tokens: ColorTokens,
+): EChartOption {
   const dkkSeries = netWorthSeries(points, "DKK");
   const eurSeries = netWorthSeries(points, "EUR");
-  const palette = chartPalette();
-
-  const option: EChartOption = {
-    color: [...palette],
-    tooltip: { trigger: "axis" },
-    // ECharts 6 defaults the legend to the bottom, where it collides with the
-    // month labels; pin it above the plot area instead.
-    legend: { top: 0, left: 0, textStyle: { color: chartTextColor() } },
-    grid: { left: 70, right: 24, top: 40, bottom: 36 },
-    xAxis: { type: "time", axisLabel: { color: chartTextColor() } },
-    yAxis: {
-      type: "value",
-      scale: true,
-      axisLabel: { color: chartTextColor(), formatter: (value: number) => formatCompact(value) },
-      splitLine: { lineStyle: { opacity: 0.15 } },
-    },
+  return {
+    color: [tokens.chart[0], tokens.chart[1]],
+    tooltip: { trigger: "axis", axisPointer: { type: "line" } },
+    axisPointer: { link: [{ xAxisIndex: [0, 1] }] },
+    grid: [
+      { left: 82, right: 16, top: 12, height: 108 },
+      { left: 82, right: 16, top: 154, height: 108 },
+    ],
+    xAxis: [
+      { type: "time", gridIndex: 0, axisLabel: { show: false } },
+      { type: "time", gridIndex: 1, axisLabel: { color: tokens.textMuted } },
+    ],
+    yAxis: [
+      {
+        type: "value",
+        gridIndex: 0,
+        scale: true,
+        name: "DKK",
+        nameTextStyle: { color: tokens.chart[0], fontWeight: 600, fontSize: 11 },
+        axisLabel: {
+          color: tokens.textMuted,
+          formatter: (value: number) => netWorthAxisFormat.format(value),
+        },
+        splitLine: { lineStyle: { color: tokens.border, opacity: 0.55 } },
+      },
+      {
+        type: "value",
+        gridIndex: 1,
+        scale: true,
+        name: "EUR",
+        nameTextStyle: { color: tokens.chart[1], fontWeight: 600, fontSize: 11 },
+        axisLabel: {
+          color: tokens.textMuted,
+          formatter: (value: number) => netWorthAxisFormat.format(value),
+        },
+        splitLine: { lineStyle: { color: tokens.border, opacity: 0.55 } },
+      },
+    ],
     series: [
       {
         name: "Net worth (DKK)",
         type: "line",
+        xAxisIndex: 0,
+        yAxisIndex: 0,
         showSymbol: false,
-        smooth: true,
+        lineStyle: { width: 2 },
         data: dkkSeries.map((point) => [...point]),
-        areaStyle: { opacity: 0.08 },
+        tooltip: { valueFormatter: (value) => formatMoney(Number(value), "DKK") },
       },
       {
         name: "Net worth (EUR)",
         type: "line",
+        xAxisIndex: 1,
+        yAxisIndex: 1,
         showSymbol: false,
-        smooth: true,
+        lineStyle: { width: 2 },
         data: eurSeries.map((point) => [...point]),
+        tooltip: { valueFormatter: (value) => formatMoney(Number(value), "EUR") },
       },
     ],
   };
-
-  return (
-    <Panel title="Household net worth">
-      <NetWorthSummary points={points} />
-      <EChart option={option} height={320} ariaLabel="Net worth over time in DKK and EUR" />
-    </Panel>
-  );
 }
 
 /** Latest DKK and EUR totals side by side (ADR-0004), then the change across
@@ -192,7 +249,7 @@ export function NetWorthSummary({
   ] as const;
 
   return (
-    <Box sx={{ mb: 2 }}>
+    <Box sx={{ minWidth: 0, "@media (min-width: 1200px)": { pr: 1 } }}>
       <Box
         component="dl"
         sx={{
@@ -214,8 +271,8 @@ export function NetWorthSummary({
               sx={{
                 m: 0,
                 color,
-                fontSize: { xs: "1.75rem", sm: "2.25rem" },
-                fontWeight: 700,
+                fontSize: { xs: "1.625rem", sm: "1.875rem", xl: "2rem" },
+                fontWeight: 600,
                 letterSpacing: "-0.02em",
                 lineHeight: 1.15,
                 fontVariantNumeric: "tabular-nums",
@@ -235,7 +292,7 @@ export function NetWorthSummary({
               component="span"
               sx={{
                 color: change < 0 ? "warning.main" : "success.main",
-                fontWeight: 700,
+                fontWeight: 600,
                 fontVariantNumeric: "tabular-nums",
               }}
             >
@@ -256,7 +313,7 @@ export function AllocationSection(): React.JSX.Element {
 
   return (
     <Panel
-      title="Where the money sits"
+      title="Allocation"
       actions={
         <SegmentedControl
           options={dimensionOptions}
@@ -353,17 +410,17 @@ export function AllocationDonut({
         // donut + table, so they stack instead of scrolling the table.
         gridTemplateColumns: {
           xs: "1fr",
-          sm: "200px minmax(0, 1fr)",
+          sm: "156px minmax(0, 1fr)",
           lg: "1fr",
-          xl: "200px minmax(0, 1fr)",
+          xl: "156px minmax(0, 1fr)",
         },
         mt: 1,
       }}
     >
-      <Box sx={{ position: "relative", width: 200, height: 200, mx: "auto" }}>
+      <Box sx={{ position: "relative", width: 156, height: 156, mx: "auto" }}>
         <EChart
           option={option}
-          height={200}
+          height={156}
           ariaLabel={`Allocation by ${dimensionLabels[dimension]} (EUR leg)`}
         />
         <Box
@@ -378,14 +435,10 @@ export function AllocationDonut({
             pointerEvents: "none",
           }}
         >
-          <Typography sx={{ fontWeight: 800, fontSize: "1.2rem", lineHeight: 1.1 }}>
+          <Typography sx={{ fontWeight: 600, fontSize: "1.125rem", lineHeight: 1.1 }}>
             {formatCompact(total)}
           </Typography>
-          <Typography
-            sx={{ color: "text.secondary", fontSize: "0.72rem", letterSpacing: "0.06em" }}
-          >
-            EUR TOTAL
-          </Typography>
+          <Typography sx={{ color: "text.secondary", fontSize: "0.75rem" }}>EUR TOTAL</Typography>
         </Box>
       </Box>
       <TableScroll>
@@ -649,7 +702,7 @@ function AccountRow({
       component="li"
       sx={{ borderBottom: "1px solid", borderColor: "divider", "&:last-of-type": { border: 0 } }}
     >
-      <Box component="details" sx={{ "&[open] .accountChevron": { transform: "rotate(180deg)" } }}>
+      <Box component="details" sx={{ "&[open] .accountChevron": { transform: "rotate(90deg)" } }}>
         {/* <summary> only permits phrasing content, so every inner box is a span. */}
         <Box
           component="summary"
@@ -674,7 +727,7 @@ function AccountRow({
           }}
         >
           <Box component="span" sx={{ minWidth: 0 }}>
-            <Box component="span" title={account.name} sx={{ ...ellipsis, fontWeight: 700 }}>
+            <Box component="span" title={account.name} sx={{ ...ellipsis, fontWeight: 600 }}>
               {account.name}
             </Box>
             <Box
@@ -689,7 +742,7 @@ function AccountRow({
             <Box
               component="span"
               title={snapshot ? `Balance as of ${snapshot.asOf}` : undefined}
-              sx={{ display: "block", fontWeight: 700, fontVariantNumeric: "tabular-nums" }}
+              sx={{ display: "block", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}
             >
               {balanceLabel(snapshot, account.currency)}
             </Box>
@@ -697,12 +750,13 @@ function AccountRow({
               <DeltaValue snapshot={snapshot} currencyCode={account.currency} />
             </Box>
           </Box>
-          <ExpandMoreIcon
+          <LineIcon
+            name="right"
             className="accountChevron"
             aria-hidden="true"
-            fontSize="small"
             sx={{
               color: "text.secondary",
+              fontSize: "1.1rem",
               "@media (prefers-reduced-motion: no-preference)": {
                 transition: "transform 160ms cubic-bezier(0.16, 1, 0.3, 1)",
               },

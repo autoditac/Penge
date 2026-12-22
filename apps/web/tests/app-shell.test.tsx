@@ -3,6 +3,7 @@
  */
 import { ThemeProvider } from "@mui/material/styles";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -31,10 +32,19 @@ vi.mock("@mui/material/useMediaQuery", () => ({
 // Imported after the mocks above so AppShell picks up the mocked modules.
 const { AppShell } = await import("../src/shell/AppShell");
 
-function renderShell(): ReturnType<typeof render> {
+function renderShell(initialEntry = "/"): ReturnType<typeof render> {
   const router = createMemoryRouter(
-    [{ path: "/", Component: AppShell, children: [{ index: true, element: <p>page body</p> }] }],
-    { initialEntries: ["/"] },
+    [
+      {
+        path: "/",
+        Component: AppShell,
+        children: [
+          { index: true, element: <p>page body</p> },
+          { path: "performance", element: <p>performance body</p> },
+        ],
+      },
+    ],
+    { initialEntries: [initialEntry] },
   );
   return render(
     <ThemeModeContext.Provider value={{ theme: "dark", toggleTheme: vi.fn() }}>
@@ -77,14 +87,22 @@ describe("AppShell", () => {
     expect(screen.getByText("page body")).toBeInTheDocument();
   });
 
-  it("renders a compact top bar and bottom navigation on mobile", () => {
+  it("renders compact mobile navigation and opens the More menu", async () => {
     useMediaQueryMock.mockReturnValue(false);
+    const user = userEvent.setup();
     renderShell();
     expect(screen.queryByRole("navigation", { name: "Primary" })).not.toBeInTheDocument();
-    const links = screen.getAllByRole("link", {
-      name: /Overview|Performance|Imports|Connections|Planning|Ask Penge/,
-    });
-    expect(links.length).toBeGreaterThanOrEqual(6);
+    const nav = screen.getByRole("navigation", { name: "Primary (mobile)" });
+    expect(nav).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Overview/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Performance/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Spending/ })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.getByRole("menu", { name: "More pages" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Planning" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Imports" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Connections" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Ask Penge" })).toBeInTheDocument();
     expect(screen.getByText("page body")).toBeInTheDocument();
   });
 
@@ -93,5 +111,15 @@ describe("AppShell", () => {
     renderShell();
     const overviewLink = screen.getByRole("link", { name: /Overview/ });
     expect(overviewLink).toHaveAttribute("aria-current", "page");
+  });
+
+  it("uses the wider content canvas only for the overview route", () => {
+    useMediaQueryMock.mockReturnValue(true);
+    const overview = renderShell("/");
+    expect(screen.getByRole("main")).toHaveStyle({ maxWidth: "1728px" });
+    overview.unmount();
+
+    renderShell("/performance");
+    expect(screen.getByRole("main")).toHaveStyle({ maxWidth: "1480px" });
   });
 });

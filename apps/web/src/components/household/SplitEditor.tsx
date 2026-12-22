@@ -1,5 +1,4 @@
 import { useState } from "react";
-import AddOutlinedIcon from "@mui/icons-material/AddOutlined";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -16,6 +15,7 @@ import type { Currency } from "../../money";
 import { flattenHouseholdCategories } from "../../household/categories";
 import { splitsMatchTransaction } from "../../household/splits";
 import type { HouseholdCategory, TransactionSplitDraft } from "../../household/types";
+import { LineIcon } from "../LineIcon";
 
 type SplitEditorProps = {
   readonly transactionAmount: string;
@@ -115,7 +115,11 @@ export function SplitEditor({
           </Button>
         </Stack>
       ))}
-      <Button onClick={addSplit} startIcon={<AddOutlinedIcon />} sx={{ alignSelf: "flex-start" }}>
+      <Button
+        onClick={addSplit}
+        startIcon={<LineIcon name="add" />}
+        sx={{ alignSelf: "flex-start" }}
+      >
         Add split
       </Button>
       <Alert severity={isBalanced ? "success" : "warning"} role="status">

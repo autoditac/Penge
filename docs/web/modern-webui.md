@@ -29,6 +29,8 @@ are recorded in ADR-0036.
 - **Overview** — household net worth leads with the latest DKK and EUR totals
   side by side, the change since the first DKK point in the 365-day window
   (measured on the DKK series), and the 365-day trend of both currencies;
+  on very wide desktops, the totals sit beside the trend and the overview
+  uses a wider canvas, while narrower layouts retain the stacked summary;
   current allocation by
   reporting kind/currency/entity with a slim donut (EUR total in the centre) and a
   table that doubles as its legend: each category gets its own colour from
@@ -170,7 +172,7 @@ are recorded in ADR-0036.
 Answer text is buffered for 120 ms; each flush replaces the single node in the
 visually hidden polite `role="log"` "Answer updates" region with only the new
 text. Browser journeys prove each segment is added exactly once and in order;
-they cannot prove that a screen reader *speaks* every replaced node. Record that
+they cannot prove that a screen reader _speaks_ every replaced node. Record that
 separately with a human listener, using synthetic data only:
 
 1. Run `just web-ui-ask-harness` (optional port argument; default `5175`).
@@ -192,29 +194,28 @@ separately with a human listener, using synthetic data only:
 
 ## Design system (ADR-0045)
 
-Since the Nordnet-inspired redesign (issue #271) the WebUI is built on
+Since the visual redesign (issue #271) the WebUI is built on
 [MUI Core](https://mui.com/material-ui/) with a fully custom Penge theme —
 see [ADR-0045](../decisions/0045-mui-core-webui-design-system.md) for the
 toolkit decision, alternatives considered, and why MUI X Data Grid was
 deliberately left out of scope. MUI is a component and interaction
 foundation only; the visual language stays Penge's own.
 
-- **Tokens**: `src/theme/tokens.ts` defines the deep charcoal/slate surface
-  scale, the restrained turquoise accent, semantic finance colors (gain /
-  loss / neutral), spacing, radii, and typography (tabular numerals for all
-  financial figures). `src/theme/muiTheme.ts` builds a light and a dark MUI
-  `Theme` from those tokens, wires the existing dark/light toggle, and
-  respects `prefers-reduced-motion` by disabling MUI's transition
-  durations. `styles.css` keeps a small set of CSS variables in sync with
-  the same tokens for the legacy, not-yet-MUI-ified markup.
-- **Shell**: `src/shell/AppShell.tsx` is a responsive `AppBar` +
-  navigation shell — a permanent side drawer on desktop, and a compact
-  `AppBar` with a bottom `BottomNavigation` on mobile (all touch targets
-  ≥44px). It renders the freshness banner and the demo-data badge as
-  before.
+- **Tokens**: `src/theme/tokens.ts` defines neutral charcoal and paper
+  surfaces, an achromatic control accent, semantic finance colors (gain /
+  loss / neutral), and distinct chart palettes for dark and light themes.
+  Financial figures use tabular numerals. `src/theme/muiTheme.ts` builds
+  both themes, wires the dark/light toggle, and respects
+  `prefers-reduced-motion`. `styles.css` uses the same values for
+  class-based markup rendered before React mounts.
+- **Shell**: `src/shell/AppShell.tsx` uses a compact horizontal text
+  navigation on wide screens. On narrow screens, Overview, Performance,
+  and Spending remain directly reachable in a bottom bar, with secondary
+  destinations in a labelled More menu. Freshness, demo status, refresh,
+  and theme controls remain available across breakpoints.
 - **Primitives**: `src/components/primitives.tsx` provides the shared
-  building blocks used by every page: `PageHeader`, `Panel` (a raised
-  surface with an eyebrow/title/actions header), `MetricCard`/`KpiCard`,
+  building blocks used by every page: `PageHeader`, `Panel` (a flat,
+  ruled section with title, supporting label, and actions), `MetricCard`/`KpiCard`,
   `Pill` (status/tone chip), `SegmentedControl` (range and view-mode
   switches), `LoadingState`/`ErrorState`/`EmptyState`, `MoneyPair`, and
   `TableScroll` (a horizontally scrollable wrapper that keeps dense tables
@@ -235,7 +236,7 @@ foundation only; the visual language stays Penge's own.
 ## Architecture
 
 - **Routing**: React Router v7 (library mode); all surfaces share the
-  `AppShell` layout (sidebar navigation, theme toggle, freshness banner).
+  `AppShell` layout (responsive navigation, theme toggle, freshness banner).
 - **Data layer**: TanStack Query v5 hooks in `src/api/queries.ts` over a
   typed fetch client (`src/api/client.ts`).
 - **Contract**: `pnpm --filter @penge/web generate:api` regenerates

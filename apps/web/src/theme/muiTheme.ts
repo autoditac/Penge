@@ -1,15 +1,13 @@
-/** Custom Penge MUI theme — Nordnet-inspired, not generic Material Design.
- *
- * Flat surfaces (no drop shadows), restrained turquoise accent, tabular
- * numerals for financial figures, and reduced-motion-aware transitions.
- * See ADR-0045 for the toolkit decision and rationale.
- */
+/** Shared Penge controls and typography (ADR-0045). */
 
 import { createTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 
+import { alertIcons } from "../components/LineIcon";
 import type { ThemeMode } from "./tokens";
 import { paletteTokens } from "./tokens";
+
+export const uiFont = 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
 
 const prefersReducedMotion =
   typeof window !== "undefined" && "matchMedia" in window
@@ -35,15 +33,21 @@ export function buildMuiTheme(mode: ThemeMode): Theme {
         main: tokens.accent,
         contrastText: tokens.accentContrast,
       },
+      secondary: { main: tokens.textMuted },
       success: { main: tokens.good },
       warning: { main: tokens.watch },
       error: { main: tokens.critical },
       info: { main: tokens.accent },
     },
-    shape: { borderRadius: 10 },
+    // Keep numeric sx radii compact; controls set their own 4px radius below.
+    shape: { borderRadius: 1 },
     typography: {
-      fontFamily: '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
-      button: { textTransform: "none", fontWeight: 600 },
+      fontFamily: uiFont,
+      body1: { fontSize: "0.9375rem", lineHeight: 1.5 },
+      body2: { fontSize: "0.875rem", lineHeight: 1.45 },
+      h4: { fontSize: "1.625rem", fontWeight: 650, lineHeight: 1.25, letterSpacing: "-0.03em" },
+      h6: { fontSize: "1.0625rem", fontWeight: 600, lineHeight: 1.35, letterSpacing: "-0.015em" },
+      button: { textTransform: "none", fontWeight: 550, letterSpacing: "normal" },
     },
     transitions: prefersReducedMotion
       ? {
@@ -53,10 +57,7 @@ export function buildMuiTheme(mode: ThemeMode): Theme {
     components: {
       MuiPaper: {
         styleOverrides: {
-          root: {
-            backgroundImage: "none",
-            border: `1px solid ${tokens.border}`,
-          },
+          root: { backgroundImage: "none" },
         },
         defaultProps: { elevation: 0 },
       },
@@ -64,45 +65,47 @@ export function buildMuiTheme(mode: ThemeMode): Theme {
         styleOverrides: {
           root: {
             backgroundImage: "none",
-            backgroundColor: tokens.backgroundRaised,
+            backgroundColor: mode === "dark" ? tokens.backgroundInset : tokens.backgroundRaised,
+            color: tokens.text,
             borderBottom: `1px solid ${tokens.border}`,
           },
         },
         defaultProps: { elevation: 0 },
       },
-      MuiDrawer: {
+      MuiAlert: {
+        defaultProps: { iconMapping: alertIcons },
+        styleOverrides: { root: { borderRadius: 6, fontSize: "0.875rem" } },
+      },
+      MuiButtonBase: {
+        defaultProps: { disableRipple: true },
         styleOverrides: {
-          paper: {
-            backgroundImage: "none",
-            backgroundColor: tokens.backgroundRaised,
-            borderRight: `1px solid ${tokens.border}`,
+          root: {
+            "&.Mui-focusVisible": { outline: `2px solid ${tokens.text}`, outlineOffset: -2 },
           },
         },
       },
-      MuiButtonBase: {
-        defaultProps: { disableRipple: prefersReducedMotion },
-      },
       MuiButton: {
-        styleOverrides: {
-          root: { borderRadius: 9 },
-        },
+        defaultProps: { disableElevation: true },
+        styleOverrides: { root: { borderRadius: 4 } },
+      },
+      MuiIconButton: {
+        styleOverrides: { root: { borderRadius: 4 } },
+      },
+      MuiOutlinedInput: {
+        styleOverrides: { root: { borderRadius: 4 } },
+      },
+      MuiTab: {
+        styleOverrides: { root: { minWidth: 0, paddingInline: 14 } },
       },
       MuiChip: {
         styleOverrides: {
-          root: { fontWeight: 600 },
+          root: { borderRadius: 4, fontSize: "0.8125rem", fontWeight: 500, maxWidth: "100%" },
         },
       },
       MuiTableCell: {
         styleOverrides: {
-          root: { borderColor: tokens.border },
-        },
-      },
-      MuiBottomNavigation: {
-        styleOverrides: {
-          root: {
-            backgroundColor: tokens.backgroundRaised,
-            borderTop: `1px solid ${tokens.border}`,
-          },
+          root: { borderColor: tokens.border, fontVariantNumeric: "tabular-nums" },
+          head: { color: tokens.textMuted, fontSize: "0.8125rem", fontWeight: 500 },
         },
       },
     },

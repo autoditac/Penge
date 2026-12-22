@@ -6,7 +6,7 @@ export const SOURCE_LABELS: Readonly<Record<string, string>> = {
   nordnet_transactions: "Nordnet transactions (CSV)",
   nordnet_holdings: "Nordnet holdings (CSV)",
   growney: "Growney Depotauszug (PDF)",
-  pfa: "PFA Pensionsoversigt (PDF)",
+  pfa: "PFA annual or savings statement (PDF)",
   manual_balances: "Manual balances (JSON)",
 };
 
@@ -46,6 +46,12 @@ export function rowSummary(row: Pick<ImportRow, "kind" | "payload" | "issues">):
   const issueText = summarizeIssues(row.issues);
   if (issueText !== "") {
     return issueText;
+  }
+  if (row.kind === "product" && typeof row.payload["balance_dkk"] === "string") {
+    return `${String(row.payload["scheme_kind"])} · ${row.payload["balance_dkk"]} DKK`;
+  }
+  if (row.kind === "policy_summary" && typeof row.payload["closing_balance_dkk"] === "string") {
+    return `Policy balance: ${row.payload["closing_balance_dkk"]} DKK · For reference only, not added to holdings`;
   }
   if (row.kind === "holding" && typeof row.payload["market_value_dkk"] === "string") {
     const { name, quantity, market_value_dkk: marketValue } = row.payload;

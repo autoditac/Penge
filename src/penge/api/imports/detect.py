@@ -15,6 +15,8 @@ import contextlib
 import json
 from typing import TYPE_CHECKING
 
+from penge.ingest.pfa.portal import is_portal_statement
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -61,7 +63,12 @@ def _detect_pdf(path: Path) -> str | None:
     lowered = text.lower()
     if "sutor" in lowered or "growney" in lowered:
         return SOURCE_GROWNEY
-    if "pensionsoversigt" in lowered or lowered.startswith("pfa") or " pfa " in lowered:
+    if (
+        "pensionsoversigt" in lowered
+        or lowered.startswith("pfa")
+        or " pfa " in lowered
+        or is_portal_statement(text)
+    ):
         return SOURCE_PFA
     return None
 

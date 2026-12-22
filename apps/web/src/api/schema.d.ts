@@ -1440,6 +1440,8 @@ export interface components {
       holding_snapshots: number;
       /** Instruments */
       instruments: number;
+      /** Pfa Summaries */
+      pfa_summaries: number;
       /** Transactions */
       transactions: number;
     };

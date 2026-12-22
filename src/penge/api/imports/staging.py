@@ -36,6 +36,8 @@ if TYPE_CHECKING:
 ROW_KIND_TRANSACTION = "transaction"
 ROW_KIND_HOLDING = "holding"
 ROW_KIND_SCHEME = "scheme"
+ROW_KIND_PRODUCT = "product"
+ROW_KIND_POLICY_SUMMARY = "policy_summary"
 ROW_KIND_BALANCE = "balance"
 
 
@@ -266,7 +268,7 @@ def _stage_growney(engine: Engine, path: Path) -> StagingResult:
 
 
 # --------------------------------------------------------------------------- #
-# PFA Pensionsoversigt PDF
+# PFA annual and portal PDFs
 # --------------------------------------------------------------------------- #
 
 
@@ -277,20 +279,25 @@ def _stage_pfa(engine: Engine, path: Path) -> StagingResult:
     try:
         parsed = parse_pensionsoversigt(path)
     except (ValueError, KeyError) as exc:
-        raise ImportStagingError(f"could not parse PFA Pensionsoversigt PDF: {exc}") from exc
+        raise ImportStagingError(f"could not parse PFA PDF: {exc}") from exc
 
-    params = parsed.model_dump(mode="json")
-    params.pop("schemes", None)
-
+    params = parsed.model_dump(mode="json", exclude={"schemes", "products", "policy_summary"})
+    records: tuple[BaseModel, ...]
+    if parsed.policy_summary is not None:
+        kind, records = ROW_KIND_POLICY_SUMMARY, (parsed.policy_summary,)
+    elif parsed.products:
+        kind, records = ROW_KIND_PRODUCT, parsed.products
+    else:
+        kind, records = ROW_KIND_SCHEME, parsed.schemes
     rows = [
         store.StagedRow(
             row_index=index,
-            kind=ROW_KIND_SCHEME,
-            payload=scheme.model_dump(mode="json"),
+            kind=kind,
+            payload=record.model_dump(mode="json"),
             status=store.ROW_STATUS_OK,
             issues=[],
         )
-        for index, scheme in enumerate(parsed.schemes)
+        for index, record in enumerate(records)
     ]
     return StagingResult(params=params, rows=rows)
 
@@ -380,10 +387,16 @@ def _payload_model(source: str, kind: str) -> type[BaseModel]:
         from penge.ingest.growney.models import ParsedHolding as GrowneyHolding
 
         return GrowneyHolding
-    if source == SOURCE_PFA and kind == ROW_KIND_SCHEME:
-        from penge.ingest.pfa.models import ParsedScheme
+    if source == SOURCE_PFA:
+        from penge.ingest.pfa.models import ParsedPolicySummary, ParsedProduct, ParsedScheme
 
-        return ParsedScheme
+        models: dict[str, type[BaseModel]] = {
+            ROW_KIND_SCHEME: ParsedScheme,
+            ROW_KIND_PRODUCT: ParsedProduct,
+            ROW_KIND_POLICY_SUMMARY: ParsedPolicySummary,
+        }
+        if kind in models:
+            return models[kind]
     if source == SOURCE_MANUAL_BALANCES and kind == ROW_KIND_BALANCE:
         return ManualBalance
     raise ImportStagingError(f"no payload model for source {source!r} row kind {kind!r}")

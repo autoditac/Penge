@@ -50,6 +50,7 @@ SCHEME_HEADER_MAP: Final[dict[str, str]] = {
     "ratepension": ACCOUNT_KIND_RATEPENSION,
     "livrente": ACCOUNT_KIND_LIVRENTE,
     "livsvarig livrente": ACCOUNT_KIND_LIVRENTE,
+    "livsvarig livspension": ACCOUNT_KIND_LIVRENTE,
 }
 
 # --- transaction.kind vocabulary ------------------------------------------

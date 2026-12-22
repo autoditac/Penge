@@ -8,8 +8,9 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class _Frozen(BaseModel):
@@ -60,8 +61,7 @@ class ParsedScheme(_Frozen):
 
     scheme_kind: str = Field(
         ...,
-        description="Canonical kind from constants.py: "
-        "aldersopsparing / ratepension / livrente.",
+        description="Canonical kind from constants.py: aldersopsparing / ratepension / livrente.",
     )
     sub_policy_id: str = Field(
         ...,
@@ -88,8 +88,48 @@ class ParsedScheme(_Frozen):
     )
 
 
+type _Kroner = Annotated[Decimal, Field(max_digits=18, decimal_places=2, allow_inf_nan=False)]
+
+
+class ParsedProduct(_Frozen):
+    """One product total, not a fund allocation or a transaction."""
+
+    scheme_kind: Literal["aldersopsparing", "ratepension", "livrente"]
+    balance_dkk: _Kroner = Field(ge=0)
+
+
+class ParsedPolicySummary(_Frozen):
+    """Signed policy-wide totals; unsettled items are informational only."""
+
+    opening_balance_dkk: _Kroner
+    closing_balance_dkk: _Kroner
+    contributions_dkk: _Kroner
+    labour_market_contribution_dkk: _Kroner
+    insurance_dkk: _Kroner
+    administration_dkk: _Kroner
+    other_dkk: _Kroner
+    return_dkk: _Kroner
+    unsettled_pal_skat_dkk: _Kroner | None = None
+    pending_rebate_dkk: _Kroner | None = None
+
+    @model_validator(mode="after")
+    def reconcile(self) -> Self:
+        expected = (
+            self.opening_balance_dkk
+            + self.contributions_dkk
+            + self.labour_market_contribution_dkk
+            + self.insurance_dkk
+            + self.administration_dkk
+            + self.other_dkk
+            + self.return_dkk
+        )
+        if abs(expected - self.closing_balance_dkk) > Decimal("0.01"):
+            raise ValueError("PFA policy movements do not reconcile to the closing balance")
+        return self
+
+
 class ParsedPensionsoversigt(_Frozen):
-    """The fully parsed contents of one PFA Pensionsoversigt PDF."""
+    """One annual statement, portal product overview or policy summary."""
 
     policy_number: str = Field(..., description="PFA policy number as printed.")
     as_of: date = Field(..., description="Snapshot date from the cover sheet.")
@@ -98,7 +138,17 @@ class ParsedPensionsoversigt(_Frozen):
     )
     period_to: date | None = Field(None, description="End of the reported period.")
     schemes: tuple[ParsedScheme, ...] = Field(default_factory=tuple)
+    products: tuple[ParsedProduct, ...] = ()
+    policy_summary: ParsedPolicySummary | None = None
     extracted_via: str = Field(
         "pdfplumber",
         description="'pdfplumber' or 'ocr' — which extraction path produced this record.",
     )
+
+    @model_validator(mode="after")
+    def validate_breakdown(self) -> Self:
+        if sum((bool(self.schemes), bool(self.products), self.policy_summary is not None)) > 1:
+            raise ValueError("Cannot mix PFA statement formats")
+        if len({p.scheme_kind for p in self.products}) != len(self.products):
+            raise ValueError("Duplicate Mit PFA product")
+        return self

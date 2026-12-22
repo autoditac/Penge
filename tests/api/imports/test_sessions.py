@@ -28,6 +28,7 @@ from tests.ingest.nordnet._fixture_builders import (
     txn_row,
     write_nordnet_csv,
 )
+from tests.ingest.pfa._fixture_builders import PRODUCTS, SUMMARY, portal_pdf
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -668,6 +669,60 @@ def test_pfa_upload_commit_roundtrip(client: TestClient, engine: Engine) -> None
             text("select count(*) from account where provider = 'pfa'")
         ).scalar_one()
     assert n_accounts > 0
+
+
+def test_pfa_product_review_and_policy_reimports(
+    client: TestClient, engine: Engine, tmp_path: Path
+) -> None:
+    created = upload(client, portal_pdf(tmp_path, PRODUCTS), entity_name="Owner P")
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert body["source"] == "pfa"
+    assert [r["kind"] for r in body["rows"]] == ["product", "product"]
+    row = body["rows"][0]
+    patched = client.patch(
+        f"/imports/{body['id']}/rows/{row['id']}",
+        json={"payload": {**row["payload"], "balance_dkk": "805.00"}},
+    )
+    assert patched.json()["status"] == "ok"
+    committed = client.post(f"/imports/{body['id']}/commit")
+    assert committed.status_code == 200, committed.text
+    assert committed.json()["counts"]["holding_snapshots"] == 2
+    assert committed.json()["counts"]["pfa_summaries"] == 0
+
+    for content in (SUMMARY, SUMMARY.replace("30.06", "31.03"), SUMMARY):
+        created = upload(client, portal_pdf(tmp_path, content), entity_name="Owner P")
+        assert created.status_code == 201, created.text
+        body = created.json()
+        assert body["source"] == "pfa"
+        (row,) = body["rows"]
+        assert row["kind"] == "policy_summary"
+        assert row["payload"]["unsettled_pal_skat_dkk"] == "12345.67"
+        committed = client.post(f"/imports/{body['id']}/commit")
+        assert committed.status_code == 200, committed.text
+        counts = committed.json()["counts"]
+        assert counts["pfa_summaries"] == 1
+        assert counts["holding_snapshots"] == counts["transactions"] == 0
+
+    with engine.connect() as conn:
+        assert conn.scalar(text("SELECT count(*) FROM pfa_policy_summary")) == 2
+        assert conn.scalar(text("SELECT count(*) FROM transaction")) == 0
+        assert conn.scalar(text("SELECT count(*) FROM account")) == 2
+        assert conn.scalar(text("SELECT sum(market_value) FROM holding_snapshot")) == Decimal(
+            "1157"
+        )
+
+
+def test_pfa_summary_edits_must_still_reconcile(client: TestClient, tmp_path: Path) -> None:
+    created = upload(client, portal_pdf(tmp_path, SUMMARY), source="pfa", entity_name="Owner P")
+    body = created.json()
+    (row,) = body["rows"]
+    patched = client.patch(
+        f"/imports/{body['id']}/rows/{row['id']}",
+        json={"payload": {**row["payload"], "contributions_dkk": "250.00"}},
+    )
+    assert patched.json()["status"] == "error"
+    assert client.post(f"/imports/{body['id']}/commit").status_code == 409
 
 
 def test_growney_commit_requires_entity_name(client: TestClient) -> None:

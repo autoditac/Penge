@@ -47,6 +47,7 @@ class CommitCounts:
     instruments: int
     transactions: int
     holding_snapshots: int
+    pfa_summaries: int = 0
 
 
 def _report_writes(
@@ -60,6 +61,7 @@ def _report_writes(
             + counts.instruments
             + counts.transactions
             + counts.holding_snapshots
+            + counts.pfa_summaries
         )
 
 
@@ -235,10 +237,15 @@ def _commit_pfa(
     from penge.ingest.pfa.models import ParsedPensionsoversigt
 
     resolved_entity = _require_entity_name(session, entity_name)
+    summaries = [r.payload for r in rows if r.kind == staging.ROW_KIND_POLICY_SUMMARY]
+    if len(summaries) > 1:
+        raise ImportCommitError("Expected a single PFA policy summary")
     statement = ParsedPensionsoversigt.model_validate(
         {
             **session.params,
             "schemes": [r.payload for r in rows if r.kind == staging.ROW_KIND_SCHEME],
+            "products": [r.payload for r in rows if r.kind == staging.ROW_KIND_PRODUCT],
+            "policy_summary": summaries[0] if summaries else None,
         }
     )
     result = load_records(engine, statements=[statement], entity_name=resolved_entity)
@@ -248,6 +255,7 @@ def _commit_pfa(
         instruments=result.instruments,
         transactions=result.transactions,
         holding_snapshots=result.holding_snapshots,
+        pfa_summaries=result.policy_summaries,
     )
     _report_writes(counts, on_write)
     return counts

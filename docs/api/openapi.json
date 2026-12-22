@@ -1301,6 +1301,10 @@
             "title": "Instruments",
             "type": "integer"
           },
+          "pfa_summaries": {
+            "title": "Pfa Summaries",
+            "type": "integer"
+          },
           "transactions": {
             "title": "Transactions",
             "type": "integer"
@@ -1311,7 +1315,8 @@
           "accounts",
           "instruments",
           "transactions",
-          "holding_snapshots"
+          "holding_snapshots",
+          "pfa_summaries"
         ],
         "title": "CommitCountsOut",
         "type": "object"

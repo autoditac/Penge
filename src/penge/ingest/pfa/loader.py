@@ -1,10 +1,10 @@
 """PFA → Postgres loader.
 
-Given one or more parsed PFA Pensionsoversigt PDFs and an entity
+Given one or more parsed PFA PDFs and an entity
 (person) name, upsert everything (entity, account per scheme,
 synthesised PFA-fund instruments, holding snapshots, contributions
 and return / fee / PAL-skat transactions) into the operational
-schema.
+schema. Portal policy summaries are separate, non-additive observations.
 
 Idempotent — re-running with the same PDFs converges to the same
 database state. Transactions get a synthesised ``external_id``
@@ -39,17 +39,21 @@ from penge.ingest.pfa.constants import (
 from penge.ingest.pfa.models import (
     ParsedHolding,
     ParsedPensionsoversigt,
+    ParsedProduct,
     ParsedScheme,
 )
 from penge.ingest.pfa.parser import parse_pensionsoversigt, synthesize_external_id
 
 if TYPE_CHECKING:
+    from uuid import UUID
+
     from sqlalchemy.engine import Connection, Engine
 
 log = logging.getLogger("penge.ingest.pfa.loader")
 
 ACCOUNT_CURRENCY = "DKK"
 ENTITY_KIND = "person"
+_PRODUCT_PREFIX = "PFA:PRODUCT:"
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,6 +65,7 @@ class LoadResult:
     instruments: int
     transactions: int
     holding_snapshots: int
+    policy_summaries: int = 0
 
     def total(self) -> int:
         return (
@@ -69,6 +74,7 @@ class LoadResult:
             + self.instruments
             + self.transactions
             + self.holding_snapshots
+            + self.policy_summaries
         )
 
 
@@ -94,7 +100,7 @@ def load_records(
     statements: Sequence[ParsedPensionsoversigt],
     entity_name: str,
 ) -> LoadResult:
-    """Upsert pre-parsed Pensionsoversigt records.
+    """Upsert pre-parsed PFA records.
 
     All writes happen inside a single transaction; a failure rolls
     the whole load back, leaving the database unchanged.
@@ -111,15 +117,25 @@ def load_records(
         transaction = Table("transaction", md, autoload_with=conn)
         holding_snapshot = Table("holding_snapshot", md, autoload_with=conn)
 
+        # Serialize CLI and web imports across the scope check and instrument creation.
+        conn.execute(select(func.pg_advisory_xact_lock(func.hashtext("penge.ingest.pfa"))))
         entity_id = _get_or_create_entity(conn, entity, name=entity_name)
 
         accounts: set[str] = set()
         instruments = 0
         transactions_count = 0
         snapshots = 0
+        summaries = 0
 
         for stmt in statements:
-            for scheme in stmt.schemes:
+            if stmt.policy_summary is not None:
+                summary = Table("pfa_policy_summary", md, autoload_with=conn)
+                _upsert_policy_summary(conn, summary, entity_id, stmt)
+                summaries += 1
+                continue
+            _check_position_scope(conn, account, instrument, holding_snapshot, stmt)
+            entries: Sequence[ParsedScheme | ParsedProduct] = stmt.schemes or stmt.products
+            for scheme in entries:
                 account_id = _get_or_create_account(
                     conn,
                     account,
@@ -128,22 +144,37 @@ def load_records(
                     scheme=scheme,
                 )
                 accounts.add(account_id)
-                transactions_count += _upsert_scheme_transactions(
-                    conn,
-                    transaction,
-                    account_id=account_id,
-                    policy_number=stmt.policy_number,
-                    scheme=scheme,
-                    period_to=stmt.period_to or stmt.as_of,
-                )
-                if scheme.holdings:
+                holdings: tuple[ParsedHolding, ...]
+                if isinstance(scheme, ParsedProduct):
+                    holdings = (
+                        ParsedHolding(
+                            fund_name=f"PFA {scheme.scheme_kind.title()} (product total)",
+                            allocation_pct=None,
+                            quantity=None,
+                            market_value_dkk=scheme.balance_dkk,
+                        ),
+                    )
+                else:
+                    transactions_count += _upsert_scheme_transactions(
+                        conn,
+                        transaction,
+                        account_id=account_id,
+                        policy_number=stmt.policy_number,
+                        scheme=scheme,
+                        period_to=stmt.period_to or stmt.as_of,
+                    )
+                    holdings = scheme.holdings
+                if holdings:
                     n_inst, n_snap = _upsert_holdings(
                         conn,
                         instrument=instrument,
                         holding_snapshot=holding_snapshot,
                         account_id=account_id,
                         as_of=stmt.as_of,
-                        holdings=scheme.holdings,
+                        holdings=holdings,
+                        product_kind=scheme.scheme_kind
+                        if isinstance(scheme, ParsedProduct)
+                        else None,
                     )
                     instruments += n_inst
                     snapshots += n_snap
@@ -154,7 +185,54 @@ def load_records(
         instruments=instruments,
         transactions=transactions_count,
         holding_snapshots=snapshots,
+        policy_summaries=summaries,
     )
+
+
+def _upsert_policy_summary(
+    conn: Connection, table: Table, entity_id: str, statement: ParsedPensionsoversigt
+) -> None:
+    if statement.policy_summary is None or statement.period_from is None:
+        raise ValueError("Missing PFA policy summary or opening date")
+    values = statement.policy_summary.model_dump()
+    values.update(entity_id=entity_id, period_from=statement.period_from)
+    insert = pg_insert(table).values(
+        policy_number=statement.policy_number, as_of=statement.as_of, **values
+    )
+    conn.execute(insert.on_conflict_do_update(constraint="pk_pfa_policy_summary", set_=values))
+
+
+def _check_position_scope(
+    conn: Connection,
+    account: Table,
+    instrument: Table,
+    snapshot: Table,
+    stmt: ParsedPensionsoversigt,
+) -> None:
+    """The daily mart carries each instrument forward, even across subsequent imports."""
+    kinds: set[str] = {p.scheme_kind for p in stmt.products}
+    kinds.update(s.scheme_kind for s in stmt.schemes if s.holdings)
+    if not kinds:
+        return
+    policy = stmt.policy_number.replace("-", "")
+    product = func.coalesce(instrument.c.ticker, "").startswith(_PRODUCT_PREFIX)
+    conflict = conn.scalar(
+        select(snapshot.c.id)
+        .join(account, account.c.id == snapshot.c.account_id)
+        .join(instrument, instrument.c.id == snapshot.c.instrument_id)
+        .where(
+            account.c.provider == PROVIDER,
+            func.replace(account.c.external_id, "-", "").startswith(f"{policy}:"),
+            func.split_part(account.c.external_id, ":", 2).in_(kinds),
+            ~product if stmt.products else product,
+        )
+        .limit(1)
+    )
+    if conflict is not None:
+        raise ValueError(
+            "This PFA product already has a different holdings breakdown. "
+            "Use the same statement format to avoid counting fund and product balances twice."
+        )
 
 
 # --- helpers: entity / account / instrument --------------------------------
@@ -166,16 +244,17 @@ def _get_or_create_entity(conn: Connection, entity: Table, *, name: str) -> str:
     ).scalar_one_or_none()
     if existing is not None:
         return str(existing)
-    new_id = conn.execute(
+    new_id: UUID = conn.execute(
         entity.insert().values(name=name, kind=ENTITY_KIND).returning(entity.c.id)
     ).scalar_one()
     return str(new_id)
 
 
-def _account_external_id(policy_number: str, scheme: ParsedScheme) -> str:
+def _account_external_id(policy_number: str, scheme: ParsedScheme | ParsedProduct) -> str:
     """Stable per-policy / per-scheme account identifier."""
 
-    return f"{policy_number}:{scheme.scheme_kind}:{scheme.sub_policy_id}"
+    sub_id = scheme.sub_policy_id if isinstance(scheme, ParsedScheme) else "1"
+    return f"{policy_number}:{scheme.scheme_kind}:{sub_id}"
 
 
 def _get_or_create_account(
@@ -184,7 +263,7 @@ def _get_or_create_account(
     *,
     entity_id: str,
     policy_number: str,
-    scheme: ParsedScheme,
+    scheme: ParsedScheme | ParsedProduct,
 ) -> str:
     """Upsert one ``account`` row per (policy, scheme).
 
@@ -204,7 +283,7 @@ def _get_or_create_account(
         kind=scheme.scheme_kind,
         currency=ACCOUNT_CURRENCY,
     )
-    stmt = stmt.on_conflict_do_update(
+    upsert = stmt.on_conflict_do_update(
         constraint="ux_account__provider_external_id",
         set_={
             "entity_id": stmt.excluded.entity_id,
@@ -214,7 +293,7 @@ def _get_or_create_account(
             "updated_at": func.now(),
         },
     ).returning(account.c.id)
-    return str(conn.execute(stmt).scalar_one())
+    return str(conn.execute(upsert).scalar_one())
 
 
 _TICKER_SLUG_RE = re.compile(r"[^A-Z0-9]+")
@@ -244,6 +323,7 @@ def _get_or_create_fund_instrument(
     instrument: Table,
     *,
     fund_name: str,
+    product_kind: str | None,
 ) -> tuple[str, bool]:
     """Upsert a synthesised instrument for a PFA fund.
 
@@ -252,7 +332,7 @@ def _get_or_create_fund_instrument(
     when a new row was actually inserted.
     """
 
-    ticker = _fund_ticker(fund_name)
+    ticker = f"{_PRODUCT_PREFIX}{product_kind.upper()}" if product_kind else _fund_ticker(fund_name)
     existing = conn.execute(
         select(instrument.c.id)
         .where(
@@ -263,7 +343,7 @@ def _get_or_create_fund_instrument(
     ).scalar_one_or_none()
     if existing is not None:
         return str(existing), False
-    new_id = conn.execute(
+    new_id: UUID = conn.execute(
         instrument.insert()
         .values(
             kind=INSTRUMENT_KIND_FUND,
@@ -288,12 +368,13 @@ def _upsert_holdings(
     account_id: str,
     as_of: date,
     holdings: tuple[ParsedHolding, ...],
+    product_kind: str | None,
 ) -> tuple[int, int]:
     instruments_created = 0
     rows: list[dict[str, object]] = []
     for h in holdings:
         instrument_id, created = _get_or_create_fund_instrument(
-            conn, instrument, fund_name=h.fund_name
+            conn, instrument, fund_name=h.fund_name, product_kind=product_kind
         )
         if created:
             instruments_created += 1

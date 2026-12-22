@@ -28,9 +28,12 @@ from penge.ingest.pfa import (
     ParsedContribution,
     ParsedHolding,
     ParsedPensionsoversigt,
+    ParsedProduct,
     ParsedScheme,
+    load_files,
     load_records,
 )
+from tests.ingest.pfa._fixture_builders import PRODUCTS, portal_pdf
 
 _DB_URL = os.environ.get("PENGE_TEST_DATABASE_URL") or os.environ.get("DATABASE_URL")
 
@@ -42,7 +45,7 @@ pytestmark = pytest.mark.skipif(
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
-@pytest.fixture(scope="session")  # type: ignore[untyped-decorator]  # pytest decorator is untyped under strict mypy
+@pytest.fixture(scope="session")
 def engine() -> Iterator[Engine]:
     """Engine pointed at the test DB; runs ``alembic upgrade head`` once."""
 
@@ -61,7 +64,7 @@ def engine() -> Iterator[Engine]:
         eng.dispose()
 
 
-@pytest.fixture(autouse=True)  # type: ignore[untyped-decorator]  # pytest decorator is untyped under strict mypy
+@pytest.fixture(autouse=True)
 def _truncate(engine: Engine) -> Iterator[None]:
     """Wipe tables before each test — keeps tests independent."""
 
@@ -137,6 +140,49 @@ def _make_statement() -> ParsedPensionsoversigt:
     )
 
 
+def test_product_reimports_update_only_the_matching_date(engine: Engine, tmp_path: Path) -> None:
+    earlier = PRODUCTS.replace("30.06", "31.03")
+    corrected = PRODUCTS.replace("800,00", "820,00").replace("1.152,01", "1.172,01")
+    for content in (PRODUCTS, earlier, corrected, corrected):
+        result = load_files(
+            engine, pdf_paths=[portal_pdf(tmp_path, content)], entity_name="Test Person"
+        )
+        assert result.holding_snapshots == 2
+        assert result.transactions == result.policy_summaries == 0
+    with engine.connect() as conn:
+        observations = conn.execute(
+            text(
+                "SELECT as_of, sum(market_value) FROM holding_snapshot "
+                "GROUP BY as_of ORDER BY as_of"
+            )
+        ).all()
+    assert [(as_of, total) for as_of, total in observations] == [
+        (date(2025, 3, 31), Decimal("1152.00")),
+        (date(2025, 6, 30), Decimal("1172.00")),
+    ]
+
+
+@pytest.mark.parametrize("portal_first", [True, False])
+def test_product_totals_cannot_overlap_carried_funds(engine: Engine, portal_first: bool) -> None:
+    annual = _make_statement()
+    portal = ParsedPensionsoversigt(
+        policy_number="12345678",
+        as_of=date(2026, 6, 30),
+        period_from=None,
+        period_to=None,
+        extracted_via="pdfplumber",
+        products=(ParsedProduct(scheme_kind="aldersopsparing", balance_dkk=Decimal("500.00")),),
+    )
+    first, second = (portal, annual) if portal_first else (annual, portal)
+    load_records(engine, statements=[first], entity_name="Test Person")
+    with pytest.raises(ValueError, match="different holdings breakdown"):
+        load_records(engine, statements=[second], entity_name="Test Person")
+    with engine.connect() as conn:
+        assert conn.scalar(text("SELECT count(*) FROM holding_snapshot")) == (
+            1 if portal_first else 2
+        )
+
+
 def test_load_records_creates_expected_rows(engine: Engine) -> None:
     """Loading a fresh statement creates entity, accounts, instruments,
     holding snapshots and one transaction per non-zero summary line."""
@@ -192,12 +238,12 @@ def test_load_records_is_idempotent(engine: Engine) -> None:
     load_records(engine, statements=[statement], entity_name="Test Person")
 
     with engine.begin() as conn:
-        n_accounts = conn.execute(
+        n_accounts: int = conn.execute(
             text("SELECT count(*) FROM account WHERE provider = :p"),
             {"p": PROVIDER},
         ).scalar_one()
-        n_transactions = conn.execute(text("SELECT count(*) FROM transaction")).scalar_one()
-        n_snapshots = conn.execute(text("SELECT count(*) FROM holding_snapshot")).scalar_one()
+        n_transactions: int = conn.execute(text("SELECT count(*) FROM transaction")).scalar_one()
+        n_snapshots: int = conn.execute(text("SELECT count(*) FROM holding_snapshot")).scalar_one()
     assert n_accounts == 3
     assert n_transactions == 12
     assert n_snapshots == 2

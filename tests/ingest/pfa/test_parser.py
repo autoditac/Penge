@@ -42,10 +42,53 @@ from penge.ingest.pfa.parser import (
     _parse_dk_percent,
     _parse_metadata,
 )
+from tests.ingest.pfa._fixture_builders import PRODUCTS, SUMMARY, portal_pdf
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 TEXT_FIXTURE = FIXTURES / "sample_pensionsoversigt.pdf"
 SCANNED_FIXTURE = FIXTURES / "sample_pensionsoversigt_scanned.pdf"
+
+
+def test_portal_products_skip_alternative_breakdowns(tmp_path: Path) -> None:
+    parsed = parse_pensionsoversigt(portal_pdf(tmp_path, PRODUCTS), allow_ocr=False)
+    assert parsed.as_of == date(2025, 6, 30)
+    assert not parsed.schemes and parsed.policy_summary is None
+    assert [(p.scheme_kind, p.balance_dkk) for p in parsed.products] == [
+        ("ratepension", Decimal("800.00")),
+        ("livrente", Decimal("352.00")),
+    ]
+
+
+def test_portal_policy_uses_precise_postings_and_keeps_unsettled_items(tmp_path: Path) -> None:
+    parsed = parse_pensionsoversigt(portal_pdf(tmp_path, SUMMARY), allow_ocr=False)
+    assert parsed.period_from == date(2025, 1, 1)
+    assert parsed.as_of == parsed.period_to == date(2025, 6, 30)
+    assert not parsed.schemes and not parsed.products
+    summary = parsed.policy_summary
+    assert summary is not None
+    assert summary.closing_balance_dkk == Decimal("1151.99")
+    assert summary.insurance_dkk == Decimal("-15.00")
+    assert summary.unsettled_pal_skat_dkk == Decimal("12345.67")
+    assert summary.pending_rebate_dkk == Decimal("0.60")
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        PRODUCTS.replace("ratepension", "unknown"),
+        PRODUCTS.replace("ratepension", "livrente"),
+        PRODUCTS.replace("1.152,01", "1.152,02"),
+        PRODUCTS.replace("800,00", "8.00,00"),
+        SUMMARY.replace("B12e", "B12ex"),
+        SUMMARY.replace("1.151,99", "1.151,98"),
+        SUMMARY.replace("Posteringer Indbetaling", "Posteringer Øvrige poster"),
+        SUMMARY.replace("Opsparing pr. 30.06", "Opsparing pr. 29.06"),
+        SUMMARY + "\n" + PRODUCTS,
+    ],
+)
+def test_malformed_portal_documents_fail_closed(tmp_path: Path, content: str) -> None:
+    with pytest.raises(ValueError, match="Mit PFA"):
+        parse_pensionsoversigt(portal_pdf(tmp_path, content), allow_ocr=False)
 
 
 # --- pure helpers ---------------------------------------------------------
@@ -103,7 +146,7 @@ class TestSynthesizeExternalId:
 
 
 class TestParseDkNumber:
-    @pytest.mark.parametrize(  # type: ignore[untyped-decorator]  # pytest decorator is untyped under strict mypy
+    @pytest.mark.parametrize(
         "raw,expected",
         [
             ("1.234,56", Decimal("1234.56")),
@@ -118,7 +161,7 @@ class TestParseDkNumber:
     def test_locale_variants(self, raw: str, expected: Decimal) -> None:
         assert _parse_dk_number(raw) == expected
 
-    @pytest.mark.parametrize("raw", ["", None, "abc", "—", "n/a"])  # type: ignore[untyped-decorator]  # pytest decorator is untyped under strict mypy
+    @pytest.mark.parametrize("raw", ["", None, "abc", "—", "n/a"])
     def test_unparseable(self, raw: str | None) -> None:
         assert _parse_dk_number(raw) is None
 
@@ -144,7 +187,7 @@ class TestParseDkPercent:
 
 
 class TestClassifyContributionSource:
-    @pytest.mark.parametrize(  # type: ignore[untyped-decorator]  # pytest decorator is untyped under strict mypy
+    @pytest.mark.parametrize(
         "label,expected",
         [
             ("indbetaling - arbejdsgiver", "employer"),
@@ -336,7 +379,7 @@ def _canned_tsv() -> dict[str, list[object]]:
     }
 
 
-@pytest.mark.skipif(  # type: ignore[untyped-decorator]  # pytest decorator is untyped under strict mypy
+@pytest.mark.skipif(
     not SCANNED_FIXTURE.exists(),
     reason=(
         "Run `uv run --group parsers --group ocr python tools/generate_pfa_fixture.py`"

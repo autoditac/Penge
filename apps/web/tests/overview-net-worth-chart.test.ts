@@ -27,4 +27,21 @@ describe("buildNetWorthOption", () => {
       ]),
     );
   });
+
+  it("uses the full point window for both currencies when one starts later", () => {
+    const option = buildNetWorthOption(
+      [
+        { as_of: "2025-01-01", balance_dkk: "1000000", balance_eur: null },
+        { as_of: "2025-02-01", balance_dkk: "1100000", balance_eur: "147400" },
+      ],
+      paletteTokens.dark,
+    );
+
+    expect(option.xAxis).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ min: "2025-01-01", max: "2025-02-01" }),
+        expect.objectContaining({ min: "2025-01-01", max: "2025-02-01" }),
+      ]),
+    );
+  });
 });

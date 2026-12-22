@@ -80,7 +80,7 @@ export function buildMuiTheme(mode: ThemeMode): Theme {
         defaultProps: { disableRipple: true },
         styleOverrides: {
           root: {
-            "&.Mui-focusVisible": { outline: `2px solid ${tokens.text}`, outlineOffset: -2 },
+            "&.Mui-focusVisible": { outline: `2px solid ${tokens.text}`, outlineOffset: 2 },
           },
         },
       },

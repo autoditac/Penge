@@ -115,6 +115,7 @@ export function OverviewPage(): React.JSX.Element {
 function NetWorthSection(): React.JSX.Element {
   const params = useMemo(() => ({ since: isoDaysAgo(365) }), []);
   const netWorth = useNetWorthTotal(params);
+  const { theme } = useThemeMode();
 
   if (netWorth.isPending) {
     return <LoadingState label="net worth" />;
@@ -135,7 +136,6 @@ function NetWorthSection(): React.JSX.Element {
   }
 
   const points = netWorth.data.points;
-  const { theme } = useThemeMode();
   const option = buildNetWorthOption(points, paletteTokens[theme]);
 
   return (
@@ -169,6 +169,15 @@ export function buildNetWorthOption(
 ): EChartOption {
   const dkkSeries = netWorthSeries(points, "DKK");
   const eurSeries = netWorthSeries(points, "EUR");
+  const dateBounds = points.reduce<{ min: string; max: string } | null>((bounds, point) => {
+    if (bounds === null) {
+      return { min: point.as_of, max: point.as_of };
+    }
+    return {
+      min: point.as_of < bounds.min ? point.as_of : bounds.min,
+      max: point.as_of > bounds.max ? point.as_of : bounds.max,
+    };
+  }, null);
   return {
     color: [tokens.chart[0], tokens.chart[1]],
     tooltip: { trigger: "axis", axisPointer: { type: "line" } },
@@ -178,8 +187,18 @@ export function buildNetWorthOption(
       { left: 82, right: 16, top: 154, height: 108 },
     ],
     xAxis: [
-      { type: "time", gridIndex: 0, axisLabel: { show: false } },
-      { type: "time", gridIndex: 1, axisLabel: { color: tokens.textMuted } },
+      {
+        type: "time",
+        gridIndex: 0,
+        ...(dateBounds ? { min: dateBounds.min, max: dateBounds.max } : {}),
+        axisLabel: { show: false },
+      },
+      {
+        type: "time",
+        gridIndex: 1,
+        ...(dateBounds ? { min: dateBounds.min, max: dateBounds.max } : {}),
+        axisLabel: { color: tokens.textMuted },
+      },
     ],
     yAxis: [
       {

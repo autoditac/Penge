@@ -1,0 +1,65 @@
+# 0063 — Count a PFA scheme once across the handover from manual balances
+
+- **Status:** Proposed
+- **Date:** 2026-12-22
+- **Deciders:** @autoditac
+- **Tags:** ingest, dbt, web
+
+## Context and Problem Statement
+
+Legacy manual estimates and a subsequent PFA import had different source
+account IDs. The directory listed both. Forward-filling each instrument
+independently would add the estimate and the actual pension indefinitely.
+
+## Decision Drivers
+
+- Preserve the original facts and the history before the first imported balance.
+- Never infer identity from an amount or a pension type alone.
+- Keep account balances, allocation and household totals consistent.
+
+## Considered Options
+
+1. Resolve the two identities for reporting, with a dated handover.
+2. Delete or rewrite the manual observations.
+3. Hide duplicate names in the browser.
+
+## Decision
+
+Choose option 1. A read-only database view links one manual account named
+`PFA <Scheme> <policy>` to one PFA account for the same owner, DKK currency,
+scheme and policy number, ignoring policy-number hyphens. Ambiguous matches
+remain separate, including multiple sub-policies of the same kind.
+
+The first imported non-null holding value, including zero, starts the PFA
+period. Before that day use the manual positions; from that day use only
+imported positions, even when someone later records another manual estimate.
+Use the PFA account ID for the entire reporting series. The directory keeps
+the published manual balance visible until the first refresh incorporates PFA.
+
+## Consequences
+
+### Positive
+
+- Old and new imports follow the same rule without a destructive backfill.
+- A monthly comparison can span the handover without adding the two sources.
+
+### Negative
+
+- A backdated import can move the handover date earlier.
+- Reporting by account provider attributes pre-import history to PFA. Raw observations retain their original account IDs.
+- Non-standard labels and ambiguous matches require manual review.
+
+### Neutral
+
+- Policy summaries remain non-additive. FX, tax treatment and transaction identities do not change.
+
+## Alternatives in detail
+
+Rewriting the manual account would lose provenance and require reconciling
+instrument identities. Hiding a row in the browser would not fix the totals.
+
+## Links
+
+- [PFA connector](../connectors/pfa.md)
+- [ADR-0061](0061-pfa-portal-observations.md)
+- [Issue #438](https://github.com/autoditac/Penge/issues/438)

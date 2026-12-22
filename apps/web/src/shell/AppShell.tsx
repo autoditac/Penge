@@ -30,11 +30,10 @@ const more = [
 ] as const;
 
 const gutter = { xs: 1.5, sm: 2.5, lg: 4 };
-const overviewWidth = "1728px";
+const shellWidth = "1480px";
 
 export function AppShell(): React.JSX.Element {
   const { theme, toggleTheme } = useThemeMode();
-  const { pathname } = useLocation();
   const topNavigation = useMediaQuery("(min-width: 680px)");
   const themeAction = theme === "dark" ? "Switch to light theme" : "Switch to dark theme";
 
@@ -44,7 +43,7 @@ export function AppShell(): React.JSX.Element {
         position={topNavigation ? "static" : "sticky"}
         sx={{ bgcolor: "background.paper", color: "text.primary" }}
       >
-        <Box className="shellBar" sx={{ maxWidth: overviewWidth, px: gutter }}>
+        <Box className="shellBar" sx={{ maxWidth: shellWidth, px: gutter }}>
           <Link to="/" className="wordmark">
             Penge
           </Link>
@@ -78,7 +77,7 @@ export function AppShell(): React.JSX.Element {
           flexDirection: "column",
           gap: 2,
           width: "100%",
-          maxWidth: pathname === "/" ? overviewWidth : "1480px",
+          maxWidth: shellWidth,
           mx: "auto",
           px: gutter,
           pt: { xs: 2, md: 3 },

@@ -26,20 +26,27 @@ are recorded in ADR-0036.
 
 ## Surfaces
 
-- **Overview** — household net worth leads with the latest DKK and EUR totals
-  side by side, the change since the first DKK point in the 365-day window
-  (measured on the DKK series), and the 365-day trend of both currencies;
-  on very wide desktops, the totals sit beside the trend and the overview
-  uses a wider canvas, while narrower layouts retain the stacked summary;
-  current allocation by
-  reporting kind/currency/entity with a slim donut (EUR total in the centre) and a
+Page sections stay in one column at every screen size. Navigation and controls
+adapt to the available space, and tables keep their columns for comparison.
+
+- **Overview** — household net worth shows one EUR total and one EUR trend
+  for the last twelve calendar months. The percentage starts at the first
+  available EUR observation in that window, with its date shown. Gaps stay
+  empty; a missing latest EUR value, a zero baseline or fewer than two
+  observations leave the change unavailable. The total sits above the
+  chart, followed by tracked accounts and then allocation.
+  Allocation groups balances by reporting kind, currency or entity.
+  It pairs a slim donut (EUR total in the centre) with a
   table that doubles as its legend: each category gets its own colour from
   the 8-colour theme palette, and any categories beyond that are grouped as
-  "Other". The overview also has a tracked-account section with
-  each account's latest native-currency balance, latest account-data import
-  timestamp, optional masked IBAN, and absolute change from the latest
-  available balance on or before one calendar month earlier. The import
-  timestamp is the newest source-row creation time across transactions,
+  "Other". **Tracked accounts** defaults to EUR. Select **Account currency**
+  to switch both balances and one-month changes to each account's own currency.
+  The browser remembers only this choice; the chart and allocation stay in EUR
+  ([ADR-0062](../decisions/0062-overview-currency.md)).
+  The absolute change compares the latest balance with the last balance on
+  or before one calendar month earlier, using each date's own EUR value in
+  EUR mode. A missing conversion appears as a dash, never as a native amount.
+  The import timestamp is the newest source-row creation time across transactions,
   holding snapshots, and account documents; re-importing rows that already
   exist does not advance it. Each account also shows the date its balance
   last changed (`balance_changed_on`: the latest `mart_net_worth_daily` day
@@ -102,8 +109,8 @@ are recorded in ADR-0036.
   It keeps GitHub account linkage separate from model availability, rejects
   unknown major contracts and extra event fields, never persists transcripts,
   and does not call finance endpoints directly.
-  Desktop uses a collapsible evidence rail; mobile moves tool and source details
-  into a bounded bottom sheet.
+  Desktop shows collapsible evidence below the conversation; mobile moves
+  tool and source details into a bounded bottom sheet.
   Production enables the fetch-stream adapter only when
   `VITE_PENGE_CHAT_BASE_URL` is set to a same-origin base path. The adapter reads
   GitHub linkage, the backend feature gate, and exact `hydrafusion` availability

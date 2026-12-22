@@ -14,6 +14,8 @@ import type {
 export type SeriesPoint = readonly [string, number];
 export type ChartSeriesPoint = readonly [string, number | null];
 
+export type AccountDisplayCurrency = "EUR" | "account";
+
 export type AccountBalanceSnapshot = {
   readonly accountId: string;
   readonly asOf: string;
@@ -22,9 +24,10 @@ export type AccountBalanceSnapshot = {
   readonly monthDelta: number | null;
 };
 
-function previousCalendarMonth(isoDateValue: string): string {
+/** Shift a UTC calendar date back, clamping to the target month's last day. */
+export function calendarMonthsAgo(isoDateValue: string, months: number): string {
   const date = new Date(`${isoDateValue}T00:00:00Z`);
-  const targetMonth = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() - 1, 1));
+  const targetMonth = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() - months, 1));
   const lastTargetDay = new Date(
     Date.UTC(targetMonth.getUTCFullYear(), targetMonth.getUTCMonth() + 1, 0),
   ).getUTCDate();
@@ -32,14 +35,16 @@ function previousCalendarMonth(isoDateValue: string): string {
   return targetMonth.toISOString().slice(0, 10);
 }
 
-/** Latest native-currency balance and absolute change from one calendar month ago.
+/** Latest balance and absolute change from one calendar month ago.
  *
- * The comparison uses the newest observation on or before the target date so
- * weekends and sparse account histories do not turn a valid delta into a gap.
+ * Pick both dates from native observations before selecting the display field.
+ * Missing FX must not shift either date or substitute a native amount for EUR.
  */
 export function accountBalanceSnapshots(
   points: readonly NetWorthPoint[],
+  currency: AccountDisplayCurrency,
 ): ReadonlyMap<string, AccountBalanceSnapshot> {
+  const field = currency === "EUR" ? "balance_eur" : "balance_acct_ccy";
   const byAccount = new Map<string, NetWorthPoint[]>();
   for (const point of points) {
     const accountPoints = byAccount.get(point.account_id) ?? [];
@@ -54,17 +59,16 @@ export function accountBalanceSnapshots(
     if (latest === undefined) {
       continue;
     }
-    const balance = parseDecimal(latest.balance_acct_ccy);
+    const balance = parseDecimal(latest[field]);
     if (balance === null) {
       continue;
     }
 
-    const targetDate = previousCalendarMonth(latest.as_of);
+    const targetDate = calendarMonthsAgo(latest.as_of, 1);
     const comparison = sorted.findLast(
       (point) => point.as_of <= targetDate && parseDecimal(point.balance_acct_ccy) !== null,
     );
-    const comparisonBalance =
-      comparison === undefined ? null : parseDecimal(comparison.balance_acct_ccy);
+    const comparisonBalance = comparison === undefined ? null : parseDecimal(comparison[field]);
     snapshots.set(accountId, {
       accountId,
       asOf: latest.as_of,

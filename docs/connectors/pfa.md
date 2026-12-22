@@ -52,6 +52,21 @@ carried forward rather than being zeroed automatically.
 If a layout or reconciliation fails, export the complete view again or use
 the annual statement instead. See [ADR-0061](../decisions/0061-pfa-portal-observations.md).
 
+## Replacing a manual pension estimate
+
+Reports link a manual `PFA <Scheme> <policy>` account to its imported
+counterpart only when the owner, DKK currency, product kind and policy number
+match uniquely. Policy-number hyphens do not matter. Multiple sub-policies
+or manual candidates stay separate and need review.
+
+Refresh reports after committing the first balance. Until then, the account
+list keeps the existing published manual balance. After refresh, the PFA
+account includes the earlier manual history. On the first imported valuation
+date and thereafter, only imported positions count, even if the imported
+balance is zero or a newer manual estimate exists. Neither source is deleted.
+A policy summary alone does not switch sources.
+See [ADR-0063](../decisions/0063-pfa-manual-history.md).
+
 ## Annual Pensionsoversigt
 
 | PFA section                                                                         | Penge target                                                                |

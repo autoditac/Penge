@@ -35,10 +35,17 @@ test("fails closed without overflow and preserves the responsive workbench", asy
     await expect(page.getByText("No evidence items yet.")).toBeVisible();
     await page.getByRole("button", { name: "Close evidence sheet" }).click();
   } else {
-    await expect(page.getByRole("complementary", { name: "Answer evidence" })).toBeVisible();
+    const evidence = page.getByRole("complementary", { name: "Answer evidence" });
+    await expect(evidence).toBeVisible();
+    const formBottom = await page
+      .locator("form")
+      .evaluate((el) => el.getBoundingClientRect().bottom);
+    expect(await evidence.evaluate((el) => el.getBoundingClientRect().top)).toBeGreaterThan(
+      formBottom,
+    );
     await expect(page.getByText("EUR + DKK supported")).toBeVisible();
-    await page.getByRole("button", { name: "Collapse evidence rail" }).click();
-    await expect(page.getByRole("button", { name: "Expand evidence rail" })).toBeVisible();
+    await page.getByRole("button", { name: "Collapse evidence" }).click();
+    await expect(page.getByRole("button", { name: "Expand evidence" })).toBeVisible();
   }
   await expect(page.getByText("EUR + DKK evidence")).toHaveCount(0);
 
@@ -94,11 +101,11 @@ test("exercises the isolated synthetic stream, cancellation, evidence, and assum
     await expect(
       page.getByText("Answer ready with fresh evidence and bounded sources."),
     ).toBeVisible();
-    const collapse = page.getByRole("button", { name: "Collapse evidence rail" });
+    const collapse = page.getByRole("button", { name: "Collapse evidence" });
     await collapse.focus();
     await page.keyboard.press("Enter");
-    await expect(page.getByRole("button", { name: "Expand evidence rail" })).toBeFocused();
-    await page.getByRole("button", { name: "Expand evidence rail" }).click();
+    await expect(page.getByRole("button", { name: "Expand evidence" })).toBeFocused();
+    await page.getByRole("button", { name: "Expand evidence" }).click();
     await expect(page.getByText("Assumptions and limits")).toBeVisible();
     await expect(page.getByText("Synthetic Penge net-worth report")).toBeVisible();
   }

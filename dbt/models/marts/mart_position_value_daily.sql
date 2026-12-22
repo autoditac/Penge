@@ -41,9 +41,30 @@ account_instrument as (
     from {{ source('raw', 'holding_snapshot') }}
 ),
 
+-- Use one reporting account across the handover. Cut off the manual
+-- positions themselves, not just their snapshots: otherwise forward-fill
+-- would keep adding their last values to the imported holdings forever.
+pfa_windows as (
+    select
+        l.manual_id as source_id,
+        l.pfa_id,
+        l.first_pfa_date as until_date,
+        null::date as from_date
+    from {{ source('raw', 'pfa_account_links') }} as l
+
+    union all
+
+    select
+        l.pfa_id as source_id,
+        l.pfa_id,
+        null::date as until_date,
+        l.first_pfa_date as from_date
+    from {{ source('raw', 'pfa_account_links') }} as l
+),
+
 panel as (
     select
-        ai.account_id,
+        coalesce(w.pfa_id, ai.account_id) as account_id,
         ai.instrument_id,
         ds.as_of,
         (
@@ -57,7 +78,11 @@ panel as (
             limit 1
         ) as market_value
     from account_instrument as ai
+    left join pfa_windows as w on ai.account_id = w.source_id
     cross join date_spine as ds
+    where
+        (w.until_date is null or ds.as_of < w.until_date)
+        and (w.from_date is null or ds.as_of >= w.from_date)
 ),
 
 currencies as (

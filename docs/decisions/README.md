@@ -55,3 +55,5 @@ We use the [MADR](https://adr.github.io/madr/) template — see [`adr-template.m
 | [0059](0059-self-hosted-copilot-sdk-chat-container.md) | Self-hosted Copilot SDK chat container and public repository sanitization | Proposed |
 | [0060](0060-default-first-household-categorization.md) | Default-first household categorization with correction-driven learning | Proposed |
 | [0061](0061-pfa-portal-observations.md) | Separate Mit PFA product balances from policy observations | Proposed |
+| [0062](0062-overview-currency.md) | Focus Overview on EUR without changing the base currency model | Proposed |
+| [0063](0063-pfa-manual-history.md) | Count a PFA scheme once across the handover from manual balances | Proposed |

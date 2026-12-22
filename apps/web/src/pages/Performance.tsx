@@ -82,15 +82,11 @@ export function PerformancePage(): React.JSX.Element {
       <KpiHeader />
       <TrendSection range={range} onRangeChange={setRange} />
       <ReturnsSection range={range} />
-      <div className="twoColumn">
-        <ContributionSection range={range} />
-        <FeeDragSection />
-      </div>
+      <ContributionSection range={range} />
+      <FeeDragSection />
       <SavingsRateSection />
-      <div className="twoColumn">
-        <DriftSection range={range} />
-        <DrilldownSection range={range} />
-      </div>
+      <DriftSection range={range} />
+      <DrilldownSection range={range} />
     </>
   );
 }
@@ -149,7 +145,7 @@ function KpiHeader(): React.JSX.Element {
   const liquid = liquidShare(allocation.data.slices, liquidKinds);
 
   return (
-    <section className="kpiRow" aria-label="Key figures">
+    <section aria-label="Key figures">
       <KpiCard label="Net worth" tone="good">
         <MoneyPair
           dkk={latest !== null ? parseDecimal(latest.balance_dkk) : null}
@@ -283,7 +279,7 @@ function TrendSection({
       eyebrow={`Trend — ${range === "All" ? "full history" : `last ${range}`}`}
       title="Net-worth development"
       actions={
-        <div className="kpiRow">
+        <div className="panelActions">
           {truncated ? <Pill tone="watch">window truncated — narrow the range</Pill> : null}
           <KpiCard
             label="Max drawdown"
@@ -672,7 +668,7 @@ function ReturnsSection({ range }: { readonly range: RangeKey }): React.JSX.Elem
       eyebrow={`Returns — ${range === "All" ? "full history" : `last ${range}`}`}
       title="Time-weighted return (index, start = 100)"
       actions={
-        <div className="kpiRow">
+        <div className="panelActions">
           <SegmentedControl
             options={[
               { value: "asset_class", label: "Asset class" },
@@ -756,7 +752,7 @@ function HouseholdSummaryCards({
   const twrEur = parseDecimal(household.eur.cumulative_return);
   const twrDkk = parseDecimal(household.dkk.cumulative_return);
   return (
-    <div className="kpiRow" aria-label="Household return summary">
+    <div aria-label="Household return summary">
       <KpiCard
         label="TWR (EUR leg)"
         tone={twrEur !== null && twrEur < 0 ? "watch" : "good"}

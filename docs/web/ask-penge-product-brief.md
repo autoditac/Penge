@@ -24,7 +24,7 @@ model ID.
 
 The route extends the incumbent AppShell and MUI theme; it does not redesign
 the cockpit.
-The desktop layout uses a transcript plus evidence rail.
+The desktop layout places a collapsible evidence panel below the transcript.
 Mobile uses the same transcript with an evidence bottom sheet.
 Both preserve EUR and DKK context and current freshness indicators.
 

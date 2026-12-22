@@ -689,6 +689,17 @@ _ACCOUNTS_SQL = """
         from daily_balances
         where prev_balance is null or balance_acct_ccy is distinct from prev_balance
         group by account_id
+    ),
+    hidden_pensions as (
+        -- Imports commit before the next analytics refresh. Keep the published
+        -- manual balance visible until the PFA series replaces it.
+        select case
+            when pfa.account_id is null and manual.account_id is not null then l.pfa_id
+            else l.manual_id
+        end as account_id
+        from pfa_account_links as l
+        left join balance_changes as pfa on pfa.account_id = l.pfa_id::text
+        left join balance_changes as manual on manual.account_id = l.manual_id::text
     )
     select
         a.id::text as account_id,
@@ -705,6 +716,7 @@ _ACCOUNTS_SQL = """
     inner join entity as e on e.id = a.entity_id
     left join latest_account_updates as updates on updates.account_id = a.id
     left join balance_changes as changes on changes.account_id = a.id::text
+    where not exists (select 1 from hidden_pensions as h where h.account_id = a.id)
     order by e.name, a.name
 """
 

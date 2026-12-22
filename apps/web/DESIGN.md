@@ -144,11 +144,11 @@ that readers compare across rows or time.
 ## Layout
 
 The shell keeps a single horizontal text navigation at wider viewports and
-switches to three direct destinations plus a More menu below 680px. The
-dashboard uses a wider canvas than supporting routes; the net-worth summary
-stacks above its chart until 1200px, where they share a row. Accounts precede
-allocation in reading order. At narrow widths, tables and currency totals remain
-readable rather than being clipped to fit.
+switches to three direct destinations plus a More menu below 680px. Keep
+page content in one column at every viewport width. Stack related charts,
+metrics and panels in reading order rather than moving them into a sidebar.
+On Overview, the total precedes the trend, then accounts, then the allocation
+donut and its table. Keep controls and tabular rows aligned horizontally.
 
 ## Elevation & Depth
 
@@ -203,16 +203,16 @@ secondary routes. Active text and underline indicate the current location.
 
 ### Financial overview
 
-The two-currency history uses independent DKK and EUR scales with linked dates.
-Aligned account rows surface native balances and monthly changes; a disclosure
-holds provider and freshness details. The allocation table doubles as the
-donut's legend.
+Overview pairs one EUR total with one trailing twelve-month EUR trend.
+Aligned account rows start in EUR. A remembered EUR / Account currency control
+switches balances and monthly changes together. Native currency and freshness
+stay in the disclosure. The allocation table doubles as the donut's legend.
 
 ## Do's and Don'ts
 
 ### Do
 
-- **Do** keep EUR and DKK visible as distinct native-currency values.
+- **Do** identify the currency of each amount and keep native account values accessible.
 - **Do** use tabular figures and align balances for scanning.
 - **Do** preserve a visible demo label, freshness, refresh, and theme controls.
 - **Do** use line icons with clear meanings and accessible labels.

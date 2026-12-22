@@ -162,6 +162,8 @@ nav:
       - "ADR-0059 Self-hosted Copilot SDK chat container": decisions/0059-self-hosted-copilot-sdk-chat-container.md
       - "ADR-0060 Default-first household categorization": decisions/0060-default-first-household-categorization.md
       - "ADR-0061 Mit PFA observations": decisions/0061-pfa-portal-observations.md
+      - "ADR-0062 Overview currency": decisions/0062-overview-currency.md
+      - "ADR-0063 PFA manual history": decisions/0063-pfa-manual-history.md
   - Privacy: privacy.md
   - Terms: terms.md
 

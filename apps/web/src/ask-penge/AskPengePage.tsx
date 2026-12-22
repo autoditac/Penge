@@ -179,7 +179,7 @@ function AskPengeWorkbench({
   const [streamState, setStreamState] = useState<StreamState>("idle");
   const [activeFilter, setActiveFilter] = useState<FilterValue>("all");
   const [drawerOpen, setDrawerOpen] = useState<boolean>(false);
-  const [railCollapsed, setRailCollapsed] = useState<boolean>(false);
+  const [evidenceCollapsed, setEvidenceCollapsed] = useState(false);
   const [streamError, setStreamError] = useState<AskStreamErrorEvent | null>(null);
   const [localError, setLocalError] = useState<{
     readonly title: string;
@@ -572,20 +572,7 @@ function AskPengeWorkbench({
             </Alert>
           ) : null}
 
-          <Box
-            sx={{
-              display: "grid",
-              gap: 2,
-              minWidth: 0,
-              gridTemplateColumns: {
-                xs: "minmax(0, 1fr)",
-                md: railCollapsed
-                  ? "minmax(0, 1fr) auto"
-                  : "minmax(0, 1.85fr) minmax(280px, 0.95fr)",
-              },
-              alignItems: "start",
-            }}
-          >
+          <Stack spacing={2}>
             <Paper
               variant="outlined"
               sx={{
@@ -737,16 +724,11 @@ function AskPengeWorkbench({
                 aria-label="Answer evidence"
                 variant="outlined"
                 sx={{
-                  display: { xs: "none", md: "block" },
-                  position: { md: "sticky" },
-                  top: { md: 24 },
-                  width: railCollapsed ? 52 : "auto",
                   borderRadius: 3,
-                  p: railCollapsed ? 0.75 : 2,
+                  p: 2,
                   background: "background.default",
-                  overflow: "hidden",
                   "& > .MuiStack-root > :not(:first-of-type)": {
-                    display: railCollapsed ? "none" : undefined,
+                    display: evidenceCollapsed ? "none" : undefined,
                   },
                 }}
               >
@@ -760,28 +742,21 @@ function AskPengeWorkbench({
                       variant="subtitle2"
                       sx={{ fontWeight: 700, color: "text.secondary" }}
                     >
-                      {railCollapsed ? " " : "Evidence"}
+                      Evidence
                     </Typography>
                     <Button
                       variant="text"
                       size="small"
-                      onClick={() => setRailCollapsed((current) => !current)}
-                      aria-expanded={!railCollapsed}
-                      aria-label={railCollapsed ? "Expand evidence rail" : "Collapse evidence rail"}
-                      sx={{ minWidth: railCollapsed ? 36 : undefined, px: railCollapsed ? 0.5 : 1 }}
+                      onClick={() => setEvidenceCollapsed((current) => !current)}
+                      aria-expanded={!evidenceCollapsed}
+                      aria-label={evidenceCollapsed ? "Expand evidence" : "Collapse evidence"}
                     >
-                      {railCollapsed ? (
-                        <LineIcon name="chevron" aria-hidden="true" />
-                      ) : (
-                        <>
-                          <LineIcon
-                            name="chevron"
-                            aria-hidden="true"
-                            sx={{ transform: "rotate(180deg)" }}
-                          />
-                          Collapse
-                        </>
-                      )}
+                      <LineIcon
+                        name="down"
+                        aria-hidden="true"
+                        sx={{ transform: evidenceCollapsed ? "none" : "rotate(180deg)" }}
+                      />
+                      {evidenceCollapsed ? "Expand" : "Collapse"}
                     </Button>
                   </Stack>
 
@@ -952,7 +927,7 @@ function AskPengeWorkbench({
                 </Stack>
               </Paper>
             )}
-          </Box>
+          </Stack>
         </Stack>
       </Panel>
     </>

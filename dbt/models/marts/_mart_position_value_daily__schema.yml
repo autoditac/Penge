@@ -7,7 +7,8 @@ models:
       account currency, EUR, and DKK. Owns the valuation panel and the
       ECB FX bridge shared by `mart_net_worth_daily` (account sums) and
       `mart_returns_daily` (return scopes). Days before a position's
-      first holding_snapshot carry zero. See ADR-0039.
+      first holding_snapshot carry zero. Matched PFA schemes use manual
+      positions only before the first imported valuation. See ADR-0039 and ADR-0063.
     columns:
       - name: entity_id
         description: Owning entity, copied from `raw.account.entity_id`.
@@ -17,7 +18,7 @@ models:
               to: source('raw', 'entity')
               field: id
       - name: account_id
-        description: Account holding the position.
+        description: Reporting account, including pre-import manual history for linked PFA schemes.
         data_tests:
           - not_null
           - relationships:

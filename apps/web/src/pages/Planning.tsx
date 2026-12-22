@@ -48,7 +48,7 @@ export function PlanningPage(): React.JSX.Element {
         <Box
           sx={{
             display: "grid",
-            gap: 1.5,
+            gap: { xs: 0, sm: 1.5 },
             gridTemplateColumns: { xs: "1fr", sm: "repeat(auto-fill, minmax(240px, 1fr))" },
           }}
         >
@@ -76,11 +76,9 @@ function QuestionCard({ question }: { readonly question: PlanningQuestion }): Re
   return (
     <Box
       sx={{
-        border: "1px solid",
+        py: 1.25,
+        borderBottom: "1px solid",
         borderColor: "divider",
-        borderRadius: 3,
-        p: 1.5,
-        bgcolor: "background.default",
       }}
     >
       <Pill tone={questionTone[question.status]}>{question.status}</Pill>
@@ -101,14 +99,12 @@ function RiskItem({ risk }: { readonly risk: Risk }): React.JSX.Element {
   return (
     <Box
       sx={{
-        border: "1px solid",
-        borderColor: "divider",
-        borderRadius: 3,
-        p: 1.5,
-        bgcolor: "background.default",
+        py: 1.25,
         display: "flex",
         flexDirection: "column",
         gap: 0.5,
+        borderBottom: "1px solid",
+        borderColor: "divider",
       }}
     >
       <Pill tone={riskTone[risk.severity]}>{risk.severity}</Pill>

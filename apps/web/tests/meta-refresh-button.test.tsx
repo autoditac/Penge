@@ -21,11 +21,11 @@ vi.mock("../src/api/queries", () => ({
 
 const { MetaRefreshButton } = await import("../src/components/MetaRefreshButton");
 
-function renderButton(): ReturnType<typeof render> {
+function renderButton(compact = false): ReturnType<typeof render> {
   return render(
     <ThemeProvider theme={buildMuiTheme("dark")}>
       <NotificationsProvider>
-        <MetaRefreshButton />
+        <MetaRefreshButton compact={compact} />
       </NotificationsProvider>
     </ThemeProvider>,
   );
@@ -43,11 +43,39 @@ describe("MetaRefreshButton", () => {
       isError: false,
       mutate: vi.fn(),
     });
+
     renderButton();
 
     const button = screen.getByRole("button", { name: "Refresh analytics" });
     expect(button).toBeEnabled();
     expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+  });
+
+  it("exposes the compact refresh icon with an accessible label", () => {
+    useTriggerMetaRefreshMock.mockReturnValue({
+      isPending: false,
+      isSuccess: false,
+      isError: false,
+      mutate: vi.fn(),
+    });
+    renderButton(true);
+
+    expect(screen.getByRole("button", { name: "Refresh analytics" })).toBeEnabled();
+  });
+
+  it("announces pending state for compact refresh", () => {
+    useTriggerMetaRefreshMock.mockReturnValue({
+      isPending: true,
+      isSuccess: false,
+      isError: false,
+      mutate: vi.fn(),
+    });
+    renderButton(true);
+
+    expect(screen.getByRole("button", { name: "Refreshing analytics" })).toBeDisabled();
+    expect(
+      screen.getByRole("progressbar", { name: "Building and validating marts" }),
+    ).toBeInTheDocument();
   });
 
   it("triggers the mutation and disables duplicate submissions on click", async () => {

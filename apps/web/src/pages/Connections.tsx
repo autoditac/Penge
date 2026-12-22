@@ -40,6 +40,7 @@ import { useNotify } from "../components/Notifications";
 import { ErrorState, LoadingState, PageHeader, Panel, Pill } from "../components/primitives";
 import type { Tone } from "../components/primitives";
 import { PengeApiError } from "../errors";
+import { LineIcon } from "../components/LineIcon";
 
 // MUI's "small" TextField input is ~40px tall; bump it to the 44px mobile
 // touch-target minimum (#271 acceptance) without switching to the taller
@@ -209,7 +210,7 @@ function LinkPanel(): React.JSX.Element {
             rel="noreferrer"
             sx={{ display: "inline-block", mt: 1 }}
           >
-            Open consent page ↗
+            Open consent page <LineIcon name="external" aria-hidden="true" />
           </Link>
           <Stack
             component="dl"
@@ -342,8 +343,8 @@ function ConnectionsList(): React.JSX.Element {
           sx={{
             border: "1px dashed",
             borderColor: "divider",
-            borderRadius: 3,
-            p: 3,
+            borderRadius: 1,
+            p: 1.5,
             color: "text.secondary",
           }}
         >
@@ -389,11 +390,9 @@ function ConnectionCard({ connection }: { readonly connection: Connection }): Re
     <Box
       component="li"
       sx={{
-        border: "1px solid",
+        borderBottom: "1px solid",
         borderColor: "divider",
-        borderRadius: 3,
-        p: 1.75,
-        bgcolor: "background.default",
+        py: 1.5,
         display: "flex",
         flexDirection: "column",
         gap: 1,

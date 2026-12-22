@@ -16,6 +16,7 @@ import useMediaQuery from "@mui/material/useMediaQuery";
 import { useTheme } from "@mui/material/styles";
 
 import { PageHeader, Panel, Pill } from "../components/primitives";
+import { LineIcon } from "../components/LineIcon";
 import type { Tone } from "../components/primitives";
 import type {
   AskStreamCompletionEvent,
@@ -648,7 +649,7 @@ function AskPengeWorkbench({
                           p: 1.5,
                           borderRadius: 2,
                           bgcolor: "background.paper",
-                          borderColor: "rgba(45, 212, 191, 0.25)",
+                          borderColor: "divider",
                           "@media (prefers-reduced-motion: reduce)": {
                             transition: "none",
                           },
@@ -769,7 +770,18 @@ function AskPengeWorkbench({
                       aria-label={railCollapsed ? "Expand evidence rail" : "Collapse evidence rail"}
                       sx={{ minWidth: railCollapsed ? 36 : undefined, px: railCollapsed ? 0.5 : 1 }}
                     >
-                      {railCollapsed ? "›" : "Collapse"}
+                      {railCollapsed ? (
+                        <LineIcon name="chevron" aria-hidden="true" />
+                      ) : (
+                        <>
+                          <LineIcon
+                            name="chevron"
+                            aria-hidden="true"
+                            sx={{ transform: "rotate(180deg)" }}
+                          />
+                          Collapse
+                        </>
+                      )}
                     </Button>
                   </Stack>
 
@@ -971,7 +983,7 @@ function AskPengeWorkbench({
                 Evidence
               </Typography>
               <IconButton aria-label="Close evidence sheet" onClick={() => setDrawerOpen(false)}>
-                ×
+                <LineIcon name="close" />
               </IconButton>
             </Stack>
             <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap" }}>

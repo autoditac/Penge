@@ -1,5 +1,4 @@
 import { useState } from "react";
-import WarningAmberOutlinedIcon from "@mui/icons-material/WarningAmberOutlined";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -32,6 +31,7 @@ import { CategoryPicker } from "./CategoryPicker";
 import { SplitEditor } from "./SplitEditor";
 import { Pill } from "../primitives";
 import { splitsMatchTransaction } from "../../household/splits";
+import { LineIcon } from "../LineIcon";
 
 const treatmentLabels: Record<HouseholdTreatment, string> = {
   expense: "Expense",
@@ -607,7 +607,7 @@ function PaymentDetails({
                   )}
                   {payment.eventKind === "unknown" ? (
                     <Chip
-                      icon={<WarningAmberOutlinedIcon />}
+                      icon={<LineIcon name="warning" />}
                       label="Event kind unknown"
                       size="small"
                     />

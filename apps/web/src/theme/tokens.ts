@@ -1,7 +1,7 @@
-/** Nordnet-inspired design tokens — the single source of truth for color.
+/** Penge design tokens — the single source of truth for color.
  *
  * These values back both the CSS custom properties (consumed by legacy
- * className-based styles and the ECharts palette helpers) and the MUI theme
+ * className-based styles), the ECharts palette and the MUI theme
  * palette, so every surface — MUI components and plain CSS alike — draws
  * from the same numbers. Do not hardcode hex values elsewhere; extend this
  * file instead.
@@ -26,39 +26,35 @@ export type ColorTokens = {
   readonly chart: readonly [string, string, string, string, string, string, string, string];
 };
 
-/**
- * Dark is the primary, default surface: deep charcoal/slate panels with a
- * single restrained turquoise accent, mirroring a calm Nordic trading
- * cockpit rather than a generic Material palette.
- */
+// Neutral controls leave colour to the data, changes and alerts.
 const dark: ColorTokens = {
-  background: "#0b0f14",
-  backgroundRaised: "#12181f",
-  backgroundInset: "#0e1319",
-  border: "rgba(148, 163, 184, 0.14)",
-  text: "#e8ecf1",
-  textMuted: "#8b96a5",
-  accent: "#2dd4bf",
-  accentContrast: "#04211d",
-  good: "#34d399",
-  watch: "#f2b155",
-  critical: "#f36a80",
-  chart: ["#2dd4bf", "#5b8def", "#f2b155", "#b083f0", "#f36a80", "#9bd46a", "#f08c4a", "#94a3b8"],
+  background: "#111111",
+  backgroundRaised: "#1c1c1c",
+  backgroundInset: "#090909",
+  border: "rgba(255, 255, 255, 0.10)",
+  text: "#f5f5f4",
+  textMuted: "#adadad",
+  accent: "#f2f2f0",
+  accentContrast: "#151515",
+  good: "#62dbb0",
+  watch: "#f2bc70",
+  critical: "#ff7589",
+  chart: ["#50dbc7", "#a7b5eb", "#e6ba81", "#c5a2d6", "#e8969b", "#aace96", "#91c7dc", "#a3a3a3"],
 };
 
 const light: ColorTokens = {
-  background: "#f2f4f8",
+  background: "#f4f4f2",
   backgroundRaised: "#ffffff",
-  backgroundInset: "#e9edf3",
-  border: "rgba(51, 65, 85, 0.16)",
-  text: "#111827",
-  textMuted: "#5b6678",
-  accent: "#0f9c8d",
+  backgroundInset: "#eeeeeb",
+  border: "rgba(0, 0, 0, 0.12)",
+  text: "#191919",
+  textMuted: "#5c5c5a",
+  accent: "#20201f",
   accentContrast: "#ffffff",
-  good: "#0f8f63",
-  watch: "#b06a10",
-  critical: "#c23b5e",
-  chart: ["#0f9c8d", "#2f6bdb", "#b06a10", "#7c4fd0", "#c23b5e", "#4d8a1f", "#c4541a", "#64748b"],
+  good: "#006944",
+  watch: "#854b08",
+  critical: "#ac2440",
+  chart: ["#007568", "#5062a4", "#a66a21", "#87539b", "#b34758", "#567935", "#2c7594", "#747472"],
 };
 
 export const paletteTokens: Record<ThemeMode, ColorTokens> = { dark, light };

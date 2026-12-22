@@ -2,9 +2,6 @@
 
 import { useMemo, useState } from "react";
 import Box from "@mui/material/Box";
-import Chip from "@mui/material/Chip";
-import Paper from "@mui/material/Paper";
-import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 
 import {
@@ -13,18 +10,21 @@ import {
   useAllNetWorthByAccount,
   useNetWorthTotal,
 } from "../api/queries";
-import type { AccountSummary, AllocationDimension, NetWorthPoint } from "../api/schemas";
+import type {
+  AccountSummary,
+  AllocationDimension,
+  NetWorthPoint,
+  NetWorthTotalPoint,
+} from "../api/schemas";
 import { EChart } from "../components/EChart";
 import type { EChartOption } from "../components/EChart";
+import { LineIcon } from "../components/LineIcon";
 import {
   EmptyState,
   ErrorState,
   LoadingState,
-  MetricCard,
-  MoneyPair,
   PageHeader,
   Panel,
-  Pill,
   SegmentedControl,
   TableScroll,
 } from "../components/primitives";
@@ -38,8 +38,9 @@ import {
   parseDecimal,
 } from "../money";
 import type { Currency } from "../money";
-import { chartPalette, chartTextColor, useThemeMode } from "../theme";
+import { useThemeMode } from "../theme";
 import { paletteTokens } from "../theme/tokens";
+import type { ColorTokens } from "../theme/tokens";
 import {
   accountBalanceSnapshots,
   allocationData,
@@ -60,13 +61,37 @@ const dimensionOptions: readonly SegmentedOption<AllocationDimension>[] = (
   Object.keys(dimensionLabels) as AllocationDimension[]
 ).map((key) => ({ value: key, label: dimensionLabels[key] }));
 
+const visuallyHidden = {
+  border: 0,
+  clip: "rect(0 0 0 0)",
+  height: "1px",
+  margin: "-1px",
+  overflow: "hidden",
+  padding: 0,
+  position: "absolute",
+  whiteSpace: "nowrap",
+  width: "1px",
+} as const;
+
+// Calendar dates (YYYY-MM-DD) are formatted in UTC so the day never shifts
+// with the viewer's timezone.
+const calendarDateFormat = new Intl.DateTimeFormat("en-DK", {
+  dateStyle: "medium",
+  timeZone: "UTC",
+});
+const netWorthAxisFormat = new Intl.NumberFormat("en-DK", {
+  notation: "compact",
+  maximumFractionDigits: 2,
+});
+
+function formatCalendarDate(value: string): string {
+  return calendarDateFormat.format(new Date(`${value}T00:00:00Z`));
+}
+
 export function OverviewPage(): React.JSX.Element {
   return (
     <>
-      <PageHeader
-        title="Overview"
-        description="Deterministic reporting from the analytics marts. EUR and DKK stay side by side; AI explanations remain on the Planning surface."
-      />
+      <PageHeader title="Overview" />
       <NetWorthSection />
       <Box
         sx={{
@@ -76,11 +101,11 @@ export function OverviewPage(): React.JSX.Element {
           alignItems: "start",
         }}
       >
-        <Box sx={{ gridColumn: { lg: "span 5" }, minWidth: 0 }}>
-          <AllocationSection />
-        </Box>
         <Box sx={{ gridColumn: { lg: "span 7" }, minWidth: 0 }}>
           <AccountsSection />
+        </Box>
+        <Box sx={{ gridColumn: { lg: "span 5" }, minWidth: 0 }}>
+          <AllocationSection />
         </Box>
       </Box>
     </>
@@ -90,6 +115,7 @@ export function OverviewPage(): React.JSX.Element {
 function NetWorthSection(): React.JSX.Element {
   const params = useMemo(() => ({ since: isoDaysAgo(365) }), []);
   const netWorth = useNetWorthTotal(params);
+  const { theme } = useThemeMode();
 
   if (netWorth.isPending) {
     return <LoadingState label="net worth" />;
@@ -110,67 +136,193 @@ function NetWorthSection(): React.JSX.Element {
   }
 
   const points = netWorth.data.points;
-  const latest = latestNetWorth(points);
+  const option = buildNetWorthOption(points, paletteTokens[theme]);
+
+  return (
+    <Panel title="Household net worth">
+      <Box
+        sx={{
+          display: "grid",
+          gridTemplateColumns: "minmax(0, 1fr)",
+          gap: 2,
+          alignItems: "center",
+          "@media (min-width: 1200px)": {
+            gridTemplateColumns: "minmax(15rem, 0.32fr) minmax(0, 1fr)",
+            gap: 2,
+          },
+        }}
+      >
+        <NetWorthSummary points={points} />
+        <EChart
+          option={option}
+          height={284}
+          ariaLabel="Linked DKK and EUR household net-worth trends with separate currency scales"
+        />
+      </Box>
+    </Panel>
+  );
+}
+
+export function buildNetWorthOption(
+  points: readonly NetWorthTotalPoint[],
+  tokens: ColorTokens,
+): EChartOption {
   const dkkSeries = netWorthSeries(points, "DKK");
   const eurSeries = netWorthSeries(points, "EUR");
-  const change = periodChange(dkkSeries);
-  const palette = chartPalette();
-
-  const option: EChartOption = {
-    color: [...palette],
-    tooltip: { trigger: "axis" },
-    legend: { textStyle: { color: chartTextColor() } },
-    grid: { left: 70, right: 24, top: 40, bottom: 36 },
-    xAxis: { type: "time", axisLabel: { color: chartTextColor() } },
-    yAxis: {
-      type: "value",
-      scale: true,
-      axisLabel: { color: chartTextColor(), formatter: (value: number) => formatCompact(value) },
-      splitLine: { lineStyle: { opacity: 0.15 } },
-    },
+  const dateBounds = points.reduce<{ min: string; max: string } | null>((bounds, point) => {
+    if (bounds === null) {
+      return { min: point.as_of, max: point.as_of };
+    }
+    return {
+      min: point.as_of < bounds.min ? point.as_of : bounds.min,
+      max: point.as_of > bounds.max ? point.as_of : bounds.max,
+    };
+  }, null);
+  return {
+    color: [tokens.chart[0], tokens.chart[1]],
+    tooltip: { trigger: "axis", axisPointer: { type: "line" } },
+    axisPointer: { link: [{ xAxisIndex: [0, 1] }] },
+    grid: [
+      { left: 82, right: 16, top: 12, height: 108 },
+      { left: 82, right: 16, top: 154, height: 108 },
+    ],
+    xAxis: [
+      {
+        type: "time",
+        gridIndex: 0,
+        ...(dateBounds ? { min: dateBounds.min, max: dateBounds.max } : {}),
+        axisLabel: { show: false },
+      },
+      {
+        type: "time",
+        gridIndex: 1,
+        ...(dateBounds ? { min: dateBounds.min, max: dateBounds.max } : {}),
+        axisLabel: { color: tokens.textMuted },
+      },
+    ],
+    yAxis: [
+      {
+        type: "value",
+        gridIndex: 0,
+        scale: true,
+        name: "DKK",
+        nameTextStyle: { color: tokens.chart[0], fontWeight: 600, fontSize: 11 },
+        axisLabel: {
+          color: tokens.textMuted,
+          formatter: (value: number) => netWorthAxisFormat.format(value),
+        },
+        splitLine: { lineStyle: { color: tokens.border, opacity: 0.55 } },
+      },
+      {
+        type: "value",
+        gridIndex: 1,
+        scale: true,
+        name: "EUR",
+        nameTextStyle: { color: tokens.chart[1], fontWeight: 600, fontSize: 11 },
+        axisLabel: {
+          color: tokens.textMuted,
+          formatter: (value: number) => netWorthAxisFormat.format(value),
+        },
+        splitLine: { lineStyle: { color: tokens.border, opacity: 0.55 } },
+      },
+    ],
     series: [
       {
         name: "Net worth (DKK)",
         type: "line",
+        xAxisIndex: 0,
+        yAxisIndex: 0,
         showSymbol: false,
-        smooth: true,
+        lineStyle: { width: 2 },
         data: dkkSeries.map((point) => [...point]),
-        areaStyle: { opacity: 0.08 },
+        tooltip: { valueFormatter: (value) => formatMoney(Number(value), "DKK") },
       },
       {
         name: "Net worth (EUR)",
         type: "line",
+        xAxisIndex: 1,
+        yAxisIndex: 1,
         showSymbol: false,
-        smooth: true,
+        lineStyle: { width: 2 },
         data: eurSeries.map((point) => [...point]),
+        tooltip: { valueFormatter: (value) => formatMoney(Number(value), "EUR") },
       },
     ],
   };
+}
+
+/** Latest DKK and EUR totals side by side (ADR-0004), then the change across
+ * the loaded window, measured on the DKK series. */
+export function NetWorthSummary({
+  points,
+}: {
+  readonly points: readonly NetWorthTotalPoint[];
+}): React.JSX.Element {
+  const latest = latestNetWorth(points);
+  const dkkSeries = netWorthSeries(points, "DKK");
+  const change = periodChange(dkkSeries);
+  const since = dkkSeries[0]?.[0] ?? null;
+  const legs = [
+    ["DKK", latest === null ? null : parseDecimal(latest.balance_dkk), "text.primary"],
+    ["EUR", latest === null ? null : parseDecimal(latest.balance_eur), "text.secondary"],
+  ] as const;
 
   return (
-    <Panel
-      eyebrow="Net worth — last 365 days"
-      title="Household net worth"
-      actions={
-        <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap" }}>
-          <MetricCard label="Latest" tone="good">
-            <MoneyPair
-              dkk={latest !== null ? parseDecimal(latest.balance_dkk) : null}
-              eur={latest !== null ? parseDecimal(latest.balance_eur) : null}
-            />
-          </MetricCard>
-          <MetricCard
-            label="Change in window"
-            tone={change !== null && change < 0 ? "watch" : "good"}
-            detail="DKK series"
-          >
-            {formatShare(change)}
-          </MetricCard>
-        </Stack>
-      }
-    >
-      <EChart option={option} height={320} ariaLabel="Net worth over time in DKK and EUR" />
-    </Panel>
+    <Box sx={{ minWidth: 0, "@media (min-width: 1200px)": { pr: 1 } }}>
+      <Box
+        component="dl"
+        sx={{
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "baseline",
+          columnGap: 3,
+          rowGap: 0.25,
+          m: 0,
+        }}
+      >
+        {legs.map(([currency, value, color]) => (
+          <div key={currency}>
+            <Box component="dt" sx={visuallyHidden}>
+              Net worth in {currency}
+            </Box>
+            <Box
+              component="dd"
+              sx={{
+                m: 0,
+                color,
+                fontSize: { xs: "1.625rem", sm: "1.875rem", xl: "2rem" },
+                fontWeight: 600,
+                letterSpacing: "-0.02em",
+                lineHeight: 1.15,
+                fontVariantNumeric: "tabular-nums",
+              }}
+            >
+              {formatMoney(value, currency)}
+            </Box>
+          </div>
+        ))}
+      </Box>
+      <Box component="p" sx={{ m: 0, mt: 0.75, color: "text.secondary" }}>
+        {change === null || since === null ? (
+          "Change over this window unavailable"
+        ) : (
+          <>
+            <Box
+              component="span"
+              sx={{
+                color: change < 0 ? "warning.main" : "success.main",
+                fontWeight: 600,
+                fontVariantNumeric: "tabular-nums",
+              }}
+            >
+              {change > 0 ? "+" : ""}
+              {formatShare(change)}
+            </Box>{" "}
+            in DKK since <time dateTime={since}>{formatCalendarDate(since)}</time>
+          </>
+        )}
+      </Box>
+    </Box>
   );
 }
 
@@ -180,8 +332,7 @@ export function AllocationSection(): React.JSX.Element {
 
   return (
     <Panel
-      eyebrow="Current allocation"
-      title="Where the money sits"
+      title="Allocation"
       actions={
         <SegmentedControl
           options={dimensionOptions}
@@ -278,17 +429,17 @@ export function AllocationDonut({
         // donut + table, so they stack instead of scrolling the table.
         gridTemplateColumns: {
           xs: "1fr",
-          sm: "200px minmax(0, 1fr)",
+          sm: "156px minmax(0, 1fr)",
           lg: "1fr",
-          xl: "200px minmax(0, 1fr)",
+          xl: "156px minmax(0, 1fr)",
         },
         mt: 1,
       }}
     >
-      <Box sx={{ position: "relative", width: 200, height: 200, mx: "auto" }}>
+      <Box sx={{ position: "relative", width: 156, height: 156, mx: "auto" }}>
         <EChart
           option={option}
-          height={200}
+          height={156}
           ariaLabel={`Allocation by ${dimensionLabels[dimension]} (EUR leg)`}
         />
         <Box
@@ -303,14 +454,10 @@ export function AllocationDonut({
             pointerEvents: "none",
           }}
         >
-          <Typography sx={{ fontWeight: 800, fontSize: "1.2rem", lineHeight: 1.1 }}>
+          <Typography sx={{ fontWeight: 600, fontSize: "1.125rem", lineHeight: 1.1 }}>
             {formatCompact(total)}
           </Typography>
-          <Typography
-            sx={{ color: "text.secondary", fontSize: "0.72rem", letterSpacing: "0.06em" }}
-          >
-            EUR TOTAL
-          </Typography>
+          <Typography sx={{ color: "text.secondary", fontSize: "0.75rem" }}>EUR TOTAL</Typography>
         </Box>
       </Box>
       <TableScroll>
@@ -390,11 +537,7 @@ function AccountsSection(): React.JSX.Element {
   }
 
   return (
-    <Panel
-      eyebrow="Accounts"
-      title="Tracked accounts"
-      actions={<Pill>{accounts.data.length} accounts</Pill>}
-    >
+    <Panel title="Tracked accounts">
       <AccountOverview accounts={accounts.data} points={balances.data.points} />
     </Panel>
   );
@@ -424,34 +567,21 @@ const updateDateFormat = new Intl.DateTimeFormat("en-DK", {
   timeStyle: "short",
 });
 
-function LastUpdated({
-  value,
-  prefix = false,
-}: {
-  readonly value: string | null;
-  readonly prefix?: boolean;
-}): React.JSX.Element {
+function LastUpdated({ value }: { readonly value: string | null }): React.JSX.Element {
   if (value === null) {
     return (
       <Box component="span" aria-label="Last data import unavailable" color="text.secondary">
-        {prefix ? "Updated unavailable" : "—"}
+        —
       </Box>
     );
   }
   const formatted = updateDateFormat.format(new Date(value));
   return (
     <time dateTime={value} aria-label={`Last data import ${formatted}`}>
-      {prefix ? `Updated ${formatted}` : formatted}
+      {formatted}
     </time>
   );
 }
-
-// ``balance_changed_on`` is a calendar date (YYYY-MM-DD); format in UTC so the
-// day never shifts with the viewer's timezone.
-const balanceChangedFormat = new Intl.DateTimeFormat("en-DK", {
-  dateStyle: "medium",
-  timeZone: "UTC",
-});
 
 function BalanceChanged({ value }: { readonly value: string | null }): React.JSX.Element {
   if (value === null) {
@@ -461,7 +591,7 @@ function BalanceChanged({ value }: { readonly value: string | null }): React.JSX
       </Box>
     );
   }
-  const formatted = balanceChangedFormat.format(new Date(`${value}T00:00:00Z`));
+  const formatted = formatCalendarDate(value);
   return (
     <time dateTime={value} aria-label={`Balance last changed ${formatted}`}>
       {formatted}
@@ -517,153 +647,180 @@ function DeltaValue({
   );
 }
 
+// Shared by the column header and every row so balances align in one column.
+const accountRowColumns = "minmax(0, 1fr) auto 1.25rem";
+
+const ellipsis = {
+  display: "block",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+} as const;
+
 export function AccountOverview({ accounts, points }: AccountOverviewProps): React.JSX.Element {
   const snapshots = useMemo(() => accountBalanceSnapshots(points), [points]);
 
   return (
-    <Box
-      component="section"
-      role="list"
-      aria-label="Tracked accounts"
-      sx={{
-        display: "grid",
-        gap: 1.25,
-        gridTemplateColumns: {
-          xs: "1fr",
-          sm: "repeat(2, minmax(0, 1fr))",
-          xl: "repeat(3, minmax(0, 1fr))",
-        },
-        mt: 1.5,
-      }}
-    >
-      {accounts.map((account) => {
-        const snapshot = snapshots.get(account.account_id);
-        return <AccountCard key={account.account_id} account={account} snapshot={snapshot} />;
-      })}
-    </Box>
+    <>
+      <Box
+        aria-hidden="true"
+        sx={{
+          display: "grid",
+          gridTemplateColumns: accountRowColumns,
+          columnGap: 1.5,
+          px: 1,
+          pb: 0.75,
+          borderBottom: "1px solid",
+          borderColor: "divider",
+          color: "text.secondary",
+          fontSize: "0.78rem",
+          fontWeight: 600,
+          letterSpacing: "0.05em",
+          textTransform: "uppercase",
+        }}
+      >
+        <span>Account</span>
+        <Box component="span" sx={{ textAlign: "right" }}>
+          Balance · 1-month change
+        </Box>
+      </Box>
+      <Box
+        component="ul"
+        // Explicit role: Safari drops list semantics once list-style is removed.
+        role="list"
+        aria-label="Tracked accounts"
+        sx={{ listStyle: "none", m: 0, p: 0 }}
+      >
+        {accounts.map((account) => (
+          <AccountRow
+            key={account.account_id}
+            account={account}
+            snapshot={snapshots.get(account.account_id)}
+          />
+        ))}
+      </Box>
+    </>
   );
 }
 
-function AccountCard({
+/** One aligned account row; identifiers and freshness sit behind a native
+ * disclosure so the list scans as names and balances first. */
+function AccountRow({
   account,
   snapshot,
 }: {
   readonly account: AccountSummary;
   readonly snapshot: AccountBalanceSnapshot | undefined;
 }): React.JSX.Element {
+  const meta = [account.provider, account.kind, account.entity_name]
+    .filter((part) => part !== "")
+    .join(" · ");
+
   return (
-    <Paper
-      component="article"
-      role="listitem"
-      variant="outlined"
-      sx={{
-        display: "flex",
-        flexDirection: "column",
-        gap: 1.25,
-        minWidth: 0,
-        p: 1.5,
-        borderRadius: 3,
-        bgcolor: "background.default",
-        backgroundImage: (theme) =>
-          `linear-gradient(135deg, color-mix(in srgb, ${theme.palette.primary.main} 7%, transparent), transparent 52%)`,
-        boxShadow: "none",
-      }}
+    <Box
+      component="li"
+      sx={{ borderBottom: "1px solid", borderColor: "divider", "&:last-of-type": { border: 0 } }}
     >
-      <Stack direction="row" spacing={1.5} sx={{ justifyContent: "space-between", minWidth: 0 }}>
-        <Box sx={{ minWidth: 0 }}>
-          <Typography
-            component="h3"
-            title={account.name}
-            sx={{
-              fontSize: "0.95rem",
-              fontWeight: 700,
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {account.name}
-          </Typography>
-          <Typography
-            title={account.provider}
+      <Box component="details" sx={{ "&[open] .accountChevron": { transform: "rotate(90deg)" } }}>
+        {/* <summary> only permits phrasing content, so every inner box is a span. */}
+        <Box
+          component="summary"
+          sx={{
+            display: "grid",
+            gridTemplateColumns: accountRowColumns,
+            columnGap: 1.5,
+            alignItems: "center",
+            minHeight: "2.75rem",
+            px: 1,
+            py: 1.25,
+            borderRadius: 2,
+            cursor: "pointer",
+            listStyle: "none",
+            "&::-webkit-details-marker": { display: "none" },
+            "&:hover": { bgcolor: "action.hover" },
+            "&:focus-visible": {
+              outline: "2px solid",
+              outlineColor: "primary.main",
+              outlineOffset: "-2px",
+            },
+          }}
+        >
+          <Box component="span" sx={{ minWidth: 0 }}>
+            <Box component="span" title={account.name} sx={{ ...ellipsis, fontWeight: 600 }}>
+              {account.name}
+            </Box>
+            <Box
+              component="span"
+              title={meta}
+              sx={{ ...ellipsis, color: "text.secondary", fontSize: "0.8rem" }}
+            >
+              {meta}
+            </Box>
+          </Box>
+          <Box component="span" sx={{ textAlign: "right" }}>
+            <Box
+              component="span"
+              title={snapshot ? `Balance as of ${snapshot.asOf}` : undefined}
+              sx={{ display: "block", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}
+            >
+              {balanceLabel(snapshot, account.currency)}
+            </Box>
+            <Box component="span" sx={{ display: "block", fontSize: "0.8rem" }}>
+              <DeltaValue snapshot={snapshot} currencyCode={account.currency} />
+            </Box>
+          </Box>
+          <LineIcon
+            name="right"
+            className="accountChevron"
+            aria-hidden="true"
             sx={{
               color: "text.secondary",
-              fontSize: "0.78rem",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
+              fontSize: "1.1rem",
+              "@media (prefers-reduced-motion: no-preference)": {
+                transition: "transform 160ms cubic-bezier(0.16, 1, 0.3, 1)",
+              },
             }}
-          >
-            {account.provider}
-          </Typography>
+          />
         </Box>
-        <Box sx={{ flexShrink: 0, textAlign: "right" }}>
-          <Typography
-            title={snapshot ? `Balance as of ${snapshot.asOf}` : undefined}
-            sx={{ fontWeight: 800, fontVariantNumeric: "tabular-nums", lineHeight: 1.25 }}
-          >
-            {balanceLabel(snapshot, account.currency)}
-          </Typography>
-          <Typography component="div" sx={{ fontSize: "0.82rem", lineHeight: 1.25 }}>
-            <DeltaValue snapshot={snapshot} currencyCode={account.currency} />
-          </Typography>
-        </Box>
-      </Stack>
-
-      <Stack direction="row" spacing={0.75} useFlexGap sx={{ flexWrap: "wrap" }}>
-        <Chip size="small" label={account.entity_name} variant="outlined" />
-        <Chip size="small" label={account.kind} variant="outlined" />
-        <Chip size="small" label={account.currency} variant="outlined" />
-      </Stack>
-
-      <Box
-        component="dl"
-        sx={{
-          display: "grid",
-          gridTemplateColumns: "auto minmax(0, 1fr)",
-          columnGap: 1,
-          rowGap: 0.45,
-          color: "text.secondary",
-          fontSize: "0.76rem",
-          m: 0,
-          mt: "auto",
-          "& dt": {
-            // Informative labels, not disabled controls — use the same
-            // secondary-text token as the surrounding <dl> so they stay
-            // readable in the light theme too (review finding, #292).
-            color: "text.secondary",
-            fontWeight: 700,
-            letterSpacing: "0.04em",
-            textTransform: "uppercase",
-          },
-          "& dd": {
+        <Box
+          component="dl"
+          sx={{
+            display: "grid",
+            gridTemplateColumns: "auto minmax(0, 1fr)",
+            columnGap: 2,
+            rowGap: 0.5,
             m: 0,
-            minWidth: 0,
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            whiteSpace: "nowrap",
-          },
-        }}
-      >
-        <Box component="dt">IBAN</Box>
-        <Box component="dd" className="mono">
-          {account.iban_masked === "" ? (
-            <Box component="span" aria-label="IBAN not applicable">
-              —
-            </Box>
-          ) : (
-            account.iban_masked
-          )}
-        </Box>
-        <Box component="dt">Freshness</Box>
-        <Box component="dd">
-          <LastUpdated value={account.last_updated_at} prefix />
-        </Box>
-        <Box component="dt">Changed</Box>
-        <Box component="dd">
-          <BalanceChanged value={account.balance_changed_on} />
+            px: 1,
+            pb: 1.5,
+            fontSize: "0.8rem",
+            "& dt": { color: "text.secondary" },
+            "& dd": { m: 0, minWidth: 0, overflowWrap: "anywhere" },
+            // The global .mono class shrinks to 0.85em, too small at this size.
+            "& .mono": { fontSize: "inherit" },
+          }}
+        >
+          <dt>IBAN</dt>
+          <Box component="dd" className="mono">
+            {account.iban_masked === "" ? (
+              <Box component="span" aria-label="IBAN not applicable">
+                —
+              </Box>
+            ) : (
+              account.iban_masked
+            )}
+          </Box>
+          <dt>Currency</dt>
+          <dd>{account.currency}</dd>
+          <dt>Last import</dt>
+          <dd>
+            <LastUpdated value={account.last_updated_at} />
+          </dd>
+          <dt>Balance changed</dt>
+          <dd>
+            <BalanceChanged value={account.balance_changed_on} />
+          </dd>
         </Box>
       </Box>
-    </Paper>
+    </Box>
   );
 }

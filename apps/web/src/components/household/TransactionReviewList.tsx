@@ -1,5 +1,4 @@
 import { useMemo, useState } from "react";
-import SearchOutlinedIcon from "@mui/icons-material/SearchOutlined";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Checkbox from "@mui/material/Checkbox";
@@ -21,6 +20,7 @@ import { flattenHouseholdCategories } from "../../household/categories";
 import { formatHouseholdSourceAmount } from "../../household/money";
 import type { HouseholdCategory, ReviewTransaction } from "../../household/types";
 import { EmptyState, Pill, SegmentedControl, TableScroll } from "../primitives";
+import { LineIcon } from "../LineIcon";
 import type { SegmentedOption } from "../primitives";
 
 type ReviewStateFilter = "all" | "unclassified" | "needs_review";
@@ -118,7 +118,7 @@ export function TransactionReviewList({
             setInternalSearch(next);
             onSearchChange?.(next);
           }}
-          slotProps={{ input: { startAdornment: <SearchOutlinedIcon fontSize="small" /> } }}
+          slotProps={{ input: { startAdornment: <LineIcon name="search" /> } }}
           sx={{ width: { xs: "100%", sm: 320 } }}
         />
         <SegmentedControl

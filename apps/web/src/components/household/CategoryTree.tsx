@@ -1,8 +1,4 @@
 import { useState } from "react";
-import AddOutlinedIcon from "@mui/icons-material/AddOutlined";
-import ArchiveOutlinedIcon from "@mui/icons-material/ArchiveOutlined";
-import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
-import DriveFileMoveOutlinedIcon from "@mui/icons-material/DriveFileMoveOutlined";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import IconButton from "@mui/material/IconButton";
@@ -10,6 +6,7 @@ import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 
 import type { HouseholdCategory } from "../../household/types";
+import { LineIcon } from "../LineIcon";
 
 type CategoryTreeProps = {
   readonly categories: readonly HouseholdCategory[];
@@ -43,14 +40,14 @@ export function CategoryTree({
           <>
             <Button
               size="small"
-              startIcon={<AddOutlinedIcon />}
+              startIcon={<LineIcon name="add" />}
               onClick={() => onCreateRoot("expense")}
             >
               Add expense category
             </Button>
             <Button
               size="small"
-              startIcon={<AddOutlinedIcon />}
+              startIcon={<LineIcon name="add" />}
               onClick={() => onCreateRoot("income")}
             >
               Add income category
@@ -147,9 +144,11 @@ function CategoryTreeItem({
               })
             }
           >
-            <Box component="span" aria-hidden="true">
-              {expanded ? "−" : "+"}
-            </Box>
+            <LineIcon
+              name="chevron"
+              aria-hidden="true"
+              sx={{ transform: expanded ? "rotate(90deg)" : undefined }}
+            />
           </IconButton>
         ) : (
           <Box aria-hidden="true" sx={{ width: 40, flexShrink: 0 }} />
@@ -170,7 +169,7 @@ function CategoryTreeItem({
             aria-label={`Add subcategory under ${category.label}`}
             onClick={() => onCreateChild(category.id)}
           >
-            <AddOutlinedIcon fontSize="small" />
+            <LineIcon name="add" />
           </IconButton>
         ) : null}
         {onRename !== undefined && !category.archived ? (
@@ -179,7 +178,7 @@ function CategoryTreeItem({
             aria-label={`Rename ${category.label}`}
             onClick={() => onRename(category)}
           >
-            <EditOutlinedIcon fontSize="small" />
+            <LineIcon name="edit" />
           </IconButton>
         ) : null}
         {onReparent !== undefined && !category.archived ? (
@@ -188,7 +187,7 @@ function CategoryTreeItem({
             aria-label={`Move ${category.label}`}
             onClick={() => onReparent(category)}
           >
-            <DriveFileMoveOutlinedIcon fontSize="small" />
+            <LineIcon name="move" />
           </IconButton>
         ) : null}
         {onArchive !== undefined && !category.archived ? (
@@ -197,7 +196,7 @@ function CategoryTreeItem({
             aria-label={`Archive ${category.label}`}
             onClick={() => onArchive(category)}
           >
-            <ArchiveOutlinedIcon fontSize="small" />
+            <LineIcon name="archive" />
           </IconButton>
         ) : null}
       </Stack>

@@ -1,7 +1,5 @@
-/** Shared presentational building blocks: EUR/DKK pairs, states, KPI cards,
- * panels, status chips, and segmented controls. Every page composes these
- * instead of hand-rolled markup so the Nordnet-inspired look stays
- * consistent (issue #271).
+/** Shared presentational building blocks for finance values, states, panels,
+ * status chips, and segmented controls.
  */
 
 import Alert from "@mui/material/Alert";
@@ -81,25 +79,22 @@ export function MetricCard({
   tone = "info",
 }: MetricCardProps): React.JSX.Element {
   return (
-    <Paper
+    <Box
       component="article"
-      variant="outlined"
       sx={{
-        px: 1.75,
-        py: 1.1,
-        minWidth: "9rem",
-        bgcolor: "background.default",
-        borderRadius: 2.5,
+        px: 0,
+        py: 1,
+        minWidth: { xs: "8rem", sm: "9rem" },
+        borderBottom: "1px solid",
+        borderColor: "divider",
       }}
     >
       <Box
         component="span"
         sx={{
           display: "block",
-          fontSize: "0.72rem",
-          fontWeight: 600,
-          letterSpacing: "0.06em",
-          textTransform: "uppercase",
+          fontSize: "0.8125rem",
+          fontWeight: 500,
           color: "text.secondary",
         }}
       >
@@ -107,8 +102,8 @@ export function MetricCard({
       </Box>
       <Box
         sx={{
-          fontSize: "1.05rem",
-          fontWeight: 700,
+          fontSize: "1rem",
+          fontWeight: 600,
           color: tonePalette[tone].text,
           fontVariantNumeric: "tabular-nums",
         }}
@@ -120,7 +115,7 @@ export function MetricCard({
           {detail}
         </Box>
       ) : null}
-    </Paper>
+    </Box>
   );
 }
 
@@ -138,7 +133,7 @@ export function LoadingState({ label }: { readonly label: string }): React.JSX.E
         alignItems: "center",
         border: "1px dashed",
         borderColor: "divider",
-        borderRadius: 3,
+        borderRadius: 1.5,
         bgcolor: "background.paper",
         color: "text.secondary",
         p: 3,
@@ -184,7 +179,7 @@ export function ErrorState({ label, error, onRetry }: ErrorStateProps): React.JS
           </Button>
         ) : undefined
       }
-      sx={{ borderRadius: 3 }}
+      sx={{ borderRadius: 1.5 }}
     >
       <Box component="strong" sx={{ display: "block" }}>
         Could not load {label}.
@@ -207,7 +202,7 @@ export function EmptyState({ label }: { readonly label: string }): React.JSX.Ele
       sx={{
         border: "1px dashed",
         borderColor: "divider",
-        borderRadius: 3,
+        borderRadius: 1.5,
         bgcolor: "background.paper",
         color: "text.secondary",
         p: 3,
@@ -230,7 +225,7 @@ type PageHeaderProps = {
 export function PageHeader({ title, description, badge }: PageHeaderProps): React.JSX.Element {
   return (
     <Box component="section" sx={{ mb: 0.5 }}>
-      <Typography component="h1" variant="h4" sx={{ fontWeight: 700, mb: 0.5 }}>
+      <Typography component="h1" variant="h4" sx={{ fontWeight: 600, mb: 0.5 }}>
         {title}
       </Typography>
       {description !== undefined ? (
@@ -257,9 +252,13 @@ export function Panel({ eyebrow, title, actions, children }: PanelProps): React.
       component="section"
       variant="outlined"
       sx={{
-        p: { xs: 1.75, sm: 2.25 },
-        borderRadius: 3.5,
-        bgcolor: "background.paper",
+        p: 0,
+        pb: 1.5,
+        border: 0,
+        borderBottom: "1px solid",
+        borderRadius: 0,
+        borderColor: "divider",
+        bgcolor: "background.default",
         // Prevent intrinsic content (e.g. a segmented control row) from
         // pushing this panel wider than its grid/flex track, which would
         // otherwise cause horizontal page overflow on narrow viewports.
@@ -273,29 +272,23 @@ export function Panel({ eyebrow, title, actions, children }: PanelProps): React.
           alignItems: "flex-start",
           justifyContent: "space-between",
           gap: 1.5,
-          mb: 1.5,
+          mb: 1.25,
         }}
       >
         <Box>
-          {eyebrow !== undefined ? (
-            <Box
-              component="p"
-              sx={{
-                m: 0,
-                mb: 0.25,
-                fontSize: "0.72rem",
-                fontWeight: 600,
-                letterSpacing: "0.08em",
-                textTransform: "uppercase",
-                color: "text.secondary",
-              }}
-            >
-              {eyebrow}
-            </Box>
-          ) : null}
-          <Typography component="h2" sx={{ m: 0, fontSize: "1.15rem", fontWeight: 700 }}>
+          <Typography component="h2" sx={{ m: 0, fontSize: "1.0625rem", fontWeight: 600 }}>
             {title}
           </Typography>
+          {eyebrow !== undefined ? (
+            <Typography
+              component="p"
+              variant="body2"
+              color="text.secondary"
+              sx={{ m: 0, mt: 0.25 }}
+            >
+              {eyebrow}
+            </Typography>
+          ) : null}
         </Box>
         {actions !== undefined ? <Box>{actions}</Box> : null}
       </Stack>

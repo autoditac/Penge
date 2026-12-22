@@ -1,7 +1,4 @@
 import { useMemo } from "react";
-import AccountBalanceWalletOutlinedIcon from "@mui/icons-material/AccountBalanceWalletOutlined";
-import ArrowDownwardOutlinedIcon from "@mui/icons-material/ArrowDownwardOutlined";
-import ArrowUpwardOutlinedIcon from "@mui/icons-material/ArrowUpwardOutlined";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
@@ -17,6 +14,7 @@ import type { EChartOption } from "../EChart";
 import { EChart } from "../EChart";
 import { HouseholdFilters } from "./HouseholdFilters";
 import { ReportingMoneyPair } from "./ReportingMoneyPair";
+import { LineIcon } from "../LineIcon";
 import {
   EmptyState,
   ErrorState,
@@ -456,9 +454,9 @@ function CategoryRollupTable({
                   size="small"
                   icon={
                     category.kind === "income" ? (
-                      <ArrowUpwardOutlinedIcon />
+                      <LineIcon name="income" />
                     ) : (
-                      <ArrowDownwardOutlinedIcon />
+                      <LineIcon name="expense" />
                     )
                   }
                   label={category.kind}
@@ -551,7 +549,7 @@ function CoverageNotice({
         <Typography color="text.secondary">{secondaryText}</Typography>
         <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: "wrap" }}>
           <Chip
-            icon={<AccountBalanceWalletOutlinedIcon />}
+            icon={<LineIcon name="wallet" />}
             label={`${coverage.includedTransactionCount} included of ${coverage.bankTransactionCount} bank transactions`}
             variant="outlined"
           />

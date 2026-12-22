@@ -11,11 +11,14 @@
 
 import { useEffect } from "react";
 import Button from "@mui/material/Button";
+import IconButton from "@mui/material/IconButton";
 import LinearProgress from "@mui/material/LinearProgress";
 import Stack from "@mui/material/Stack";
+import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 
 import { useTriggerMetaRefresh } from "../api/queries";
+import { LineIcon } from "./LineIcon";
 import { useNotify } from "./Notifications";
 
 export function MetaRefreshButton({
@@ -38,8 +41,34 @@ export function MetaRefreshButton({
     }
   }, [refresh.isError, refresh.error, notify]);
 
+  if (compact) {
+    const label = refresh.isPending ? "Refreshing analytics" : "Refresh analytics";
+    return (
+      <Stack sx={{ position: "relative" }} aria-live="polite">
+        <Tooltip title={label}>
+          <span>
+            <IconButton
+              aria-label={label}
+              color="inherit"
+              disabled={refresh.isPending}
+              onClick={() => refresh.mutate()}
+            >
+              <LineIcon name="refresh" />
+            </IconButton>
+          </span>
+        </Tooltip>
+        {refresh.isPending ? (
+          <LinearProgress
+            aria-label="Building and validating marts"
+            sx={{ position: "absolute", bottom: 0, width: "100%", height: 2 }}
+          />
+        ) : null}
+      </Stack>
+    );
+  }
+
   return (
-    <Stack spacing={0.5} sx={{ minWidth: compact ? undefined : 176 }}>
+    <Stack spacing={0.5} sx={{ minWidth: 176 }}>
       <Button
         type="button"
         variant="outlined"
@@ -48,7 +77,7 @@ export function MetaRefreshButton({
         onClick={() => refresh.mutate()}
         sx={{ minHeight: "2.75rem", whiteSpace: "nowrap" }}
       >
-        {refresh.isPending ? "Refreshing…" : compact ? "Refresh" : "Refresh analytics"}
+        {refresh.isPending ? "Refreshing…" : "Refresh analytics"}
       </Button>
       {refresh.isPending ? (
         <Stack spacing={0.25} aria-live="polite">

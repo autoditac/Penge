@@ -364,7 +364,7 @@ def _get_or_create_account(
         matched = exact_matches[0]
     elif match_by_scheme and len(candidates) == 1:
         matched = candidates[0]
-    elif candidates:
+    elif match_by_scheme and candidates:
         raise ValueError(
             "Ambiguous PFA sub-policy match for this policy and scheme; refusing to merge accounts."
         )

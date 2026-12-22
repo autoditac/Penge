@@ -2327,6 +2327,8 @@
       
         
       
+        
+      
     
     
     
@@ -3781,6 +3783,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../decisions/0061-pfa-portal-observations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0061 Mit PFA observations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -4155,9 +4185,16 @@ written to the warehouse (upload → preview → fix/exclude rows → commit):</
 </tbody>
 </table>
 <p>Supported sources: <code>nordnet_transactions</code> and <code>nordnet_holdings</code> (UTF-16 CSV),
-<code>growney</code> (Depotauszug PDF), <code>pfa</code> (Pensionsoversigt PDF), and
-<code>manual_balances</code> (JSON).
-Nordnet holdings use the original account/date filename and require an
+<code>growney</code> (Depotauszug PDF), <code>pfa</code> (annual or Mit PFA portal PDF), and
+<code>manual_balances</code> (JSON).</p>
+<p><a href="../connectors/pfa/">PFA</a> stages <code>scheme</code> rows for annual statements,
+<code>product</code> rows for Opsparingsoversigt, or a single <code>policy_summary</code> for
+Opsparingsregnskab. Review and edit decimal amounts as strings.
+<code>counts.pfa_summaries</code> reports non-additive policy observations separately
+from transactions and holdings (zero for other imports).
+Mixing product totals and underlying fund snapshots for the same policy
+and pension type returns <code>409</code> and leaves the session staged.</p>
+<p>Nordnet holdings use the original account/date filename and require an
 account in the configured YAML.
 Stage transactions first when a holding has no prior account-scoped instrument
 history; an unmapped holding blocks the entire commit with <code>409</code> rather than

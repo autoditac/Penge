@@ -78,7 +78,7 @@
     <div data-md-component="skip">
       
         
-        <a href="#pfa-pensionsoversigt" class="md-skip">
+        <a href="#pfa-pension-statements" class="md-skip">
           Skip to content
         </a>
       
@@ -703,10 +703,21 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#what-gets-ingested" class="md-nav__link">
+  <a href="#which-mit-pfa-view-to-import" class="md-nav__link">
     <span class="md-ellipsis">
       
-        What gets ingested
+        Which Mit PFA view to import
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#annual-pensionsoversigt" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Annual Pensionsoversigt
       
     </span>
   </a>
@@ -2468,6 +2479,8 @@
       
         
       
+        
+      
     
     
     
@@ -3922,6 +3935,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0061-pfa-portal-observations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0061 Mit PFA observations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -4010,10 +4051,21 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#what-gets-ingested" class="md-nav__link">
+  <a href="#which-mit-pfa-view-to-import" class="md-nav__link">
     <span class="md-ellipsis">
       
-        What gets ingested
+        Which Mit PFA view to import
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#annual-pensionsoversigt" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Annual Pensionsoversigt
       
     </span>
   </a>
@@ -4128,20 +4180,75 @@
   
 
 
-<h1 id="pfa-pensionsoversigt">PFA Pensionsoversigt<a class="headerlink" href="#pfa-pensionsoversigt" title="Permanent link">&para;</a></h1>
+<h1 id="pfa-pension-statements">PFA pension statements<a class="headerlink" href="#pfa-pension-statements" title="Permanent link">&para;</a></h1>
 <p>Provider slug: <code>pfa</code>.
 Account kinds: <code>aldersopsparing</code>, <code>ratepension</code>, <code>livrente</code> (one
 account per scheme on the policy).
 Account currency: <code>DKK</code>.
-Source format: <strong>PDF</strong> (the annual <em>Pensionsoversigt</em> mailed by
-PFA).</p>
+Source format: <strong>PDF</strong> (annual <em>Pensionsoversigt</em> or a printout from Mit PFA).</p>
 <p>PFA's customer portal does not expose a stable export endpoint
 that covers historical scheme-level balances, contributions and
-PAL-skat. The annual <em>Pensionsoversigt</em> PDF is the source of
-record customers actually receive, so the connector targets it
-directly. Both pdfplumber (text-embedded PDFs) and a Tesseract
+PAL-skat. Download the annual statement or open one of the savings
+views in Mit PFA and print it to PDF. Both pdfplumber (text-embedded PDFs) and a Tesseract
 OCR fallback (scanned image-only PDFs) are supported.</p>
-<h2 id="what-gets-ingested">What gets ingested<a class="headerlink" href="#what-gets-ingested" title="Permanent link">&para;</a></h2>
+<h2 id="which-mit-pfa-view-to-import">Which Mit PFA view to import<a class="headerlink" href="#which-mit-pfa-view-to-import" title="Permanent link">&para;</a></h2>
+<p>For current pension balances, choose <strong>Opsparingsoversigt</strong> with the
+<strong>Opsparing per produkt</strong> table. For policy-wide year-to-date information,
+choose <strong>Opsparingsregnskab</strong>. The portal may give both PDFs the same filename.
+Use <strong>Imports</strong> with automatic detection, check the date and rows, and assign
+the owner before committing. Explicitly selecting PFA uses the same parser.</p>
+<table>
+<thead>
+<tr>
+<th>Mit PFA section</th>
+<th>Penge target</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Pensionsordning</code>, <code>Opsparing pr.</code></td>
+<td>Policy number and observation date</td>
+</tr>
+<tr>
+<td><code>Opsparing per produkt</code></td>
+<td>One <code>holding_snapshot</code> per product in DKK, quantity one, ticker <code>PFA:PRODUCT:&lt;KIND&gt;</code></td>
+</tr>
+<tr>
+<td><code>Samlet værdi af opsparing</code> at start and end</td>
+<td>Opening and closing balances in <code>pfa_policy_summary</code></td>
+</tr>
+<tr>
+<td><code>Indbetaling</code>, <code>Arbejdsmarkedsbidrag</code>, insurance, administration, other items and return</td>
+<td>Signed cumulative policy figures, <strong>not</strong> product transactions</td>
+</tr>
+<tr>
+<td><code>Ikke afregnet pensionsafkastskat</code>, pending discount</td>
+<td>Informational fields only, not tax paid or a credited rebate</td>
+</tr>
+</tbody>
+</table>
+<p><code>Livsvarig livspension</code> maps to <code>livrente</code>. Product balances must add up to
+<code>I alt</code> within 0.01 DKK. The signed policy movements must independently
+reconcile opening to closing within the same tolerance. Values are not
+adjusted to force a match. The rounded cover value and <code>Opsparing per koncept</code>
+are not additional assets. The two views can show different totals on the same date.</p>
+<p>Reimporting the same observation updates it. Never sum policy summaries
+across dates or add them to the portfolio. A policy summary alone does not
+change net worth. If a product already has annual fund-level holdings,
+continue using that breakdown: mixing the two representations for the same
+policy and product is rejected in either order, including historical imports.
+Product totals contain no product-level cash flows: they remain in net worth,
+but return factors are unavailable for affected accounts and aggregate scopes
+while those balances are present.</p>
+<p>A complete product overview replaces the stored product set for a correction
+on the same observation date; an omitted product is set to zero for that date.
+If any product row is excluded during review, this reconciliation is disabled
+so the excluded row is not mistaken for a closure. An omission on a later
+observation date does not close a product: its last known balance remains
+carried forward rather than being zeroed automatically.
+If a layout or reconciliation fails, export the complete view again or use
+the annual statement instead. See <a href="../../decisions/0061-pfa-portal-observations/">ADR-0061</a>.</p>
+<h2 id="annual-pensionsoversigt">Annual Pensionsoversigt<a class="headerlink" href="#annual-pensionsoversigt" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
 <tr>
@@ -4173,9 +4280,13 @@ OCR fallback (scanned image-only PDFs) are supported.</p>
 </tbody>
 </table>
 <p>Each scheme on the policy becomes its own account. The
-<code>account.external_id</code> is <code>&lt;policy&gt;:&lt;scheme_kind&gt;:&lt;sub_policy_id&gt;</code>
-so a single PFA policy with three schemes yields three rows in
-<code>account</code> (and the loader's <code>LoadResult.accounts</code> reflects that).</p>
+<code>account.external_id</code> is <code>&lt;policy&gt;:&lt;scheme_kind&gt;:&lt;sub_policy_id&gt;</code> and keeps
+the spelling from the first import, so a single PFA policy with three schemes
+yields three rows in <code>account</code> (and the loader's <code>LoadResult.accounts</code>
+reflects that). Annual and portal imports match policy numbers after removing
+hyphens, preserving the existing account and transaction IDs. If multiple
+sub-policies make a scheme-level match ambiguous, the import is rejected
+rather than merged.</p>
 <h2 id="scheme-summary-mapping">Scheme summary mapping<a class="headerlink" href="#scheme-summary-mapping" title="Permanent link">&para;</a></h2>
 <p>Each non-zero line of the per-scheme financial summary is posted
 as one <code>transaction</code> row dated on <code>period_to</code> (or <code>as_of</code> when
@@ -4239,7 +4350,7 @@ percentages and DKK market values).</p>
 <p>PFA's PDF does not assign a transaction id and the
 financial-summary lines are aggregated across the whole
 statement period. The loader synthesises a stable id by
-hashing <code>(policy_number, scheme_kind, sub_policy_id, txn_kind,
+hashing <code>(stored_policy_number, scheme_kind, sub_policy_id, txn_kind,
 period_to, detail)</code> with sha256 and prefixing the first 16
 hex chars with <code>pfa:</code>. See <code>synthesize_external_id</code>
 in <code>penge.ingest.pfa.parser</code>. Re-running an ingest of the same

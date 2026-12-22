@@ -1301,6 +1301,10 @@
             "title": "Instruments",
             "type": "integer"
           },
+          "pfa_summaries": {
+            "title": "Pfa Summaries",
+            "type": "integer"
+          },
           "transactions": {
             "title": "Transactions",
             "type": "integer"
@@ -1311,7 +1315,8 @@
           "accounts",
           "instruments",
           "transactions",
-          "holding_snapshots"
+          "holding_snapshots",
+          "pfa_summaries"
         ],
         "title": "CommitCountsOut",
         "type": "object"
@@ -4237,7 +4242,7 @@
       },
       "ReturnsPoint": {
         "additionalProperties": false,
-        "description": "One scope-day row of ``mart_returns_daily``.\n\nThe return factor follows the start-of-day flow convention\n``end_mv / (begin_mv + net_flow)`` and is ``None`` on days without\ncapital at risk (ADR-0039).",
+        "description": "One scope-day row of ``mart_returns_daily``.\n\nThe return factor follows the start-of-day flow convention\n``end_mv / (begin_mv + net_flow)`` and is ``None`` on days without\ncapital at risk or when external cash flows are unknown (ADR-0039).",
         "properties": {
           "as_of": {
             "format": "date",

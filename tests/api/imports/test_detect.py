@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from reportlab.pdfgen.canvas import Canvas
+
 from penge.api.imports.detect import (
     SOURCE_GROWNEY,
     SOURCE_MANUAL_BALANCES,
@@ -66,6 +68,18 @@ def test_detects_growney_pdf() -> None:
 
 def test_detects_pfa_pdf() -> None:
     assert detect_source(PFA_PDF) == SOURCE_PFA
+
+
+def test_detects_portal_marker_on_later_pdf_page(tmp_path: Path) -> None:
+    path = tmp_path / "portal.pdf"
+    pdf = Canvas(str(path))
+    pdf.drawString(30, 800, "Opsparingsoversigt")
+    pdf.drawString(30, 780, "Pensionsordning 12345678")
+    pdf.showPage()
+    pdf.drawString(30, 800, "KundeKapital")
+    pdf.save()
+
+    assert detect_source(path) == SOURCE_PFA
 
 
 def test_detects_manual_balances_json(tmp_path: Path) -> None:

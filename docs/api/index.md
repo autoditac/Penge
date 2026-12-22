@@ -111,8 +111,17 @@ written to the warehouse (upload → preview → fix/exclude rows → commit):
 | `DELETE /imports/{id}`                    | Discard the session and delete the stored upload              |
 
 Supported sources: `nordnet_transactions` and `nordnet_holdings` (UTF-16 CSV),
-`growney` (Depotauszug PDF), `pfa` (Pensionsoversigt PDF), and
+`growney` (Depotauszug PDF), `pfa` (annual or Mit PFA portal PDF), and
 `manual_balances` (JSON).
+
+[PFA](../connectors/pfa.md) stages `scheme` rows for annual statements,
+`product` rows for Opsparingsoversigt, or a single `policy_summary` for
+Opsparingsregnskab. Review and edit decimal amounts as strings.
+`counts.pfa_summaries` reports non-additive policy observations separately
+from transactions and holdings (zero for other imports).
+Mixing product totals and underlying fund snapshots for the same policy
+and pension type returns `409` and leaves the session staged.
+
 Nordnet holdings use the original account/date filename and require an
 account in the configured YAML.
 Stage transactions first when a holding has no prior account-scoped instrument

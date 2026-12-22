@@ -452,11 +452,13 @@ def commit_import(
         engine, session.id, store.SESSION_STATUS_COMMITTED, committed=True
     )
     log.info(
-        "import session committed: id=%s source=%s transactions=%d holding_snapshots=%d",
+        "import session committed: id=%s source=%s transactions=%d holding_snapshots=%d "
+        "pfa_summaries=%d",
         committed.id,
         committed.source,
         counts.transactions,
         counts.holding_snapshots,
+        counts.pfa_summaries,
     )
     return CommitResponse(
         session=_session_out(committed, _row_counts(rows)),
@@ -466,6 +468,7 @@ def commit_import(
             instruments=counts.instruments,
             transactions=counts.transactions,
             holding_snapshots=counts.holding_snapshots,
+            pfa_summaries=counts.pfa_summaries,
         ),
     )
 

@@ -40,13 +40,13 @@ def _database_url() -> str:
 def _build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="penge-pfa",
-        description="Load PFA Pensionsoversigt PDFs into Postgres.",
+        description="Load PFA annual or Mit PFA portal PDFs into Postgres.",
     )
     p.add_argument(
         "pdf",
         nargs="+",
         metavar="PDF",
-        help="PFA Pensionsoversigt PDF (one or more).",
+        help="Pensionsoversigt, Opsparingsoversigt or Opsparingsregnskab PDF (one or more).",
     )
     p.add_argument(
         "--entity-name",
@@ -80,12 +80,13 @@ def main(argv: list[str] | None = None) -> int:
         allow_ocr=not args.no_ocr,
     )
     log.info(
-        "loaded entities=%d accounts=%d instruments=%d transactions=%d holdings=%d",
+        "loaded entities=%d accounts=%d instruments=%d transactions=%d holdings=%d summaries=%d",
         result.entities,
         result.accounts,
         result.instruments,
         result.transactions,
         result.holding_snapshots,
+        result.policy_summaries,
     )
     return 0
 

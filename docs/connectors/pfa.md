@@ -1,33 +1,75 @@
-# PFA Pensionsoversigt
+# PFA pension statements
 
 Provider slug: `pfa`.
 Account kinds: `aldersopsparing`, `ratepension`, `livrente` (one
 account per scheme on the policy).
 Account currency: `DKK`.
-Source format: **PDF** (the annual *Pensionsoversigt* mailed by
-PFA).
+Source format: **PDF** (annual _Pensionsoversigt_ or a printout from Mit PFA).
 
 PFA's customer portal does not expose a stable export endpoint
 that covers historical scheme-level balances, contributions and
-PAL-skat. The annual *Pensionsoversigt* PDF is the source of
-record customers actually receive, so the connector targets it
-directly. Both pdfplumber (text-embedded PDFs) and a Tesseract
+PAL-skat. Download the annual statement or open one of the savings
+views in Mit PFA and print it to PDF. Both pdfplumber (text-embedded PDFs) and a Tesseract
 OCR fallback (scanned image-only PDFs) are supported.
 
-## What gets ingested
+## Which Mit PFA view to import
 
-| PFA section | Penge target |
-|---|---|
-| `Policenr.: …` header | identifies the policy (used for `account.external_id`) |
-| `Opgjort pr. …` header | `holding_snapshot.as_of` |
-| `Optjeningsperiode: … - …` header | `period_from`, `period_to` (used as `transaction.value_date`) |
-| Per-scheme summary table (`Aldersopsparing` / `Ratepension` / `Livsvarig livrente`) | one `account` + summary `transaction` rows |
-| Per-scheme `Investeringsprofil` table | `holding_snapshot` rows + synthesised `instrument` rows (one per fund name) |
+For current pension balances, choose **Opsparingsoversigt** with the
+**Opsparing per produkt** table. For policy-wide year-to-date information,
+choose **Opsparingsregnskab**. The portal may give both PDFs the same filename.
+Use **Imports** with automatic detection, check the date and rows, and assign
+the owner before committing. Explicitly selecting PFA uses the same parser.
+
+| Mit PFA section                                                                          | Penge target                                                                         |
+| ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `Pensionsordning`, `Opsparing pr.`                                                       | Policy number and observation date                                                   |
+| `Opsparing per produkt`                                                                  | One `holding_snapshot` per product in DKK, quantity one, ticker `PFA:PRODUCT:<KIND>` |
+| `Samlet værdi af opsparing` at start and end                                             | Opening and closing balances in `pfa_policy_summary`                                 |
+| `Indbetaling`, `Arbejdsmarkedsbidrag`, insurance, administration, other items and return | Signed cumulative policy figures, **not** product transactions                       |
+| `Ikke afregnet pensionsafkastskat`, pending discount                                     | Informational fields only, not tax paid or a credited rebate                         |
+
+`Livsvarig livspension` maps to `livrente`. Product balances must add up to
+`I alt` within 0.01 DKK. The signed policy movements must independently
+reconcile opening to closing within the same tolerance. Values are not
+adjusted to force a match. The rounded cover value and `Opsparing per koncept`
+are not additional assets. The two views can show different totals on the same date.
+
+Reimporting the same observation updates it. Never sum policy summaries
+across dates or add them to the portfolio. A policy summary alone does not
+change net worth. If a product already has annual fund-level holdings,
+continue using that breakdown: mixing the two representations for the same
+policy and product is rejected in either order, including historical imports.
+Product totals contain no product-level cash flows: they remain in net worth,
+but return factors are unavailable for affected accounts and aggregate scopes
+while those balances are present.
+
+A complete product overview replaces the stored product set for a correction
+on the same observation date; an omitted product is set to zero for that date.
+If any product row is excluded during review, this reconciliation is disabled
+so the excluded row is not mistaken for a closure. An omission on a later
+observation date does not close a product: its last known balance remains
+carried forward rather than being zeroed automatically.
+If a layout or reconciliation fails, export the complete view again or use
+the annual statement instead. See [ADR-0061](../decisions/0061-pfa-portal-observations.md).
+
+## Annual Pensionsoversigt
+
+| PFA section                                                                         | Penge target                                                                |
+| ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `Policenr.: …` header                                                               | identifies the policy (used for `account.external_id`)                      |
+| `Opgjort pr. …` header                                                              | `holding_snapshot.as_of`                                                    |
+| `Optjeningsperiode: … - …` header                                                   | `period_from`, `period_to` (used as `transaction.value_date`)               |
+| Per-scheme summary table (`Aldersopsparing` / `Ratepension` / `Livsvarig livrente`) | one `account` + summary `transaction` rows                                  |
+| Per-scheme `Investeringsprofil` table                                               | `holding_snapshot` rows + synthesised `instrument` rows (one per fund name) |
 
 Each scheme on the policy becomes its own account. The
-`account.external_id` is `<policy>:<scheme_kind>:<sub_policy_id>`
-so a single PFA policy with three schemes yields three rows in
-`account` (and the loader's `LoadResult.accounts` reflects that).
+`account.external_id` is `<policy>:<scheme_kind>:<sub_policy_id>` and keeps
+the spelling from the first import, so a single PFA policy with three schemes
+yields three rows in `account` (and the loader's `LoadResult.accounts`
+reflects that). Annual and portal imports match policy numbers after removing
+hyphens, preserving the existing account and transaction IDs. If multiple
+sub-policies make a scheme-level match ambiguous, the import is rejected
+rather than merged.
 
 ## Scheme summary mapping
 
@@ -35,13 +77,13 @@ Each non-zero line of the per-scheme financial summary is posted
 as one `transaction` row dated on `period_to` (or `as_of` when
 `period_to` is missing from the statement):
 
-| PFA label | Penge `transaction.kind` | Sign |
-|---|---|---|
-| `Indbetaling - Arbejdsgiver` / `…firma` | `deposit` (description: `Contribution (employer)`) | positive |
-| `Indbetaling - Privat` / `Egen indbetaling` | `deposit` (description: `Contribution (employee)`) | positive |
-| `Afkast` | `dividend` (description: `Investment return`) | as printed |
-| `Omkostninger` / `Gebyr` / `Administration` | `fee` (description: `Fees (Omkostninger)`) | negated to negative |
-| `PAL-skat` / `Pensionsafkastskat` | `tax` (description: `PAL-skat`) | negated to negative |
+| PFA label                                   | Penge `transaction.kind`                           | Sign                |
+| ------------------------------------------- | -------------------------------------------------- | ------------------- |
+| `Indbetaling - Arbejdsgiver` / `…firma`     | `deposit` (description: `Contribution (employer)`) | positive            |
+| `Indbetaling - Privat` / `Egen indbetaling` | `deposit` (description: `Contribution (employee)`) | positive            |
+| `Afkast`                                    | `dividend` (description: `Investment return`)      | as printed          |
+| `Omkostninger` / `Gebyr` / `Administration` | `fee` (description: `Fees (Omkostninger)`)         | negated to negative |
+| `PAL-skat` / `Pensionsafkastskat`           | `tax` (description: `PAL-skat`)                    | negated to negative |
 
 `Primo` and `Ultimo` (opening / closing balances) are not posted
 as transactions — they are reconciliation reference points only.
@@ -76,7 +118,7 @@ percentages and DKK market values).
 PFA's PDF does not assign a transaction id and the
 financial-summary lines are aggregated across the whole
 statement period. The loader synthesises a stable id by
-hashing `(policy_number, scheme_kind, sub_policy_id, txn_kind,
+hashing `(stored_policy_number, scheme_kind, sub_policy_id, txn_kind,
 period_to, detail)` with sha256 and prefixing the first 16
 hex chars with `pfa:`. See `synthesize_external_id`
 in `penge.ingest.pfa.parser`. Re-running an ingest of the same

@@ -41,6 +41,23 @@ describe("rowBadge", () => {
   });
 
   describe("rowSummary", () => {
+    it("distinguishes a PFA product balance from a non-additive policy summary", () => {
+      expect(
+        rowSummary({
+          kind: "product",
+          payload: { scheme_kind: "livrente", balance_dkk: "250.01" },
+          issues: [],
+        }),
+      ).toBe("livrente · 250.01 DKK");
+      expect(
+        rowSummary({
+          kind: "policy_summary",
+          payload: { closing_balance_dkk: "485.98" },
+          issues: [],
+        }),
+      ).toBe("Policy balance: 485.98 DKK · For reference only, not added to holdings");
+    });
+
     it("shows the market value when reviewing a Nordnet holding", () => {
       expect(
         rowSummary({

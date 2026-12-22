@@ -45,6 +45,7 @@ from penge.ingest.pfa.models import (
     ParsedPensionsoversigt,
     ParsedScheme,
 )
+from penge.ingest.pfa.portal import is_portal_statement, parse_portal
 
 if TYPE_CHECKING:
     pass
@@ -435,7 +436,7 @@ def parse_pensionsoversigt(
     *,
     allow_ocr: bool = True,
 ) -> ParsedPensionsoversigt:
-    """Open *pdf_path* and return a fully parsed Pensionsoversigt.
+    """Parse an annual Pensionsoversigt or a Mit PFA portal PDF.
 
     When pdfplumber returns less than ``_MIN_EMBEDDED_TEXT_LEN``
     characters of embedded text and ``allow_ocr=True``, the
@@ -452,6 +453,8 @@ def parse_pensionsoversigt(
         text, tables = _extract_text_and_tables_via_ocr(pdf_path)
         extracted_via = "ocr"
 
+    if is_portal_statement(text):
+        return parse_portal(text, extracted_via)
     policy_number, as_of, period_from, period_to = _parse_metadata(text)
     schemes = _build_schemes(tables)
     return ParsedPensionsoversigt(

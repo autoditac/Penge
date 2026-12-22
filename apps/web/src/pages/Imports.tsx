@@ -263,6 +263,8 @@ function ReviewPanel({ sessionId, state, dispatch }: ReviewPanelProps): React.JS
 
   const session = sessionQuery.data;
   const holdingsSession = session.source === "nordnet_holdings";
+  const pfaKind = session.source === "pfa" ? session.rows[0]?.kind : undefined;
+  const pfaPortal = pfaKind === "product" || pfaKind === "policy_summary";
   const committing = state.step === "review" && state.busy;
   const discarding = discard.isPending;
   const busy = committing || discarding;
@@ -316,7 +318,9 @@ function ReviewPanel({ sessionId, state, dispatch }: ReviewPanelProps): React.JS
         onSuccess: (response) => {
           dispatch({ type: "COMMIT_SUCCEEDED", counts: response.counts });
           notify(
-            `Committed ${String(response.counts.transactions)} transactions and ${String(response.counts.holding_snapshots)} holding snapshots.`,
+            response.counts.pfa_summaries > 0
+              ? "Saved the PFA policy summary. Holdings and transactions are unchanged."
+              : `Committed ${String(response.counts.transactions)} transactions and ${String(response.counts.holding_snapshots)} holding snapshots.`,
             "success",
           );
         },
@@ -368,7 +372,13 @@ function ReviewPanel({ sessionId, state, dispatch }: ReviewPanelProps): React.JS
           cannot be matched to an existing ISIN, import its transactions first.
         </p>
       )}
-      {session.status === "staged" && !holdingsSession && (
+      {pfaPortal && (
+        <p className="supporting">
+          {pfaKind === "product" ? "Product balances" : "Policy summary"} as of{" "}
+          {String(session.params["as_of"])}.
+        </p>
+      )}
+      {session.status === "staged" && !holdingsSession && !pfaPortal && (
         <div className="suggestionControls">
           <button
             type="button"
@@ -459,7 +469,9 @@ function ReviewPanel({ sessionId, state, dispatch }: ReviewPanelProps): React.JS
         >
           {committing
             ? "Committing…"
-            : `Commit ${String(session.row_counts.total - session.row_counts.excluded)} rows`}
+            : pfaKind === "policy_summary"
+              ? "Save policy summary"
+              : `Commit ${String(session.row_counts.total - session.row_counts.excluded)} rows`}
         </Button>
         <Button variant="outlined" onClick={onDiscard} disabled={busy} sx={{ minHeight: 44 }}>
           {discarding ? "Discarding…" : "Discard session"}
@@ -582,7 +594,7 @@ function RowEntry({
     <>
       <tr className={row.excluded ? "rowExcluded" : undefined}>
         <td className="num">{row.row_index}</td>
-        <td>{row.kind}</td>
+        <td>{row.kind === "policy_summary" ? "Policy summary" : row.kind}</td>
         <td>
           <span className={`badge tone-${badge.tone}`}>{badge.label}</span>
           {row.edited && <span className="badge tone-info">edited</span>}
@@ -740,6 +752,22 @@ function DonePanel({ state, dispatch }: StepProps): React.JSX.Element {
     return <></>;
   }
   const counts = state.counts;
+  const importAnother = (
+    <Button variant="contained" onClick={() => dispatch({ type: "RESET" })} sx={{ minHeight: 44 }}>
+      Import another file
+    </Button>
+  );
+  if (counts.pfa_summaries > 0) {
+    return (
+      <Panel title="PFA policy summary saved">
+        <p className="supporting">
+          These year-to-date figures are for reference only. To update your pension balances, import
+          the Opsparingsoversigt showing savings by product.
+        </p>
+        {importAnother}
+      </Panel>
+    );
+  }
   return (
     <Panel
       eyebrow="Step 3"
@@ -759,15 +787,7 @@ function DonePanel({ state, dispatch }: StepProps): React.JSX.Element {
       </p>
       <Box sx={{ mt: 2 }}>
         <MetaRefreshButton />
-        <Button
-          variant="contained"
-          onClick={() => {
-            dispatch({ type: "RESET" });
-          }}
-          sx={{ minHeight: 44 }}
-        >
-          Import another file
-        </Button>
+        {importAnother}
       </Box>
     </Panel>
   );

@@ -1,5 +1,8 @@
 """PFA pension ingest connector.
 
+Mit PFA exports provide either product totals or a policy-wide
+summary, distinct from the annual scheme statements below.
+
 PFA Pension is a Danish pension provider. Account holders receive
 periodic *Pensionsoversigt* (pension overview) PDFs that summarise:
 
@@ -46,6 +49,8 @@ from penge.ingest.pfa.models import (
     ParsedContribution,
     ParsedHolding,
     ParsedPensionsoversigt,
+    ParsedPolicySummary,
+    ParsedProduct,
     ParsedScheme,
 )
 from penge.ingest.pfa.parser import (
@@ -69,6 +74,8 @@ __all__ = [
     "ParsedContribution",
     "ParsedHolding",
     "ParsedPensionsoversigt",
+    "ParsedPolicySummary",
+    "ParsedProduct",
     "ParsedScheme",
     "load_files",
     "load_records",

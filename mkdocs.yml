@@ -161,6 +161,7 @@ nav:
       - "ADR-0058 Local Copilot SDK financial analysis over Penge MCP": decisions/0058-local-copilot-sdk-financial-analysis.md
       - "ADR-0059 Self-hosted Copilot SDK chat container": decisions/0059-self-hosted-copilot-sdk-chat-container.md
       - "ADR-0060 Default-first household categorization": decisions/0060-default-first-household-categorization.md
+      - "ADR-0061 Mit PFA observations": decisions/0061-pfa-portal-observations.md
   - Privacy: privacy.md
   - Terms: terms.md
 

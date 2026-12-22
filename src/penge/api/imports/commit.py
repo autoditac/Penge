@@ -47,6 +47,7 @@ class CommitCounts:
     instruments: int
     transactions: int
     holding_snapshots: int
+    pfa_summaries: int = 0
 
 
 def _report_writes(
@@ -60,6 +61,7 @@ def _report_writes(
             + counts.instruments
             + counts.transactions
             + counts.holding_snapshots
+            + counts.pfa_summaries
         )
 
 
@@ -229,25 +231,37 @@ def _commit_pfa(
     rows: Sequence[RowRecord],
     *,
     entity_name: str | None,
+    reconcile_products: bool,
     on_write: Callable[[int], None] | None,
 ) -> CommitCounts:
     from penge.ingest.pfa.loader import load_records
     from penge.ingest.pfa.models import ParsedPensionsoversigt
 
     resolved_entity = _require_entity_name(session, entity_name)
+    summaries = [r.payload for r in rows if r.kind == staging.ROW_KIND_POLICY_SUMMARY]
+    if len(summaries) > 1:
+        raise ImportCommitError("Expected a single PFA policy summary")
     statement = ParsedPensionsoversigt.model_validate(
         {
             **session.params,
             "schemes": [r.payload for r in rows if r.kind == staging.ROW_KIND_SCHEME],
+            "products": [r.payload for r in rows if r.kind == staging.ROW_KIND_PRODUCT],
+            "policy_summary": summaries[0] if summaries else None,
         }
     )
-    result = load_records(engine, statements=[statement], entity_name=resolved_entity)
+    result = load_records(
+        engine,
+        statements=[statement],
+        entity_name=resolved_entity,
+        reconcile_products=reconcile_products,
+    )
     counts = CommitCounts(
         entities=result.entities,
         accounts=result.accounts,
         instruments=result.instruments,
         transactions=result.transactions,
         holding_snapshots=result.holding_snapshots,
+        pfa_summaries=result.policy_summaries,
     )
     _report_writes(counts, on_write)
     return counts
@@ -336,6 +350,9 @@ def commit_session(
                 session,
                 included,
                 entity_name=entity_name,
+                reconcile_products=not any(
+                    row.kind == staging.ROW_KIND_PRODUCT and row.excluded for row in rows
+                ),
                 on_write=on_write,
             )
         if session.source == SOURCE_MANUAL_BALANCES:

@@ -138,6 +138,7 @@ class CommitCountsOut(_Frozen):
     instruments: int
     transactions: int
     holding_snapshots: int
+    pfa_summaries: int
 
 
 class CommitResponse(_Frozen):

@@ -68,7 +68,11 @@ date and thereafter, only imported positions count, even if the imported
 balance is zero or a newer manual estimate exists. Neither source is deleted.
 A policy summary alone does not switch sources.
 The handover date is excluded from account, household and affected asset-class
-return factors because the reporting source changes on that date.
+return factors when at least one non-null manual valuation predates the first
+imported valuation; a source switch is not investment performance. PFA
+transactions before the first imported valuation and manual-account
+transactions on or after it are excluded from return flows. Discarded manual
+snapshots do not extend the reporting date spine.
 See [ADR-0063](../decisions/0063-pfa-manual-history.md).
 
 ## Annual Pensionsoversigt

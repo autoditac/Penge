@@ -33,7 +33,11 @@
 --     those balances are present; the balances still contribute to net worth.
 --   - A linked manual-to-PFA source handover also makes the account,
 --     household, and affected asset-class factors NULL on the handover date.
---     The reporting position changes source on that date, not investor return.
+--     This applies only when a manual valuation predates the first imported
+--     valuation; a source switch is not investment return.
+--   - Flows on linked accounts are restricted to the same manual/PFA source
+--     windows as positions. Imported PFA flows before the first valuation and
+--     manual flows on or after it have no matching reporting position.
 --   - asset_class: instrument-linked transactions move value between
 --     the instrument's class and the account's *attribution class*
 --     (the cash class when the account has a cash position, else the
@@ -95,6 +99,38 @@ unknown_flow_positions as (
         and p.mv_acct_ccy > 0
 ),
 
+pfa_source_windows as (
+    select
+        l.manual_id as account_id,
+        l.first_pfa_date as until_date,
+        null::date as from_date
+    from {{ source('raw', 'pfa_account_links') }} as l
+
+    union all
+
+    select
+        l.pfa_id as account_id,
+        null::date as until_date,
+        l.first_pfa_date as from_date
+    from {{ source('raw', 'pfa_account_links') }} as l
+),
+
+pfa_handover as (
+    select
+        l.manual_id,
+        l.pfa_id,
+        l.first_pfa_date
+    from {{ source('raw', 'pfa_account_links') }} as l
+    where exists (
+        select 1
+        from {{ source('raw', 'holding_snapshot') }} as h
+        where
+            h.account_id = l.manual_id
+            and h.as_of < l.first_pfa_date
+            and h.market_value is not null
+    )
+),
+
 unavailable_scopes as (
     select
         'account' as scope,
@@ -124,7 +160,7 @@ unavailable_scopes as (
         'account' as scope,
         l.pfa_id::text as scope_key,
         l.first_pfa_date as as_of
-    from {{ source('raw', 'pfa_account_links') }} as l
+    from pfa_handover as l
 
     union
 
@@ -132,7 +168,7 @@ unavailable_scopes as (
         'asset_class' as scope,
         i.kind as scope_key,
         l.first_pfa_date as as_of
-    from {{ source('raw', 'pfa_account_links') }} as l
+    from pfa_handover as l
     inner join {{ source('raw', 'holding_snapshot') }} as h
         on l.manual_id = h.account_id and l.first_pfa_date > h.as_of
     inner join {{ source('raw', 'instrument') }} as i on h.instrument_id = i.id
@@ -143,7 +179,7 @@ unavailable_scopes as (
         'asset_class' as scope,
         i.kind as scope_key,
         l.first_pfa_date as as_of
-    from {{ source('raw', 'pfa_account_links') }} as l
+    from pfa_handover as l
     inner join {{ source('raw', 'holding_snapshot') }} as h
         on l.pfa_id = h.account_id and l.first_pfa_date = h.as_of
     inner join {{ source('raw', 'instrument') }} as i on h.instrument_id = i.id
@@ -154,7 +190,7 @@ unavailable_scopes as (
         'household' as scope,
         'household' as scope_key,
         l.first_pfa_date as as_of
-    from {{ source('raw', 'pfa_account_links') }} as l
+    from pfa_handover as l
 ),
 
 flows_raw as (
@@ -168,6 +204,23 @@ flows_raw as (
     left join {{ source('raw', 'instrument') }} as i
         on t.instrument_id = i.id
     where t.amount is not null
+),
+
+flows_in_source_window as (
+    select
+        f.account_id,
+        f.kind,
+        f.amount,
+        f.instrument_kind,
+        f.as_of
+    from flows_raw as f
+    left join pfa_source_windows as w on f.account_id = w.account_id
+    where
+        w.account_id is null
+        or (
+            (w.until_date is null or f.as_of < w.until_date)
+            and (w.from_date is null or f.as_of >= w.from_date)
+        )
 ),
 
 flows_fx as (
@@ -193,7 +246,7 @@ flows_fx as (
                 end, 0
             )
         )::numeric(20, 4) as amount_eur
-    from flows_raw as f
+    from flows_in_source_window as f
     inner join {{ source('raw', 'account') }} as a on f.account_id = a.id
 ),
 

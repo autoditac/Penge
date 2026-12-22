@@ -4,8 +4,8 @@
 -- account currency, EUR, and DKK.
 --
 -- Mechanics (extracted from `mart_net_worth_daily`, see ADR-0039):
---   1. Build a daily date spine spanning the active range of
---      `raw.holding_snapshot` (min..max as_of).
+--   1. Apply linked PFA source windows to snapshots, then build a daily
+--      date spine spanning the remaining active range.
 --   2. For each (account, instrument) pair ever observed, forward-fill
 --      the most recent `market_value` snapshot at-or-before each spine
 --      date. Days before the first snapshot of a pair carry 0. Cash is
@@ -22,28 +22,8 @@
 -- See issue #205 and ADR-0039.
 
 with
-date_bounds as (
-    select
-        min(as_of) as min_d,
-        max(as_of) as max_d
-    from {{ source('raw', 'holding_snapshot') }}
-),
-
-date_spine as (
-    select generate_series(min_d, max_d, interval '1 day')::date as as_of
-    from date_bounds
-),
-
-account_instrument as (
-    select distinct
-        account_id,
-        instrument_id
-    from {{ source('raw', 'holding_snapshot') }}
-),
-
--- Use one reporting account across the handover. Cut off the manual
--- positions themselves, not just their snapshots: otherwise forward-fill
--- would keep adding their last values to the imported holdings forever.
+-- Use one reporting account across the handover. Apply source windows
+-- before the date bounds so discarded snapshots cannot extend the spine.
 pfa_windows as (
     select
         l.manual_id as source_id,
@@ -62,21 +42,53 @@ pfa_windows as (
     from {{ source('raw', 'pfa_account_links') }} as l
 ),
 
+active_snapshots as (
+    select
+        hs.account_id,
+        hs.instrument_id,
+        hs.as_of,
+        hs.market_value
+    from {{ source('raw', 'holding_snapshot') }} as hs
+    left join pfa_windows as w on hs.account_id = w.source_id
+    where
+        (w.until_date is null or hs.as_of < w.until_date)
+        and (w.from_date is null or hs.as_of >= w.from_date)
+),
+
+date_bounds as (
+    select
+        min(as_of) as min_d,
+        max(as_of) as max_d
+    from active_snapshots
+),
+
+date_spine as (
+    select generate_series(min_d, max_d, interval '1 day')::date as as_of
+    from date_bounds
+),
+
+account_instrument as (
+    select distinct
+        account_id,
+        instrument_id
+    from active_snapshots
+),
+
 panel as (
     select
-        coalesce(w.pfa_id, ai.account_id) as account_id,
         ai.instrument_id,
         ds.as_of,
         (
             select hs.market_value
-            from {{ source('raw', 'holding_snapshot') }} as hs
+            from active_snapshots as hs
             where
                 hs.account_id = ai.account_id
                 and hs.instrument_id = ai.instrument_id
                 and hs.as_of <= ds.as_of
             order by hs.as_of desc
             limit 1
-        ) as market_value
+        ) as market_value,
+        coalesce(w.pfa_id, ai.account_id) as account_id
     from account_instrument as ai
     left join pfa_windows as w on ai.account_id = w.source_id
     cross join date_spine as ds

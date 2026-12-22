@@ -6,6 +6,9 @@ from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
+import pytest
+
+from penge.api import data
 from penge.api.routes import _currency_summary
 
 if TYPE_CHECKING:
@@ -35,6 +38,36 @@ class TestNetWorth:
         assert day_one["balance_eur"] == "1500.0000"
         assert day_one["balance_dkk"] == "11190.0000"
         assert day_two["balance_eur"] == "1010.0000"
+
+    def test_group_total_preserves_missing_eur_coverage(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def partial_total(
+            *,
+            since: date,
+            until: date,
+            account_id: str | None,
+            entity_id: str | None,
+            limit: int,
+            offset: int,
+        ) -> tuple[list[dict[str, object]], int]:
+            return [
+                {
+                    "as_of": date(2026, 6, 1),
+                    "balance_eur": None,
+                    "balance_dkk": Decimal("746.0000"),
+                }
+            ], 1
+
+        monkeypatch.setattr(data, "fetch_net_worth_total", partial_total)
+        body = client.get(
+            "/net-worth/daily",
+            params={"since": "2026-06-01", "until": "2026-06-01", "group": "total"},
+        ).json()
+
+        assert body["points"] == [
+            {"as_of": "2026-06-01", "balance_eur": None, "balance_dkk": "746.0000"}
+        ]
 
     def test_account_filter(self, client: TestClient) -> None:
         body = client.get(

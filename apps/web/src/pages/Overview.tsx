@@ -50,7 +50,6 @@ import {
   calendarMonthsAgo,
   latestNetWorth,
   netWorthSeries,
-  netWorthTotalsWithEurCoverage,
   periodChange,
 } from "../transforms";
 import type {
@@ -113,40 +112,30 @@ export function OverviewPage(): React.JSX.Element {
 function NetWorthSection(): React.JSX.Element {
   const today = isoDate(new Date());
   const netWorth = useNetWorthTotal({ since: calendarMonthsAgo(today, 12), until: today });
-  const accountHistory = useOverviewAccountHistory();
   const { theme } = useThemeMode();
 
-  if (netWorth.isPending || accountHistory.isPending) {
+  if (netWorth.isPending) {
     return <LoadingState label="net worth" />;
   }
-  if (netWorth.isError || accountHistory.isError) {
-    const error =
-      netWorth.error ??
-      accountHistory.error ??
-      new Error("The household FX coverage query failed without providing error details.");
+  if (netWorth.isError) {
     return (
       <ErrorState
         label="net worth"
-        error={error}
+        error={netWorth.error}
         onRetry={() => {
           void netWorth.refetch();
-          void accountHistory.refetch();
         }}
       />
     );
   }
-  const coveredPoints = netWorthTotalsWithEurCoverage(
-    netWorth.data.points,
-    accountHistory.data.points,
-  );
-  const latest = latestNetWorth(coveredPoints);
+  const latest = latestNetWorth(netWorth.data.points);
   if (latest === null) {
     return <EmptyState label="net-worth history" />;
   }
 
   // Demo data is a fixed history, independent of the live query's date filters.
   const since = calendarMonthsAgo(latest.as_of, 12);
-  const points = coveredPoints.filter((point) => point.as_of >= since);
+  const points = netWorth.data.points.filter((point) => point.as_of >= since);
   const option = buildNetWorthOption(points, paletteTokens[theme]);
 
   return (
@@ -395,6 +384,9 @@ export function AllocationDonut({
           <Typography sx={{ color: "text.secondary", fontSize: "0.75rem" }}>EUR TOTAL</Typography>
         </Box>
       </Box>
+      <Typography variant="caption" color="text.secondary">
+        Total and shares include only balances with an EUR conversion.
+      </Typography>
       <TableScroll>
         <table className="dataTable" style={{ marginTop: 0 }}>
           <thead>

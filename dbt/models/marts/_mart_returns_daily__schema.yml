@@ -9,8 +9,10 @@ models:
       `factor = end_mv / (begin_mv + net_flow)`, NULL when no capital
       was at risk, when the end-of-day value itself is not positive
       (see issue #282), or when PFA product-total balances have unknown
-      product-level cash flows, or on the handover date of a linked
-      manual-to-PFA account. Account/household flows are deposits,
+      product-level cash flows, or on a linked PFA handover date when a
+      manual valuation predates the first imported valuation. Flows on
+      linked accounts are restricted to their active manual/PFA source
+      windows. Account/household flows are deposits,
       withdrawals, and (account only) internal transfers, so those
       returns are net of fees and taxes as recorded; asset-class flows
       move value between instrument classes and the account's
@@ -51,7 +53,8 @@ models:
           capital remained at day-end, e.g. a fully liquidated
           position or an overdrawn cash instrument; see issue #282), or
           when the scope includes a PFA product total without product-level
-          cash flows, or on a linked PFA source-handover date.
+          cash flows, or on a linked PFA source-handover date when a
+          manual valuation predates the first imported valuation.
           A factor of 1.01 is a +1% day.
       - name: begin_mv_dkk
         description: Previous day's end-of-day value in DKK.
@@ -64,4 +67,5 @@ models:
           Daily growth factor measured in DKK; NULL when the
           denominator is not positive, when `end_mv_dkk` itself is
           not positive, when product-level cash flows are unknown, or
-          on a linked PFA source-handover date (see `return_factor_eur`).
+          on a linked PFA source-handover date when a manual valuation
+          predates the first imported valuation (see `return_factor_eur`).

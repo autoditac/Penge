@@ -727,7 +727,7 @@ function AskPengeWorkbench({
                   borderRadius: 3,
                   p: 2,
                   background: "background.default",
-                  "& > .MuiStack-root > :not(:first-of-type)": {
+                  "& > .MuiStack-root > :not(:first-child)": {
                     display: evidenceCollapsed ? "none" : undefined,
                   },
                 }}

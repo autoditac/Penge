@@ -80,7 +80,7 @@ describe("Overview history", () => {
     expect(screen.getByText("1 Mar 2023")).toBeInTheDocument();
   });
 
-  it("excludes partial FX totals and calculates change only after the last incomplete day", () => {
+  it("keeps API-marked incomplete EUR totals as gaps and calculates change after recovery", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-04-29T12:00:00Z"));
     accountHistory.mockReturnValue({
@@ -95,7 +95,7 @@ describe("Overview history", () => {
     query.mockReturnValue({
       data: {
         points: [
-          point("2026-04-27", "750", "90"),
+          point("2026-04-27", "750", null),
           point("2026-04-28", "750", "100"),
           point("2026-04-29", "825", "110"),
         ],

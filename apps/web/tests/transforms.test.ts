@@ -20,7 +20,6 @@ import {
   monthOverMonthChange,
   monthlyCashflow,
   netWorthSeries,
-  netWorthTotalsWithEurCoverage,
   perAccountSeries,
   perKindSeries,
   periodChange,
@@ -40,51 +39,6 @@ describe("netWorthSeries", () => {
       ["2026-01-03", 1100],
     ]);
     expect(netWorthSeries(points, "EUR")).toHaveLength(3);
-  });
-});
-
-describe("netWorthTotalsWithEurCoverage", () => {
-  it("replaces partial headline totals with gaps only for non-zero unconverted accounts", () => {
-    const totals = [
-      { as_of: "2026-01-01", balance_eur: "100", balance_dkk: "746" },
-      { as_of: "2026-01-02", balance_eur: "200", balance_dkk: "1492" },
-      { as_of: "2026-01-03", balance_eur: "300", balance_dkk: "2238" },
-    ];
-    const accounts: NetWorthPoint[] = [
-      {
-        account_currency: "DKK",
-        account_id: "unconverted",
-        as_of: "2026-01-01",
-        balance_acct_ccy: "750",
-        balance_dkk: "750",
-        balance_eur: null,
-        entity_id: "person",
-      },
-      {
-        account_currency: "DKK",
-        account_id: "zero",
-        as_of: "2026-01-02",
-        balance_acct_ccy: "0",
-        balance_dkk: "0",
-        balance_eur: null,
-        entity_id: "person",
-      },
-      {
-        account_currency: "DKK",
-        account_id: "converted",
-        as_of: "2026-01-03",
-        balance_acct_ccy: "750",
-        balance_dkk: "750",
-        balance_eur: "100",
-        entity_id: "person",
-      },
-    ];
-
-    expect(netWorthTotalsWithEurCoverage(totals, accounts)).toEqual([
-      { ...totals[0], balance_eur: null },
-      totals[1],
-      totals[2],
-    ]);
   });
 });
 

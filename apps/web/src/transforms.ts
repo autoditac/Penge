@@ -95,23 +95,6 @@ export function netWorthSeries(
   return series;
 }
 
-/** Hide partial household EUR sums when a non-zero account lacks FX coverage. */
-export function netWorthTotalsWithEurCoverage(
-  totals: readonly NetWorthTotalPoint[],
-  accounts: readonly NetWorthPoint[],
-): NetWorthTotalPoint[] {
-  const incompleteDates = new Set(
-    accounts
-      .filter(
-        (point) => (parseDecimal(point.balance_acct_ccy) ?? 0) !== 0 && point.balance_eur === null,
-      )
-      .map((point) => point.as_of),
-  );
-  return totals.map((point) =>
-    incompleteDates.has(point.as_of) ? { ...point, balance_eur: null } : point,
-  );
-}
-
 export type AllocationDatum = {
   readonly name: string;
   readonly value: number;

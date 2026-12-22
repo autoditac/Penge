@@ -34,12 +34,14 @@ adapt to the available space, and tables keep their columns for comparison.
   missing EUR conversion is incomplete: its total is unavailable and the chart
   shows a gap. The percentage starts at the first complete EUR observation
   after the latest incomplete day, with its date shown. Gaps stay empty and
-  isolated observations remain visible. A missing latest EUR value, a zero
-  baseline or fewer than two observations leave the change unavailable.
+  isolated observations remain visible. The total and conversion coverage are
+  computed together from the same reporting snapshot. A missing latest EUR
+  value, a zero baseline or fewer than two observations leave the change unavailable.
   The total sits above the chart, followed by tracked accounts and then allocation.
   Allocation groups balances by reporting kind, currency or entity.
-  It pairs a slim donut (EUR total in the centre) with a
-  table that doubles as its legend: each category gets its own colour from
+  It pairs a slim donut (converted EUR total in the centre) with a
+  table that doubles as its legend. A caption states that totals and shares
+  include only balances with an EUR conversion. Each category gets its own colour from
   the 8-colour theme palette, and any categories beyond that are grouped as
   "Other". **Tracked accounts** defaults to EUR. Select **Account currency**
   to switch both balances and one-month changes to each account's own currency.

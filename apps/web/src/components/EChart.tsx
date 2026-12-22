@@ -12,6 +12,7 @@ import {
   DataZoomComponent,
   GridComponent,
   LegendComponent,
+  MarkPointComponent,
   TooltipComponent,
 } from "echarts/components";
 import { SVGRenderer } from "echarts/renderers";
@@ -23,6 +24,7 @@ import type {
   DataZoomComponentOption,
   GridComponentOption,
   LegendComponentOption,
+  MarkPointComponentOption,
   TooltipComponentOption,
 } from "echarts/components";
 
@@ -34,6 +36,7 @@ echarts.use([
   DataZoomComponent,
   GridComponent,
   LegendComponent,
+  MarkPointComponent,
   TooltipComponent,
   SVGRenderer,
 ]);
@@ -46,6 +49,7 @@ export type EChartOption = ComposeOption<
   | DataZoomComponentOption
   | GridComponentOption
   | LegendComponentOption
+  | MarkPointComponentOption
   | TooltipComponentOption
 >;
 

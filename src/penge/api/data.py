@@ -102,7 +102,12 @@ _NET_WORTH_COUNT_SQL = f"""
 _NET_WORTH_TOTAL_SQL = f"""
     select
         as_of,
-        sum(balance_eur) as balance_eur,
+        case
+            when count(*) filter (
+                where balance_acct_ccy <> 0 and balance_eur is null
+            ) = 0
+                then coalesce(sum(balance_eur), 0::numeric)
+        end as balance_eur,
         sum(balance_dkk) as balance_dkk
     from analytics_marts.mart_net_worth_daily
     {_SERIES_FILTER}

@@ -39,8 +39,11 @@ Use the PFA account ID for the entire reporting series. The directory keeps
 the published manual balance visible until the first refresh incorporates PFA.
 If both IDs appear in the published mart during refresh, retain metadata for
 both until the mart converges. Return factors for the account, household and
-affected asset classes are unavailable on the handover date; a source switch
-is not investment performance.
+affected asset classes are unavailable on the handover date only when a
+non-null manual valuation predates the first imported valuation; a source
+switch is not investment performance. Return flows follow the same source
+windows as positions, and discarded manual snapshots do not extend the
+reporting date spine.
 
 ## Consequences
 

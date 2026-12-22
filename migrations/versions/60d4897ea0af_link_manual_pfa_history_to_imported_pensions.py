@@ -34,7 +34,7 @@ def upgrade() -> None:
             from public.account as m
             inner join public.account as p
                 on p.entity_id = m.entity_id
-                and p.kind = m.kind
+                and (p.kind = m.kind or m.kind = 'cash')
                 and p.currency = m.currency
                 and replace(m.name, '-', '') = 'PFA ' || initcap(p.kind) || ' '
                     || replace(split_part(p.external_id, ':', 1), '-', '')

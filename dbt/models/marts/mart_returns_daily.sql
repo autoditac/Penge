@@ -31,6 +31,9 @@
 --   - PFA product-total snapshots have no product-level cash flows. Their
 --     account, asset-class, and household return factors are NULL while
 --     those balances are present; the balances still contribute to net worth.
+--   - A linked manual-to-PFA source handover also makes the account,
+--     household, and affected asset-class factors NULL on the handover date.
+--     The reporting position changes source on that date, not investor return.
 --   - asset_class: instrument-linked transactions move value between
 --     the instrument's class and the account's *attribution class*
 --     (the cash class when the account has a cash position, else the
@@ -114,6 +117,44 @@ unavailable_scopes as (
         'household' as scope_key,
         as_of
     from unknown_flow_positions
+
+    union
+
+    select
+        'account' as scope,
+        l.pfa_id::text as scope_key,
+        l.first_pfa_date as as_of
+    from {{ source('raw', 'pfa_account_links') }} as l
+
+    union
+
+    select
+        'asset_class' as scope,
+        i.kind as scope_key,
+        l.first_pfa_date as as_of
+    from {{ source('raw', 'pfa_account_links') }} as l
+    inner join {{ source('raw', 'holding_snapshot') }} as h
+        on l.manual_id = h.account_id and l.first_pfa_date > h.as_of
+    inner join {{ source('raw', 'instrument') }} as i on h.instrument_id = i.id
+
+    union
+
+    select
+        'asset_class' as scope,
+        i.kind as scope_key,
+        l.first_pfa_date as as_of
+    from {{ source('raw', 'pfa_account_links') }} as l
+    inner join {{ source('raw', 'holding_snapshot') }} as h
+        on l.pfa_id = h.account_id and l.first_pfa_date = h.as_of
+    inner join {{ source('raw', 'instrument') }} as i on h.instrument_id = i.id
+
+    union
+
+    select
+        'household' as scope,
+        'household' as scope_key,
+        l.first_pfa_date as as_of
+    from {{ source('raw', 'pfa_account_links') }} as l
 ),
 
 flows_raw as (

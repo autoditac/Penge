@@ -28,13 +28,19 @@ independently would add the estimate and the actual pension indefinitely.
 Choose option 1. A read-only database view links one manual account named
 `PFA <Scheme> <policy>` to one PFA account for the same owner, DKK currency,
 scheme and policy number, ignoring policy-number hyphens. Ambiguous matches
-remain separate, including multiple sub-policies of the same kind.
+remain separate, including multiple sub-policies of the same kind. Manually
+recorded balances are `cash` accounts, so the strict label-and-policy match
+accepts that account kind as well as a matching pension kind.
 
 The first imported non-null holding value, including zero, starts the PFA
 period. Before that day use the manual positions; from that day use only
 imported positions, even when someone later records another manual estimate.
 Use the PFA account ID for the entire reporting series. The directory keeps
 the published manual balance visible until the first refresh incorporates PFA.
+If both IDs appear in the published mart during refresh, retain metadata for
+both until the mart converges. Return factors for the account, household and
+affected asset classes are unavailable on the handover date; a source switch
+is not investment performance.
 
 ## Consequences
 

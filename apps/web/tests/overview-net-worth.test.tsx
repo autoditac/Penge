@@ -4,24 +4,39 @@
 import { screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { NetWorthTotalPoint } from "../src/api/schemas";
+import type { NetWorthPoint, NetWorthTotalPoint } from "../src/api/schemas";
 import type { EChartOption } from "../src/components/EChart";
 import { formatMoney } from "../src/money";
 import { renderWithTheme } from "./test-utils";
 
-const { query, chart } = vi.hoisted(() => ({
+const { query, chart, accountHistory } = vi.hoisted(() => ({
   query: vi.fn(),
   chart: vi.fn<(props: { option: EChartOption }) => null>(() => null),
+  accountHistory: vi.fn(),
 }));
 vi.mock("../src/api/queries", () => ({
   useNetWorthTotal: query,
   useAccounts: () => ({ data: [] }),
-  useAllNetWorthByAccount: () => ({ data: { points: [] } }),
+  useAllNetWorthByAccount: accountHistory,
   useAllocation: () => ({ data: { slices: [] } }),
 }));
 vi.mock("../src/components/EChart", () => ({ EChart: chart }));
 
 const { NetWorthSummary, OverviewPage } = await import("../src/pages/Overview");
+const accountPoint = (
+  accountId: string,
+  asOf: string,
+  balanceAcctCcy: string,
+  balanceEur: string | null,
+): NetWorthPoint => ({
+  account_currency: "DKK",
+  account_id: accountId,
+  as_of: asOf,
+  balance_acct_ccy: balanceAcctCcy,
+  balance_dkk: balanceAcctCcy,
+  balance_eur: balanceEur,
+  entity_id: "person",
+});
 
 // Testing Library collapses the non-breaking spaces Intl puts in currency strings.
 function money(value: number | null, currency: "DKK" | "EUR"): string {
@@ -40,6 +55,7 @@ describe("Overview history", () => {
   it("bounds the chart and change to the same twelve calendar months across leap years", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2024-03-01T00:01:00Z"));
+    accountHistory.mockReturnValue({ data: { points: [] } });
     query.mockReturnValue({
       data: {
         points: [
@@ -62,6 +78,42 @@ describe("Overview history", () => {
     ]);
     expect(screen.getByText(/^\+10\s?%$/)).toBeInTheDocument();
     expect(screen.getByText("1 Mar 2023")).toBeInTheDocument();
+  });
+
+  it("excludes partial FX totals and calculates change only after the last incomplete day", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-04-29T12:00:00Z"));
+    accountHistory.mockReturnValue({
+      data: {
+        points: [
+          accountPoint("dkk", "2026-04-27", "750", null),
+          accountPoint("dkk", "2026-04-28", "750", "100"),
+          accountPoint("dkk", "2026-04-29", "825", "110"),
+        ],
+      },
+    });
+    query.mockReturnValue({
+      data: {
+        points: [
+          point("2026-04-27", "750", "90"),
+          point("2026-04-28", "750", "100"),
+          point("2026-04-29", "825", "110"),
+        ],
+      },
+    });
+    renderWithTheme(<OverviewPage />);
+
+    expect(chart.mock.calls[0]?.[0].option.series).toMatchObject([
+      {
+        data: [
+          ["2026-04-27", null],
+          ["2026-04-28", 100],
+          ["2026-04-29", 110],
+        ],
+      },
+    ]);
+    expect(screen.getByText(money(110, "EUR"))).toBeInTheDocument();
+    expect(screen.getByText(/^\+10\s?%$/)).toBeInTheDocument();
   });
 });
 

@@ -50,6 +50,7 @@ import {
   calendarMonthsAgo,
   latestNetWorth,
   netWorthSeries,
+  netWorthTotalsWithEurCoverage,
   periodChange,
 } from "../transforms";
 import type {
@@ -112,30 +113,40 @@ export function OverviewPage(): React.JSX.Element {
 function NetWorthSection(): React.JSX.Element {
   const today = isoDate(new Date());
   const netWorth = useNetWorthTotal({ since: calendarMonthsAgo(today, 12), until: today });
+  const accountHistory = useOverviewAccountHistory();
   const { theme } = useThemeMode();
 
-  if (netWorth.isPending) {
+  if (netWorth.isPending || accountHistory.isPending) {
     return <LoadingState label="net worth" />;
   }
-  if (netWorth.isError) {
+  if (netWorth.isError || accountHistory.isError) {
+    const error =
+      netWorth.error ??
+      accountHistory.error ??
+      new Error("The household FX coverage query failed without providing error details.");
     return (
       <ErrorState
         label="net worth"
-        error={netWorth.error}
+        error={error}
         onRetry={() => {
           void netWorth.refetch();
+          void accountHistory.refetch();
         }}
       />
     );
   }
-  const latest = latestNetWorth(netWorth.data.points);
+  const coveredPoints = netWorthTotalsWithEurCoverage(
+    netWorth.data.points,
+    accountHistory.data.points,
+  );
+  const latest = latestNetWorth(coveredPoints);
   if (latest === null) {
     return <EmptyState label="net-worth history" />;
   }
 
   // Demo data is a fixed history, independent of the live query's date filters.
   const since = calendarMonthsAgo(latest.as_of, 12);
-  const points = netWorth.data.points.filter((point) => point.as_of >= since);
+  const points = coveredPoints.filter((point) => point.as_of >= since);
   const option = buildNetWorthOption(points, paletteTokens[theme]);
 
   return (
@@ -186,7 +197,23 @@ export function buildNetWorthOption(
       {
         name: "Net worth (EUR)",
         type: "line",
-        showSymbol: points.length === 1,
+        showSymbol: false,
+        connectNulls: false,
+        markPoint: {
+          symbol: "circle",
+          symbolSize: 8,
+          label: { show: false },
+          data: points.flatMap((point, index) => {
+            const value = parseDecimal(point.balance_eur);
+            const previous = points[index - 1];
+            const next = points[index + 1];
+            return value !== null &&
+              (previous === undefined || parseDecimal(previous.balance_eur) === null) &&
+              (next === undefined || parseDecimal(next.balance_eur) === null)
+              ? [{ name: point.as_of, coord: [point.as_of, value] }]
+              : [];
+          }),
+        },
         lineStyle: { width: 2 },
         data: points.map((point) => [point.as_of, parseDecimal(point.balance_eur)]),
         tooltip: { valueFormatter: (value) => formatMoney(parseDecimal(String(value)), "EUR") },
@@ -201,7 +228,8 @@ export function NetWorthSummary({
   readonly points: readonly NetWorthTotalPoint[];
 }): React.JSX.Element {
   const balance = parseDecimal(latestNetWorth(points)?.balance_eur ?? null);
-  const series = netWorthSeries(points, "EUR");
+  const lastIncomplete = points.findLastIndex((point) => parseDecimal(point.balance_eur) === null);
+  const series = netWorthSeries(points.slice(lastIncomplete + 1), "EUR");
   const change = balance === null || series.length < 2 ? null : periodChange(series);
   const since = series[0]?.[0] ?? null;
 
@@ -417,8 +445,7 @@ export function AllocationDonut({
 
 function AccountsSection(): React.JSX.Element {
   const accounts = useAccounts();
-  const historyParams = useMemo(() => ({ since: isoDaysAgo(400), limit: 10_000 }), []);
-  const balances = useAllNetWorthByAccount(historyParams);
+  const balances = useOverviewAccountHistory();
 
   if (accounts.isPending || balances.isPending) {
     return <LoadingState label="accounts" />;
@@ -444,6 +471,11 @@ function AccountsSection(): React.JSX.Element {
   }
 
   return <AccountOverview accounts={accounts.data} points={balances.data.points} />;
+}
+
+function useOverviewAccountHistory(): ReturnType<typeof useAllNetWorthByAccount> {
+  const params = useMemo(() => ({ since: isoDaysAgo(400), limit: 10_000 }), []);
+  return useAllNetWorthByAccount(params);
 }
 
 const accountCurrencyKey = "penge-webui-overview-account-currency";

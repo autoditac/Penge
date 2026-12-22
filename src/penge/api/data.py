@@ -692,14 +692,16 @@ _ACCOUNTS_SQL = """
     ),
     hidden_pensions as (
         -- Imports commit before the next analytics refresh. Keep the published
-        -- manual balance visible until the PFA series replaces it.
+        -- manual balance visible until the PFA series replaces it. During
+        -- refresh, both published identities retain their directory metadata.
         select case
-            when pfa.account_id is null and manual.account_id is not null then l.pfa_id
-            else l.manual_id
+            when manual.account_id is null then l.manual_id
+            else l.pfa_id
         end as account_id
         from pfa_account_links as l
         left join balance_changes as pfa on pfa.account_id = l.pfa_id::text
         left join balance_changes as manual on manual.account_id = l.manual_id::text
+        where pfa.account_id is null or manual.account_id is null
     )
     select
         a.id::text as account_id,

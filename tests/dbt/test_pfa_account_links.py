@@ -10,6 +10,8 @@ import pytest
 from sqlalchemy import text
 
 from penge.api import data
+from penge.manual.entries import BalanceEntry
+from penge.manual.service import record_cash_balance
 from tests.dbt.conftest import DB_URL, DBT_AVAILABLE, run_dbt
 
 if TYPE_CHECKING:
@@ -21,17 +23,43 @@ pytestmark = pytest.mark.skipif(
 
 
 def test_pfa_takes_over_manual_history_once(engine: Engine, _truncate: None) -> None:
-    with engine.begin() as conn:
-        owner = conn.scalar(
-            text("insert into entity (name, kind) values ('A', 'person') returning id")
+    for day, amount in [
+        (date(2026, 1, 1), Decimal("750")),
+        (date(2026, 1, 3), Decimal("800")),
+        (date(2026, 1, 4), Decimal("950")),
+    ]:
+        record_cash_balance(
+            engine,
+            BalanceEntry(
+                entity="A",
+                account_name="PFA Livrente 12-345-678",
+                currency="DKK",
+                as_of=day,
+                balance=amount,
+            ),
         )
+    for day in (date(2026, 1, 1), date(2026, 1, 3), date(2026, 1, 4)):
+        record_cash_balance(
+            engine,
+            BalanceEntry(
+                entity="A",
+                account_name="Checking",
+                currency="DKK",
+                as_of=day,
+                balance=Decimal("1000"),
+            ),
+        )
+
+    with engine.begin() as conn:
+        owner = conn.scalar(text("select id from entity where name = 'A'"))
         manual = conn.scalar(
             text(
-                "insert into account (entity_id, provider, name, kind, currency) "
-                "values (:owner, 'manual', 'PFA Livrente 12-345-678', 'livrente', 'DKK') "
-                "returning id"
-            ),
-            {"owner": owner},
+                "select id from account "
+                "where provider = 'manual' and name = 'PFA Livrente 12-345-678'"
+            )
+        )
+        checking = conn.scalar(
+            text("select id from account where provider = 'manual' and name = 'Checking'")
         )
         conn.execute(
             text(
@@ -39,24 +67,9 @@ def test_pfa_takes_over_manual_history_once(engine: Engine, _truncate: None) -> 
                 "values ('2026-01-01', 'EUR', 'DKK', 7.5)"
             )
         )
-        instrument = conn.scalar(
-            text(
-                "insert into instrument (name, kind, currency) "
-                "values ('Old', 'fund', 'DKK') returning id"
-            )
-        )
-        snapshot = text(
-            "insert into holding_snapshot "
-            "(account_id, instrument_id, as_of, quantity, market_value) "
-            "values (:account, :instrument, :day, 1, :amount)"
-        )
-        conn.execute(
-            snapshot,
-            [
-                {"account": manual, "instrument": instrument, "day": day, "amount": amount}
-                for day, amount in [("2026-01-01", 750), ("2026-01-03", 800), ("2026-01-04", 950)]
-            ],
-        )
+        assert owner is not None
+        assert manual is not None
+        assert checking is not None
 
     build = run_dbt("build", "--select", "mart_position_value_daily+")
     assert build.returncode == 0, build.stdout + build.stderr
@@ -77,29 +90,182 @@ def test_pfa_takes_over_manual_history_once(engine: Engine, _truncate: None) -> 
             )
         )
         conn.execute(
-            snapshot,
-            {"account": imported, "instrument": product, "day": "2026-01-03", "amount": 900},
+            text(
+                "insert into holding_snapshot "
+                "(account_id, instrument_id, as_of, quantity, market_value) "
+                "values (:account, :instrument, '2026-01-03', 1, 900)"
+            ),
+            {"account": imported, "instrument": product},
         )
         # A just-committed import is not yet represented in the published mart.
-        assert conn.execute(text(data._ACCOUNTS_SQL)).one().account_id == str(manual)
+        assert {row.account_id for row in conn.execute(text(data._ACCOUNTS_SQL))} == {
+            str(manual),
+            str(checking),
+        }
+        # Model a previously published mart that still contains both account IDs.
+        conn.execute(
+            text(
+                "insert into analytics_marts.mart_net_worth_daily "
+                "(entity_id, account_id, account_currency, as_of, balance_acct_ccy, "
+                "balance_eur, balance_dkk) "
+                "select entity_id, :imported, account_currency, as_of, balance_acct_ccy, "
+                "balance_eur, balance_dkk from analytics_marts.mart_net_worth_daily "
+                "where account_id = :manual and as_of = '2026-01-03'"
+            ),
+            {"imported": imported, "manual": manual},
+        )
+        assert {row.account_id for row in conn.execute(text(data._ACCOUNTS_SQL))} == {
+            str(manual),
+            str(imported),
+            str(checking),
+        }
 
     build = run_dbt("build", "--select", "mart_position_value_daily+")
     assert build.returncode == 0, build.stdout + build.stderr
     with engine.connect() as conn:
-        account = conn.execute(text(data._ACCOUNTS_SQL)).one()
+        accounts = conn.execute(text(data._ACCOUNTS_SQL)).all()
+        assert {row.account_id for row in accounts} == {str(imported), str(checking)}
+        account = next(row for row in accounts if row.account_id == str(imported))
         assert account.account_id == str(imported)
         assert account.balance_changed_on == date(2026, 1, 3)
         rows = conn.execute(
             text(
                 "select account_id, balance_dkk, balance_eur "
-                "from analytics_marts.mart_net_worth_daily order by as_of"
-            )
+                "from analytics_marts.mart_net_worth_daily "
+                "where account_id = :account order by as_of"
+            ),
+            {"account": imported},
         ).all()
         assert [tuple(row) for row in rows] == [(imported, 750, 100)] * 2 + [
             (imported, 900, 120)
         ] * 2
-        assert conn.execute(text(data._ALLOCATION_SQL)).one().balance_eur == Decimal("120")
-        assert conn.scalar(text("select count(*) from holding_snapshot")) == 4
+        returns = conn.execute(
+            text(
+                "select scope, scope_key, as_of, return_factor_eur, return_factor_dkk "
+                "from analytics_marts.mart_returns_daily "
+                "where as_of between '2026-01-02' and '2026-01-04'"
+            )
+        ).all()
+        factors = {(row.scope, row.scope_key, row.as_of): row for row in returns}
+        for key in [
+            ("account", str(imported)),
+            ("asset_class", "cash"),
+            ("asset_class", "fund"),
+            ("household", "household"),
+        ]:
+            handover = factors[(*key, date(2026, 1, 3))]
+            assert handover.return_factor_eur is None
+            assert handover.return_factor_dkk is None
+        for key in [
+            ("account", str(imported)),
+            ("asset_class", "cash"),
+            ("household", "household"),
+        ]:
+            before_handover = factors[(*key, date(2026, 1, 2))]
+            assert before_handover.return_factor_eur == Decimal("1")
+            assert before_handover.return_factor_dkk == Decimal("1")
+        for key in [
+            ("account", str(imported)),
+            ("asset_class", "fund"),
+            ("household", "household"),
+        ]:
+            after_handover = factors[(*key, date(2026, 1, 4))]
+            assert after_handover.return_factor_eur is None
+            assert after_handover.return_factor_dkk is None
+        after_handover_cash = factors[("asset_class", "cash", date(2026, 1, 4))]
+        assert after_handover_cash.return_factor_eur == Decimal("1")
+        assert after_handover_cash.return_factor_dkk == Decimal("1")
+        assert conn.scalar(text("select count(*) from holding_snapshot")) == 7
+
+
+def test_zero_valuation_handover_does_not_report_a_household_loss(
+    engine: Engine, _truncate: None
+) -> None:
+    for day, account_name, amount in [
+        (date(2026, 1, 1), "PFA Ratepension 98-765-432", Decimal("500")),
+        (date(2026, 1, 3), "PFA Ratepension 98-765-432", Decimal("600")),
+        (date(2026, 1, 1), "Checking", Decimal("1000")),
+        (date(2026, 1, 3), "Checking", Decimal("1000")),
+    ]:
+        record_cash_balance(
+            engine,
+            BalanceEntry(
+                entity="A",
+                account_name=account_name,
+                currency="DKK",
+                as_of=day,
+                balance=amount,
+            ),
+        )
+
+    with engine.begin() as conn:
+        owner = conn.scalar(text("select id from entity where name = 'A'"))
+        conn.execute(
+            text(
+                "insert into fx_rate (as_of, base_ccy, quote_ccy, rate) "
+                "values ('2026-01-01', 'EUR', 'DKK', 7.5)"
+            )
+        )
+        imported = conn.scalar(
+            text(
+                "insert into account (entity_id, provider, external_id, name, kind, currency) "
+                "values (:owner, 'pfa', '98765432:ratepension:1', "
+                "'PFA Ratepension 98765432', 'ratepension', 'DKK') returning id"
+            ),
+            {"owner": owner},
+        )
+        product = conn.scalar(
+            text(
+                "insert into instrument (name, kind, currency, ticker) "
+                "values ('Zero product', 'fund', 'DKK', 'PFA:PRODUCT:RATEPENSION') "
+                "returning id"
+            )
+        )
+        conn.execute(
+            text(
+                "insert into holding_snapshot "
+                "(account_id, instrument_id, as_of, quantity, market_value) "
+                "values (:account, :instrument, '2026-01-03', 1, 0)"
+            ),
+            {"account": imported, "instrument": product},
+        )
+        assert owner is not None
+        assert imported is not None
+        assert product is not None
+
+    build = run_dbt("build", "--select", "mart_position_value_daily+")
+    assert build.returncode == 0, build.stdout + build.stderr
+
+    with engine.connect() as conn:
+        household = conn.execute(
+            text(
+                "select begin_mv_dkk, end_mv_dkk, return_factor_dkk "
+                "from analytics_marts.mart_returns_daily "
+                "where scope = 'household' and as_of = '2026-01-03'"
+            )
+        ).one()
+        assert household.begin_mv_dkk == Decimal("1500")
+        assert household.end_mv_dkk == Decimal("1000")
+        assert household.return_factor_dkk is None
+
+        factors = {
+            (row.scope, row.scope_key): row
+            for row in conn.execute(
+                text(
+                    "select scope, scope_key, return_factor_eur, return_factor_dkk "
+                    "from analytics_marts.mart_returns_daily "
+                    "where as_of = '2026-01-03'"
+                )
+            )
+        }
+        for key in [
+            ("account", str(imported)),
+            ("asset_class", "cash"),
+            ("asset_class", "fund"),
+            ("household", "household"),
+        ]:
+            assert factors[key].return_factor_eur is None
+            assert factors[key].return_factor_dkk is None
 
 
 def test_pfa_requires_unique_owner_policy_and_scheme(engine: Engine, _truncate: None) -> None:

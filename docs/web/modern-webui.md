@@ -30,11 +30,13 @@ Page sections stay in one column at every screen size. Navigation and controls
 adapt to the available space, and tables keep their columns for comparison.
 
 - **Overview** — household net worth shows one EUR total and one EUR trend
-  for the last twelve calendar months. The percentage starts at the first
-  available EUR observation in that window, with its date shown. Gaps stay
-  empty; a missing latest EUR value, a zero baseline or fewer than two
-  observations leave the change unavailable. The total sits above the
-  chart, followed by tracked accounts and then allocation.
+  for the last twelve calendar months. A day with any non-zero account balance
+  missing EUR conversion is incomplete: its total is unavailable and the chart
+  shows a gap. The percentage starts at the first complete EUR observation
+  after the latest incomplete day, with its date shown. Gaps stay empty and
+  isolated observations remain visible. A missing latest EUR value, a zero
+  baseline or fewer than two observations leave the change unavailable.
+  The total sits above the chart, followed by tracked accounts and then allocation.
   Allocation groups balances by reporting kind, currency or entity.
   It pairs a slim donut (EUR total in the centre) with a
   table that doubles as its legend: each category gets its own colour from

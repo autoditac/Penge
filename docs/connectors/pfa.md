@@ -56,8 +56,10 @@ the annual statement instead. See [ADR-0061](../decisions/0061-pfa-portal-observ
 
 Reports link a manual `PFA <Scheme> <policy>` account to its imported
 counterpart only when the owner, DKK currency, product kind and policy number
-match uniquely. Policy-number hyphens do not matter. Multiple sub-policies
-or manual candidates stay separate and need review.
+match uniquely. Policy-number hyphens do not matter. Since manually recorded
+balances are represented as cash accounts, that account kind is accepted for
+this strict label-and-policy match. Multiple sub-policies or manual candidates
+stay separate and need review.
 
 Refresh reports after committing the first balance. Until then, the account
 list keeps the existing published manual balance. After refresh, the PFA
@@ -65,6 +67,8 @@ account includes the earlier manual history. On the first imported valuation
 date and thereafter, only imported positions count, even if the imported
 balance is zero or a newer manual estimate exists. Neither source is deleted.
 A policy summary alone does not switch sources.
+The handover date is excluded from account, household and affected asset-class
+return factors because the reporting source changes on that date.
 See [ADR-0063](../decisions/0063-pfa-manual-history.md).
 
 ## Annual Pensionsoversigt

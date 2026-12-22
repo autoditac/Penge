@@ -944,9 +944,10 @@ function ContributionSection({ range }: { readonly range: RangeKey }): React.JSX
           <KpiCard
             label="Window split"
             tone="info"
-            detail="external flows vs market return since window start"
+            detail="external flows vs market growth since window start"
           >
-            {formatCompact(latest.flowsCum)} / {formatCompact(latest.growthCum)}
+            {formatCompact(latest.flowsCum)} /{" "}
+            {latest.growthCum === null ? "Unavailable" : formatCompact(latest.growthCum)}
           </KpiCard>
         ) : null
       }

@@ -103,10 +103,12 @@ _NET_WORTH_TOTAL_SQL = f"""
     select
         as_of,
         case
-            when count(*) filter (
+            when :require_complete_eur and count(*) filter (
                 where balance_acct_ccy <> 0 and balance_eur is null
             ) = 0
                 then coalesce(sum(balance_eur), 0::numeric)
+            when :require_complete_eur then null
+            else sum(balance_eur)
         end as balance_eur,
         sum(balance_dkk) as balance_dkk
     from analytics_marts.mart_net_worth_daily
@@ -164,9 +166,11 @@ def fetch_net_worth_total(
     entity_id: str | None,
     limit: int,
     offset: int,
+    require_complete_eur: bool = False,
 ) -> tuple[list[dict[str, object]], int]:
     """Return one page of daily-total net-worth rows plus the total count."""
     params = _series_params(since, until, account_id, entity_id, limit, offset)
+    params["require_complete_eur"] = require_complete_eur
     rows = _rows(_NET_WORTH_TOTAL_SQL, params)
     return rows, _count(_NET_WORTH_TOTAL_COUNT_SQL, params)
 
@@ -737,6 +741,81 @@ def fetch_accounts() -> list[dict[str, object]]:
     return _rows(_ACCOUNTS_SQL, {})
 
 
+_ACCOUNT_OVERVIEW_SNAPSHOTS_SQL = """
+    with latest as (
+        select distinct on (account_id)
+            account_id::text as account_id,
+            as_of,
+            balance_acct_ccy,
+            balance_eur
+        from analytics_marts.mart_net_worth_daily
+        where
+            account_id::text = any(cast(:account_ids as text[]))
+            and as_of >= :since
+            and as_of <= :until
+            and balance_acct_ccy is not null
+        order by account_id, as_of desc
+    )
+    select
+        latest.account_id,
+        latest.as_of,
+        latest.balance_acct_ccy,
+        latest.balance_eur,
+        comparison.as_of as comparison_as_of,
+        comparison.balance_acct_ccy as comparison_balance_acct_ccy,
+        comparison.balance_eur as comparison_balance_eur
+    from latest
+    left join lateral (
+        select
+            n.as_of,
+            n.balance_acct_ccy,
+            n.balance_eur
+        from analytics_marts.mart_net_worth_daily as n
+        where
+            n.account_id::text = latest.account_id
+            and n.as_of >= :since
+            and n.as_of <= (
+                (date_trunc('month', latest.as_of)::date - interval '1 month')::date
+                + least(
+                    extract(day from latest.as_of)::integer,
+                    extract(
+                        day from date_trunc('month', latest.as_of)::date - interval '1 day'
+                    )::integer
+                ) - 1
+            )
+            and n.balance_acct_ccy is not null
+        order by n.as_of desc
+        limit 1
+    ) as comparison on true
+    order by latest.account_id
+"""
+
+
+def fetch_account_overview(
+    *,
+    since: date,
+    until: date,
+) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
+    """Return accounts and bounded balance snapshots from one repeatable-read snapshot."""
+    with get_engine().connect() as connection:
+        snapshot_connection = connection.execution_options(isolation_level="REPEATABLE READ")
+        with snapshot_connection.begin():
+            account_rows = [
+                dict(row) for row in snapshot_connection.execute(text(_ACCOUNTS_SQL)).mappings()
+            ]
+            account_ids = [str(row["account_id"]) for row in account_rows]
+            if not account_ids:
+                return account_rows, []
+            snapshot_rows = [
+                dict(row)
+                for row in snapshot_connection.execute(
+                    text(_ACCOUNT_OVERVIEW_SNAPSHOTS_SQL),
+                    {"account_ids": account_ids, "since": since, "until": until},
+                ).mappings()
+            ]
+    return account_rows, snapshot_rows
+
+
 # ---------------------------------------------------------------------------
 # Returns (mart_returns_daily, ADR-0039)
 # ---------------------------------------------------------------------------
@@ -760,7 +839,8 @@ _RETURNS_SQL = f"""
         begin_mv_dkk,
         end_mv_dkk,
         net_flow_dkk,
-        return_factor_dkk
+        return_factor_dkk,
+        is_pfa_handover
     from analytics_marts.mart_returns_daily
     {_RETURNS_FILTER}
     order by scope_key, as_of

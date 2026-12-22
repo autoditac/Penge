@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { AccountSummary, NetWorthPoint } from "../src/api/schemas";
 import { formatMoney, formatSignedMoney } from "../src/money";
+import { accountOverviewSnapshots } from "../src/transforms";
 import { renderWithTheme } from "./test-utils";
 
 const { AccountOverview } = await import("../src/pages/Overview");
@@ -76,7 +77,9 @@ describe("AccountOverview", () => {
   it("switches both the balance and monthly change and remembers the choice on return", async () => {
     const user = userEvent.setup();
     const history = [point("depot", "2026-02-28", "49000", "6570"), ...points];
-    const view = <AccountOverview accounts={accounts} points={history} />;
+    const view = (
+      <AccountOverview accounts={accounts} snapshots={accountOverviewSnapshots(history)} />
+    );
     const { unmount } = renderWithTheme(view);
     const row = screen.getAllByRole("listitem")[1]!;
     expect(screen.getByRole("button", { name: "EUR", pressed: true })).toBeInTheDocument();
@@ -106,7 +109,9 @@ describe("AccountOverview", () => {
     };
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(blocked);
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(blocked);
-    renderWithTheme(<AccountOverview accounts={accounts} points={points} />);
+    renderWithTheme(
+      <AccountOverview accounts={accounts} snapshots={accountOverviewSnapshots(points)} />,
+    );
     expect(screen.getByRole("button", { name: "EUR", pressed: true })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Account currency" }));
     expect(screen.getByRole("status")).toHaveTextContent("could not save");
@@ -119,14 +124,16 @@ describe("AccountOverview", () => {
       kind: "opsparingskonto",
       reporting_kind: "savings",
     };
-    renderWithTheme(<AccountOverview accounts={[nordnetSavings]} points={[]} />);
+    renderWithTheme(<AccountOverview accounts={[nordnetSavings]} snapshots={[]} />);
 
     expect(screen.getByText("bank · opsparingskonto · Person A")).toBeInTheDocument();
     expect(screen.queryByText(/savings/)).not.toBeInTheDocument();
   });
 
   it("renders balances, optional IBANs, and monthly deltas as compact account rows", () => {
-    renderWithTheme(<AccountOverview accounts={accounts} points={points} />);
+    renderWithTheme(
+      <AccountOverview accounts={accounts} snapshots={accountOverviewSnapshots(points)} />,
+    );
 
     expect(screen.getByRole("list", { name: "Tracked accounts" })).toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
@@ -143,7 +150,9 @@ describe("AccountOverview", () => {
 
   it("keeps identifiers and freshness behind a collapsed disclosure on each row", async () => {
     const user = userEvent.setup();
-    renderWithTheme(<AccountOverview accounts={accounts} points={points} />);
+    renderWithTheme(
+      <AccountOverview accounts={accounts} snapshots={accountOverviewSnapshots(points)} />,
+    );
 
     const rows = screen.getAllByRole("listitem");
     const details = rows.map((row) => row.querySelector("details"));
@@ -184,7 +193,12 @@ describe("AccountOverview", () => {
       { ...point("depot", "2026-03-31", "50000", "6700"), account_id: "flat" },
     ];
 
-    renderWithTheme(<AccountOverview accounts={changedAccounts} points={changedPoints} />);
+    renderWithTheme(
+      <AccountOverview
+        accounts={changedAccounts}
+        snapshots={accountOverviewSnapshots(changedPoints)}
+      />,
+    );
 
     expect(screen.getByLabelText(/Decreased by.*250.*since 2026-02-28/)).toBeInTheDocument();
     expect(screen.getByLabelText(/Unchanged by.*0.*since 2026-02-28/)).toBeInTheDocument();

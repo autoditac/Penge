@@ -100,35 +100,74 @@ unknown_flow_positions as (
 ),
 
 pfa_source_windows as (
-    select
-        l.manual_id as account_id,
-        l.first_pfa_date as until_date,
+    select distinct
+        s.manual_id as source_id,
+        s.pfa_id as reporting_account_id,
+        s.first_pfa_date as until_date,
         null::date as from_date
-    from {{ source('raw', 'pfa_account_links') }} as l
+    from {{ ref('int_pfa_source_snapshot') }} as s
 
     union all
 
-    select
-        l.pfa_id as account_id,
+    select distinct
+        s.pfa_id as source_id,
+        s.pfa_id as reporting_account_id,
         null::date as until_date,
-        l.first_pfa_date as from_date
-    from {{ source('raw', 'pfa_account_links') }} as l
+        s.first_pfa_date as from_date
+    from {{ ref('int_pfa_source_snapshot') }} as s
 ),
 
 pfa_handover as (
+    select distinct
+        s.manual_id,
+        s.pfa_id,
+        s.first_pfa_date
+    from {{ ref('int_pfa_source_snapshot') }} as s
+    where s.has_manual_history
+),
+
+pfa_handover_scopes as (
     select
-        l.manual_id,
-        l.pfa_id,
-        l.first_pfa_date
-    from {{ source('raw', 'pfa_account_links') }} as l
-    where exists (
-        select 1
-        from {{ source('raw', 'holding_snapshot') }} as h
-        where
-            h.account_id = l.manual_id
-            and h.as_of < l.first_pfa_date
-            and h.market_value is not null
-    )
+        'account' as scope,
+        h.pfa_id::text as scope_key,
+        h.first_pfa_date as as_of
+    from pfa_handover as h
+
+    union
+
+    select
+        'asset_class' as scope,
+        i.kind as scope_key,
+        h.first_pfa_date as as_of
+    from pfa_handover as h
+    inner join {{ ref('int_pfa_source_snapshot') }} as s
+        on h.manual_id = s.manual_id
+    inner join {{ source('raw', 'instrument') }} as i on s.instrument_id = i.id
+    where
+        s.source_account_id = h.manual_id
+        and s.as_of < h.first_pfa_date
+
+    union
+
+    select
+        'asset_class' as scope,
+        i.kind as scope_key,
+        h.first_pfa_date as as_of
+    from pfa_handover as h
+    inner join {{ ref('int_pfa_source_snapshot') }} as s
+        on h.pfa_id = s.pfa_id
+    inner join {{ source('raw', 'instrument') }} as i on s.instrument_id = i.id
+    where
+        s.source_account_id = h.pfa_id
+        and s.as_of = h.first_pfa_date
+
+    union
+
+    select
+        'household' as scope,
+        'household' as scope_key,
+        h.first_pfa_date as as_of
+    from pfa_handover as h
 ),
 
 unavailable_scopes as (
@@ -157,45 +196,15 @@ unavailable_scopes as (
     union
 
     select
-        'account' as scope,
-        l.pfa_id::text as scope_key,
-        l.first_pfa_date as as_of
-    from pfa_handover as l
-
-    union
-
-    select
-        'asset_class' as scope,
-        i.kind as scope_key,
-        l.first_pfa_date as as_of
-    from pfa_handover as l
-    inner join {{ source('raw', 'holding_snapshot') }} as h
-        on l.manual_id = h.account_id and l.first_pfa_date > h.as_of
-    inner join {{ source('raw', 'instrument') }} as i on h.instrument_id = i.id
-
-    union
-
-    select
-        'asset_class' as scope,
-        i.kind as scope_key,
-        l.first_pfa_date as as_of
-    from pfa_handover as l
-    inner join {{ source('raw', 'holding_snapshot') }} as h
-        on l.pfa_id = h.account_id and l.first_pfa_date = h.as_of
-    inner join {{ source('raw', 'instrument') }} as i on h.instrument_id = i.id
-
-    union
-
-    select
-        'household' as scope,
-        'household' as scope_key,
-        l.first_pfa_date as as_of
-    from pfa_handover as l
+        scope,
+        scope_key,
+        as_of
+    from pfa_handover_scopes
 ),
 
 flows_raw as (
     select
-        t.account_id,
+        t.account_id as source_account_id,
         t.kind,
         t.amount,
         i.kind as instrument_kind,
@@ -208,15 +217,17 @@ flows_raw as (
 
 flows_in_source_window as (
     select
-        f.account_id,
+        f.source_account_id,
         f.kind,
         f.amount,
         f.instrument_kind,
-        f.as_of
+        f.as_of,
+        coalesce(w.reporting_account_id, f.source_account_id)
+            as reporting_account_id
     from flows_raw as f
-    left join pfa_source_windows as w on f.account_id = w.account_id
+    left join pfa_source_windows as w on f.source_account_id = w.source_id
     where
-        w.account_id is null
+        w.source_id is null
         or (
             (w.until_date is null or f.as_of < w.until_date)
             and (w.from_date is null or f.as_of >= w.from_date)
@@ -225,7 +236,8 @@ flows_in_source_window as (
 
 flows_fx as (
     select
-        f.account_id,
+        f.reporting_account_id,
+        f.source_account_id,
         f.kind,
         f.instrument_kind,
         f.as_of,
@@ -247,12 +259,13 @@ flows_fx as (
             )
         )::numeric(20, 4) as amount_eur
     from flows_in_source_window as f
-    inner join {{ source('raw', 'account') }} as a on f.account_id = a.id
+    inner join {{ source('raw', 'account') }} as a on f.source_account_id = a.id
 ),
 
 eur_dkk as (
     select
-        f.account_id,
+        f.reporting_account_id,
+        f.source_account_id,
         f.kind,
         f.instrument_kind,
         f.as_of,
@@ -276,14 +289,46 @@ eur_dkk as (
 -- 'cash' when a cash position was ever snapshotted, otherwise the
 -- earliest-snapshotted instrument kind (alphabetical tie-break).
 attribution as (
-    select distinct on (hs.account_id)
-        hs.account_id,
+    select distinct on (hs.source_account_id)
+        hs.source_account_id,
         i.kind as attribution_kind
-    from {{ source('raw', 'holding_snapshot') }} as hs
+    from (
+        select
+            hs.account_id as source_account_id,
+            hs.instrument_id,
+            hs.as_of
+        from {{ source('raw', 'holding_snapshot') }} as hs
+        where
+            not exists (
+                select 1
+                from pfa_source_windows as w
+                where hs.account_id = w.source_id
+            )
+
+        union all
+
+        select
+            s.source_account_id,
+            s.instrument_id,
+            s.as_of
+        from {{ ref('int_pfa_source_snapshot') }} as s
+        where
+            s.instrument_id is not null
+            and (
+                (
+                    s.source_account_id = s.manual_id
+                    and s.as_of < s.first_pfa_date
+                )
+                or (
+                    s.source_account_id = s.pfa_id
+                    and s.as_of >= s.first_pfa_date
+                )
+            )
+    ) as hs
     inner join {{ source('raw', 'instrument') }} as i
         on hs.instrument_id = i.id
     order by
-        hs.account_id asc,
+        hs.source_account_id asc,
         (i.kind = 'cash') desc,
         hs.as_of asc,
         i.kind asc
@@ -293,13 +338,13 @@ scope_flows as (
     -- account scope: external money crossing the account boundary
     select
         'account' as scope,
-        f.account_id::text as scope_key,
+        f.reporting_account_id::text as scope_key,
         f.as_of,
         sum(f.amount_eur) as net_flow_eur,
         sum(f.amount_dkk) as net_flow_dkk
     from eur_dkk as f
     where f.kind in ('deposit', 'withdrawal', 'internal_transfer')
-    group by f.account_id, f.as_of
+    group by f.reporting_account_id, f.as_of
 
     union all
 
@@ -344,7 +389,7 @@ scope_flows as (
         sum(f.amount_eur) as net_flow_eur,
         sum(f.amount_dkk) as net_flow_dkk
     from eur_dkk as f
-    inner join attribution as att on f.account_id = att.account_id
+    inner join attribution as att on f.source_account_id = att.source_account_id
     where
         f.kind != 'cash_interest'
         and not (
@@ -381,7 +426,8 @@ joined as (
             over (partition by v.scope, v.scope_key order by v.as_of)
             as begin_mv_dkk,
         coalesce(f.net_flow_dkk, 0) as net_flow_dkk,
-        u.scope is not null as returns_unavailable
+        u.scope is not null as returns_unavailable,
+        coalesce(h.scope is not null, false) as is_pfa_handover
     from scope_values as v
     left join scope_flows_agg as f
         on
@@ -393,6 +439,11 @@ joined as (
             v.scope = u.scope
             and v.scope_key = u.scope_key
             and v.as_of = u.as_of
+    left join pfa_handover_scopes as h
+        on
+            v.scope = h.scope
+            and v.scope_key = h.scope_key
+            and v.as_of = h.as_of
 )
 
 select
@@ -405,6 +456,7 @@ select
     begin_mv_dkk::numeric(20, 4) as begin_mv_dkk,
     end_mv_dkk::numeric(20, 4) as end_mv_dkk,
     net_flow_dkk::numeric(20, 4) as net_flow_dkk,
+    is_pfa_handover,
     case
         when returns_unavailable then null
         when (begin_mv_eur + net_flow_eur) > 0 and end_mv_eur > 0

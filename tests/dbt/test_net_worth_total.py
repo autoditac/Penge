@@ -100,7 +100,7 @@ def test_total_marks_nonzero_unconverted_balances_unavailable(
             ],
         )
 
-    run = run_dbt("run", "--select", "mart_position_value_daily+")
+    run = run_dbt("run", "--select", "+mart_position_value_daily+")
     assert run.returncode == 0, run.stdout + run.stderr
 
     monkeypatch.setattr(data, "get_engine", lambda: engine)
@@ -111,6 +111,7 @@ def test_total_marks_nonzero_unconverted_balances_unavailable(
         entity_id=None,
         limit=10,
         offset=0,
+        require_complete_eur=True,
     )
 
     assert count == 2

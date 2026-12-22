@@ -26,6 +26,13 @@ models:
           - relationships:
               to: source('raw', 'account')
               field: id
+      - name: source_account_id
+        description: Account ID that supplied the position snapshot before reporting-ID mapping.
+        data_tests:
+          - not_null
+          - relationships:
+              to: source('raw', 'account')
+              field: id
       - name: instrument_id
         description: >
           Instrument of the position. Cash is a synthetic instrument

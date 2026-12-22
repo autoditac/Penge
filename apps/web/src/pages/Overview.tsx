@@ -5,16 +5,11 @@ import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 
-import {
-  useAccounts,
-  useAllocation,
-  useAllNetWorthByAccount,
-  useNetWorthTotal,
-} from "../api/queries";
+import { useAccountOverview, useAllocation, useNetWorthTotal } from "../api/queries";
 import type {
+  AccountOverviewSnapshot,
   AccountSummary,
   AllocationDimension,
-  NetWorthPoint,
   NetWorthTotalPoint,
 } from "../api/schemas";
 import { EChart } from "../components/EChart";
@@ -111,7 +106,11 @@ export function OverviewPage(): React.JSX.Element {
 
 function NetWorthSection(): React.JSX.Element {
   const today = isoDate(new Date());
-  const netWorth = useNetWorthTotal({ since: calendarMonthsAgo(today, 12), until: today });
+  const netWorth = useNetWorthTotal({
+    since: calendarMonthsAgo(today, 12),
+    until: today,
+    require_complete_eur: true,
+  });
   const { theme } = useThemeMode();
 
   if (netWorth.isPending) {
@@ -436,38 +435,28 @@ export function AllocationDonut({
 }
 
 function AccountsSection(): React.JSX.Element {
-  const accounts = useAccounts();
-  const balances = useOverviewAccountHistory();
+  const params = useMemo(() => ({ since: isoDaysAgo(400), until: isoDate(new Date()) }), []);
+  const overview = useAccountOverview(params);
 
-  if (accounts.isPending || balances.isPending) {
+  if (overview.isPending) {
     return <LoadingState label="accounts" />;
   }
-  if (accounts.isError || balances.isError) {
-    const error =
-      accounts.error ??
-      balances.error ??
-      new Error("The accounts query failed without providing error details.");
+  if (overview.isError) {
     return (
       <ErrorState
         label="accounts"
-        error={error}
+        error={overview.error}
         onRetry={() => {
-          void accounts.refetch();
-          void balances.refetch();
+          void overview.refetch();
         }}
       />
     );
   }
-  if (accounts.data.length === 0) {
+  if (overview.data.accounts.length === 0) {
     return <EmptyState label="accounts" />;
   }
 
-  return <AccountOverview accounts={accounts.data} points={balances.data.points} />;
-}
-
-function useOverviewAccountHistory(): ReturnType<typeof useAllNetWorthByAccount> {
-  const params = useMemo(() => ({ since: isoDaysAgo(400), limit: 10_000 }), []);
-  return useAllNetWorthByAccount(params);
+  return <AccountOverview accounts={overview.data.accounts} snapshots={overview.data.snapshots} />;
 }
 
 const accountCurrencyKey = "penge-webui-overview-account-currency";
@@ -487,7 +476,7 @@ function readAccountCurrency(): AccountDisplayCurrency {
 
 type AccountOverviewProps = {
   readonly accounts: readonly AccountSummary[];
-  readonly points: readonly NetWorthPoint[];
+  readonly snapshots: readonly AccountOverviewSnapshot[];
 };
 
 function supportedCurrency(value: string): Currency | null {
@@ -599,10 +588,16 @@ const ellipsis = {
   whiteSpace: "nowrap",
 } as const;
 
-export function AccountOverview({ accounts, points }: AccountOverviewProps): React.JSX.Element {
+export function AccountOverview({
+  accounts,
+  snapshots: accountSnapshots,
+}: AccountOverviewProps): React.JSX.Element {
   const [currency, setCurrency] = useState(readAccountCurrency);
   const [saveFailed, setSaveFailed] = useState(false);
-  const snapshots = useMemo(() => accountBalanceSnapshots(points, currency), [points, currency]);
+  const snapshots = useMemo(
+    () => accountBalanceSnapshots(accountSnapshots, currency),
+    [accountSnapshots, currency],
+  );
 
   function changeCurrency(next: AccountDisplayCurrency): void {
     setCurrency(next);

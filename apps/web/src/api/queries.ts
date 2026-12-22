@@ -13,6 +13,7 @@ import {
   commitImport,
   demoMode,
   discardImport,
+  fetchAccountOverview,
   fetchAccounts,
   fetchAllocation,
   fetchAspsps,
@@ -46,6 +47,7 @@ import type {
 } from "./client";
 import type {
   AccountSummary,
+  AccountOverviewResponse,
   AllocationDimension,
   AllocationResponse,
   AspspListResponse,
@@ -87,6 +89,22 @@ export function useAccounts(): UseQueryResult<readonly AccountSummary[], Error> 
   });
 }
 
+export function useAccountOverview(
+  params: SeriesParams,
+): UseQueryResult<AccountOverviewResponse, Error> {
+  return useQuery({
+    queryKey: ["account-overview", params.since ?? null, params.until ?? null],
+    staleTime: staleTimeMs,
+    queryFn: async () => {
+      if (demoMode) {
+        const fixtures = await import("../demo/fixtures");
+        return fixtures.demoAccountOverview;
+      }
+      return fetchAccountOverview(params);
+    },
+  });
+}
+
 export function useAllocation(by: AllocationDimension): UseQueryResult<AllocationResponse, Error> {
   return useQuery({
     queryKey: ["allocation", by],
@@ -105,7 +123,13 @@ export function useNetWorthTotal(
   params: SeriesParams,
 ): UseQueryResult<NetWorthTotalSeriesResponse, Error> {
   return useQuery({
-    queryKey: ["net-worth-total", params.since ?? null, params.until ?? null, params.limit ?? null],
+    queryKey: [
+      "net-worth-total",
+      params.since ?? null,
+      params.until ?? null,
+      params.limit ?? null,
+      params.require_complete_eur ?? false,
+    ],
     staleTime: staleTimeMs,
     queryFn: async () => {
       if (demoMode) {
@@ -535,6 +559,7 @@ export function useSyncConnection(): UseMutationResult<
 const dashboardQueryKeyPrefixes: readonly string[] = [
   "freshness",
   "accounts",
+  "account-overview",
   "allocation",
   "net-worth-total",
   "net-worth-by-account",

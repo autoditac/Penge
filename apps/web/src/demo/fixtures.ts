@@ -6,6 +6,7 @@
  */
 
 import type {
+  AccountOverviewResponse,
   AccountSummary,
   AllocationDimension,
   AllocationResponse,
@@ -20,6 +21,7 @@ import type {
   ReturnsSeriesResponse,
   ReturnsSummaryResponse,
 } from "../api/schemas";
+import { accountOverviewSnapshots } from "../transforms";
 
 export const demoAccounts: readonly AccountSummary[] = [
   {
@@ -142,6 +144,11 @@ export const demoNetWorthByAccount: NetWorthSeriesResponse = {
   total: 720,
 };
 
+export const demoAccountOverview: AccountOverviewResponse = {
+  accounts: [...demoAccounts],
+  snapshots: accountOverviewSnapshots(demoNetWorthByAccount.points),
+};
+
 export const demoAllocationByKind: AllocationResponse = {
   as_of: "2026-04-29",
   by: "kind",
@@ -244,6 +251,7 @@ function demoReturnsPoints(scope: ReturnsScope): ReturnsSeriesResponse["points"]
         net_flow_eur: `${flow}.0000`,
         return_factor_dkk: daily.toFixed(10),
         return_factor_eur: daily.toFixed(10),
+        is_pfa_handover: false,
         scope,
         scope_key: scopeKey,
       });

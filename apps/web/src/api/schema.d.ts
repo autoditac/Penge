@@ -24,6 +24,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/accounts/overview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Account Overview
+     * @description Accounts and their balance snapshots from one consistent database view.
+     */
+    get: operations["account_overview_accounts_overview_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/accounts/{account_id}/metadata": {
     parameters: {
       query?: never;
@@ -945,6 +965,39 @@ export interface components {
       entity_id?: string | null;
       /** Kind */
       kind?: ("checking" | "savings") | null;
+    };
+    /**
+     * AccountOverviewResponse
+     * @description Accounts and their balance snapshots read from one database snapshot.
+     */
+    AccountOverviewResponse: {
+      /** Accounts */
+      accounts: components["schemas"]["AccountSummary"][];
+      /** Snapshots */
+      snapshots: components["schemas"]["AccountOverviewSnapshot"][];
+    };
+    /**
+     * AccountOverviewSnapshot
+     * @description Latest and one-month-prior balances for one account.
+     */
+    AccountOverviewSnapshot: {
+      /** Account Id */
+      account_id: string;
+      /**
+       * As Of
+       * Format: date
+       */
+      as_of: string;
+      /** Balance Acct Ccy */
+      balance_acct_ccy: string;
+      /** Balance Eur */
+      balance_eur: string | null;
+      /** Comparison As Of */
+      comparison_as_of: string | null;
+      /** Comparison Balance Acct Ccy */
+      comparison_balance_acct_ccy: string | null;
+      /** Comparison Balance Eur */
+      comparison_balance_eur: string | null;
     };
     /**
      * AccountSummary
@@ -2574,6 +2627,8 @@ export interface components {
       end_mv_dkk: string | null;
       /** End Mv Eur */
       end_mv_eur: string | null;
+      /** Is Pfa Handover */
+      is_pfa_handover: boolean;
       /** Net Flow Dkk */
       net_flow_dkk: string | null;
       /** Net Flow Eur */
@@ -2899,6 +2954,40 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["AccountSummary"][];
+        };
+      };
+    };
+  };
+  account_overview_accounts_overview_get: {
+    parameters: {
+      query?: {
+        /** @description First day of the window (inclusive). Default: one year ago. */
+        since?: string | null;
+        /** @description Last day of the window (inclusive). Default: today. */
+        until?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AccountOverviewResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
     };
@@ -4390,6 +4479,8 @@ export interface operations {
         /** @description Filter to one entity id. */
         entity_id?: string | null;
         group?: components["schemas"]["GroupBy"];
+        /** @description Require every non-zero account balance to have an EUR conversion. */
+        require_complete_eur?: boolean;
         /** @description Page size. */
         limit?: number;
         /** @description Page start offset. */

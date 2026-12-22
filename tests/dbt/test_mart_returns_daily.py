@@ -247,7 +247,7 @@ def test_mart_returns_daily_nulls_non_positive_end_mv(engine: Engine, _truncate:
     """Zero/near-zero end-of-day values null the factor instead of tripping the guard test."""
     _seed(engine)
 
-    build = run_dbt("build", "--select", "mart_position_value_daily+", "mart_returns_daily+")
+    build = run_dbt("build", "--select", "+mart_position_value_daily+", "+mart_cashflow_daily")
     assert build.returncode == 0, build.stdout + build.stderr
 
     with engine.begin() as conn:
@@ -339,7 +339,7 @@ def test_pfa_product_balances_have_unavailable_returns(engine: Engine, _truncate
             ],
         )
 
-    build = run_dbt("build", "--select", "mart_position_value_daily+", "mart_returns_daily+")
+    build = run_dbt("build", "--select", "+mart_position_value_daily+", "+mart_cashflow_daily")
     assert build.returncode == 0, build.stdout + build.stderr
 
     with engine.connect() as conn:

@@ -43,7 +43,12 @@ affected asset classes are unavailable on the handover date only when a
 non-null manual valuation predates the first imported valuation; a source
 switch is not investment performance. Return flows follow the same source
 windows as positions, and discarded manual snapshots do not extend the
-reporting date spine.
+reporting date spine. Each dbt build materializes one shared snapshot of
+linked PFA source windows and holding observations before building either
+mart. The position mart retains the original `source_account_id` alongside
+the reporting `account_id`, so returns reuse the published cutover and
+attribute source-currency flows correctly even if an import commits during
+the build.
 
 ## Consequences
 

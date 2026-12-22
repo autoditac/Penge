@@ -69,3 +69,7 @@ models:
           not positive, when product-level cash flows are unknown, or
           on a linked PFA source-handover date when a manual valuation
           predates the first imported valuation (see `return_factor_eur`).
+      - name: is_pfa_handover
+        description: Whether this row is the first imported PFA valuation date after manual history.
+        data_tests:
+          - not_null

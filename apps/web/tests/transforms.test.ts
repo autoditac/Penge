@@ -12,6 +12,7 @@ import {
   allocationData,
   allocationSlices,
   allocationDrift,
+  accountOverviewSnapshots,
   drawdownSeries,
   kindWeightHistory,
   latestNetWorth,
@@ -222,14 +223,14 @@ const drillPoints: NetWorthPoint[] = [
 describe("accountBalanceSnapshots", () => {
   it("uses the latest observation and the last balance on or before one month earlier", () => {
     const snapshots = accountBalanceSnapshots(
-      [
+      accountOverviewSnapshots([
         netWorthPoint("a1", "2026-02-26", "95.0"),
         netWorthPoint("a1", "2026-02-27", "100.0"),
         { ...netWorthPoint("a1", "2026-02-28", null), balance_acct_ccy: "" },
         netWorthPoint("a1", "2026-03-01", "110.0"),
         netWorthPoint("a1", "2026-03-31", "150.0"),
         { ...netWorthPoint("a1", "2026-04-01", null), balance_acct_ccy: "" },
-      ],
+      ]),
       "account",
     );
 
@@ -244,14 +245,20 @@ describe("accountBalanceSnapshots", () => {
 
   it("clamps month-end dates and returns null when no baseline exists", () => {
     const clamped = accountBalanceSnapshots(
-      [netWorthPoint("a1", "2026-02-28", "90.0"), netWorthPoint("a1", "2026-03-31", "100.0")],
+      accountOverviewSnapshots([
+        netWorthPoint("a1", "2026-02-28", "90.0"),
+        netWorthPoint("a1", "2026-03-31", "100.0"),
+      ]),
       "account",
     );
     expect(clamped.get("a1")?.monthDelta).toBe(10);
     expect(clamped.get("a1")?.comparisonAsOf).toBe("2026-02-28");
 
     const unavailable = accountBalanceSnapshots(
-      [netWorthPoint("a2", "2026-03-15", "200.0"), netWorthPoint("a2", "2026-03-31", "220.0")],
+      accountOverviewSnapshots([
+        netWorthPoint("a2", "2026-03-15", "200.0"),
+        netWorthPoint("a2", "2026-03-31", "220.0"),
+      ]),
       "account",
     );
     expect(unavailable.get("a2")?.monthDelta).toBeNull();
@@ -266,10 +273,12 @@ describe("accountBalanceSnapshots", () => {
       netWorthPoint("a2", "2026-03-30", "120"),
       { ...netWorthPoint("a2", "2026-03-31", null), balance_acct_ccy: "900" },
     ].map((point) => ({ ...point, account_currency: "DKK" }));
-    const converted = accountBalanceSnapshots(history, "EUR");
+    const converted = accountBalanceSnapshots(accountOverviewSnapshots(history), "EUR");
     expect(converted.get("a1")).toMatchObject({ balance: 110, monthDelta: null });
     expect(converted.has("a2")).toBe(false);
-    expect(accountBalanceSnapshots(history, "account").get("a2")?.balance).toBe(900);
+    expect(
+      accountBalanceSnapshots(accountOverviewSnapshots(history), "account").get("a2")?.balance,
+    ).toBe(900);
   });
 });
 

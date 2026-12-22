@@ -23,6 +23,35 @@ pytestmark = pytest.mark.skipif(
 )
 
 
+def _build_dbt(*selectors: str) -> None:
+    build = run_dbt("build", "--select", *selectors)
+    assert build.returncode == 0, build.stdout + build.stderr
+
+
+def _insert_holding_snapshot(
+    engine: Engine,
+    *,
+    account_id: str,
+    instrument_id: str,
+    as_of: date,
+    market_value: Decimal,
+) -> None:
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "insert into holding_snapshot "
+                "(account_id, instrument_id, as_of, quantity, market_value) "
+                "values (:account, :instrument, :as_of, 1, :market_value)"
+            ),
+            {
+                "account": account_id,
+                "instrument": instrument_id,
+                "as_of": as_of,
+                "market_value": market_value,
+            },
+        )
+
+
 def test_pfa_takes_over_manual_history_once(engine: Engine, _truncate: None) -> None:
     for day, amount in [
         (date(2026, 1, 1), Decimal("750")),
@@ -71,9 +100,21 @@ def test_pfa_takes_over_manual_history_once(engine: Engine, _truncate: None) -> 
         assert owner is not None
         assert manual is not None
         assert checking is not None
+        conn.execute(
+            text(
+                'insert into "transaction" '
+                "(id, account_id, instrument_id, ts, value_date, kind, amount) "
+                "values (:id, :account, null, '2026-01-02T10:00:00+00:00', "
+                "'2026-01-02', 'deposit', 75)"
+            ),
+            {"id": str(uuid.uuid4()), "account": manual},
+        )
 
-    build = run_dbt("build", "--select", "mart_position_value_daily+")
-    assert build.returncode == 0, build.stdout + build.stderr
+    _build_dbt(
+        "+mart_position_value_daily",
+        "mart_net_worth_daily",
+        "+mart_cashflow_daily",
+    )
 
     with engine.begin() as conn:
         imported = conn.scalar(
@@ -130,8 +171,22 @@ def test_pfa_takes_over_manual_history_once(engine: Engine, _truncate: None) -> 
             str(checking),
         }
 
-    build = run_dbt("build", "--select", "mart_position_value_daily+")
-    assert build.returncode == 0, build.stdout + build.stderr
+    _build_dbt(
+        "+mart_position_value_daily",
+        "mart_net_worth_daily",
+        "+mart_cashflow_daily",
+    )
+    # A concurrent backdated import moves the live view's cutover after
+    # positions have been published; returns must keep the captured date.
+    _insert_holding_snapshot(
+        engine,
+        account_id=str(imported),
+        instrument_id=str(product),
+        as_of=date(2026, 1, 2),
+        market_value=Decimal("850"),
+    )
+
+    _build_dbt("mart_returns_daily")
     with engine.connect() as conn:
         accounts = conn.execute(text(data._ACCOUNTS_SQL)).all()
         assert {row.account_id for row in accounts} == {str(imported), str(checking)}
@@ -151,7 +206,8 @@ def test_pfa_takes_over_manual_history_once(engine: Engine, _truncate: None) -> 
         ] * 2
         returns = conn.execute(
             text(
-                "select scope, scope_key, as_of, return_factor_eur, return_factor_dkk "
+                "select scope, scope_key, as_of, net_flow_eur, return_factor_eur, "
+                "return_factor_dkk, is_pfa_handover "
                 "from analytics_marts.mart_returns_daily "
                 "where as_of between '2026-01-02' and '2026-01-04'"
             )
@@ -166,14 +222,19 @@ def test_pfa_takes_over_manual_history_once(engine: Engine, _truncate: None) -> 
             handover = factors[(*key, date(2026, 1, 3))]
             assert handover.return_factor_eur is None
             assert handover.return_factor_dkk is None
+            assert handover.is_pfa_handover is True
         for key in [
             ("account", str(imported)),
             ("asset_class", "cash"),
             ("household", "household"),
         ]:
             before_handover = factors[(*key, date(2026, 1, 2))]
-            assert before_handover.return_factor_eur == Decimal("1")
-            assert before_handover.return_factor_dkk == Decimal("1")
+            assert before_handover.return_factor_eur is not None
+            assert before_handover.return_factor_dkk is not None
+            assert before_handover.is_pfa_handover is False
+        assert factors[("account", str(imported), date(2026, 1, 2))].net_flow_eur == Decimal(
+            "10.0000"
+        )
         for key in [
             ("account", str(imported)),
             ("asset_class", "fund"),
@@ -182,10 +243,11 @@ def test_pfa_takes_over_manual_history_once(engine: Engine, _truncate: None) -> 
             after_handover = factors[(*key, date(2026, 1, 4))]
             assert after_handover.return_factor_eur is None
             assert after_handover.return_factor_dkk is None
+            assert after_handover.is_pfa_handover is False
         after_handover_cash = factors[("asset_class", "cash", date(2026, 1, 4))]
         assert after_handover_cash.return_factor_eur == Decimal("1")
         assert after_handover_cash.return_factor_dkk == Decimal("1")
-        assert conn.scalar(text("select count(*) from holding_snapshot")) == 7
+        assert conn.scalar(text("select count(*) from holding_snapshot")) == 8
 
 
 def test_zero_valuation_handover_does_not_report_a_household_loss(
@@ -243,8 +305,7 @@ def test_zero_valuation_handover_does_not_report_a_household_loss(
         assert imported is not None
         assert product is not None
 
-    build = run_dbt("build", "--select", "mart_position_value_daily+")
-    assert build.returncode == 0, build.stdout + build.stderr
+    _build_dbt("+mart_position_value_daily+", "+mart_cashflow_daily")
 
     with engine.connect() as conn:
         household = conn.execute(
@@ -348,8 +409,7 @@ def test_link_without_preimport_manual_valuation_keeps_household_return_and_date
             {"id": str(uuid.uuid4()), "account": manual},
         )
 
-    build = run_dbt("build", "--select", "mart_position_value_daily+")
-    assert build.returncode == 0, build.stdout + build.stderr
+    _build_dbt("+mart_position_value_daily+", "+mart_cashflow_daily")
 
     with engine.connect() as conn:
         assert conn.scalar(text("select count(*) from pfa_account_links")) == 1

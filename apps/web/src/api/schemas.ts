@@ -92,6 +92,23 @@ export const netWorthSeriesResponseSchema = z.object({
 });
 export type NetWorthSeriesResponse = z.infer<typeof netWorthSeriesResponseSchema>;
 
+export const accountOverviewSnapshotSchema = z.object({
+  account_id: z.string(),
+  as_of: isoDateString,
+  balance_acct_ccy: decimalString,
+  balance_eur: decimalString.nullable(),
+  comparison_as_of: isoDateString.nullable(),
+  comparison_balance_acct_ccy: decimalString.nullable(),
+  comparison_balance_eur: decimalString.nullable(),
+});
+export type AccountOverviewSnapshot = z.infer<typeof accountOverviewSnapshotSchema>;
+
+export const accountOverviewResponseSchema = z.object({
+  accounts: z.array(accountSummarySchema),
+  snapshots: z.array(accountOverviewSnapshotSchema),
+});
+export type AccountOverviewResponse = z.infer<typeof accountOverviewResponseSchema>;
+
 export const cashflowPointSchema = z.object({
   account_currency: z.string(),
   account_id: z.string(),
@@ -151,6 +168,7 @@ export const returnsPointSchema = z.object({
   net_flow_eur: decimalString.nullable(),
   return_factor_dkk: decimalString.nullable(),
   return_factor_eur: decimalString.nullable(),
+  is_pfa_handover: z.boolean(),
   scope: returnsScopeSchema,
   scope_key: z.string(),
 });
@@ -837,6 +855,12 @@ type _CheckNetWorthTotalSeries = Assert<
 type _CheckNetWorthPoint = Assert<MutuallyAssignable<NetWorthPoint, Generated["NetWorthPoint"]>>;
 type _CheckNetWorthSeries = Assert<
   MutuallyAssignable<NetWorthSeriesResponse, Generated["NetWorthSeriesResponse"]>
+>;
+type _CheckAccountOverviewSnapshot = Assert<
+  MutuallyAssignable<AccountOverviewSnapshot, Generated["AccountOverviewSnapshot"]>
+>;
+type _CheckAccountOverviewResponse = Assert<
+  MutuallyAssignable<AccountOverviewResponse, Generated["AccountOverviewResponse"]>
 >;
 type _CheckCashflowPoint = Assert<MutuallyAssignable<CashflowPoint, Generated["CashflowPoint"]>>;
 type _CheckCashflowSeries = Assert<

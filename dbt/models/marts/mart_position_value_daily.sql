@@ -22,24 +22,39 @@
 -- See issue #205 and ADR-0039.
 
 with
--- Use one reporting account across the handover. Apply source windows
--- before the date bounds so discarded snapshots cannot extend the spine.
+-- Use one build-scoped input snapshot so the position and returns marts
+-- observe the same PFA source windows and linked holdings.
 pfa_windows as (
-    select
-        l.manual_id as source_id,
-        l.pfa_id,
-        l.first_pfa_date as until_date,
+    select distinct
+        s.manual_id as source_id,
+        s.pfa_id,
+        s.first_pfa_date as until_date,
         null::date as from_date
-    from {{ source('raw', 'pfa_account_links') }} as l
+    from {{ ref('int_pfa_source_snapshot') }} as s
 
     union all
 
-    select
-        l.pfa_id as source_id,
-        l.pfa_id,
+    select distinct
+        s.pfa_id as source_id,
+        s.pfa_id,
         null::date as until_date,
-        l.first_pfa_date as from_date
-    from {{ source('raw', 'pfa_account_links') }} as l
+        s.first_pfa_date as from_date
+    from {{ ref('int_pfa_source_snapshot') }} as s
+),
+
+pfa_snapshots as (
+    select
+        s.source_account_id as account_id,
+        s.instrument_id,
+        s.as_of,
+        s.market_value
+    from {{ ref('int_pfa_source_snapshot') }} as s
+    where
+        s.instrument_id is not null
+        and (
+            (s.source_account_id = s.manual_id and s.as_of < s.first_pfa_date)
+            or (s.source_account_id = s.pfa_id and s.as_of >= s.first_pfa_date)
+        )
 ),
 
 active_snapshots as (
@@ -49,10 +64,21 @@ active_snapshots as (
         hs.as_of,
         hs.market_value
     from {{ source('raw', 'holding_snapshot') }} as hs
-    left join pfa_windows as w on hs.account_id = w.source_id
     where
-        (w.until_date is null or hs.as_of < w.until_date)
-        and (w.from_date is null or hs.as_of >= w.from_date)
+        not exists (
+            select 1
+            from pfa_windows as w
+            where hs.account_id = w.source_id
+        )
+
+    union all
+
+    select
+        hs.account_id,
+        hs.instrument_id,
+        hs.as_of,
+        hs.market_value
+    from pfa_snapshots as hs
 ),
 
 date_bounds as (
@@ -78,16 +104,30 @@ panel as (
     select
         ai.instrument_id,
         ds.as_of,
-        (
-            select hs.market_value
-            from active_snapshots as hs
-            where
-                hs.account_id = ai.account_id
-                and hs.instrument_id = ai.instrument_id
-                and hs.as_of <= ds.as_of
-            order by hs.as_of desc
-            limit 1
-        ) as market_value,
+        case
+            when w.source_id is not null
+                then (
+                    select hs.market_value
+                    from pfa_snapshots as hs
+                    where
+                        hs.account_id = ai.account_id
+                        and hs.instrument_id = ai.instrument_id
+                        and hs.as_of <= ds.as_of
+                    order by hs.as_of desc
+                    limit 1
+                )
+            else (
+                select hs.market_value
+                from {{ source('raw', 'holding_snapshot') }} as hs
+                where
+                    hs.account_id = ai.account_id
+                    and hs.instrument_id = ai.instrument_id
+                    and hs.as_of <= ds.as_of
+                order by hs.as_of desc
+                limit 1
+            )
+        end as market_value,
+        ai.account_id as source_account_id,
         coalesce(w.pfa_id, ai.account_id) as account_id
     from account_instrument as ai
     left join pfa_windows as w on ai.account_id = w.source_id
@@ -129,6 +169,7 @@ fx_eur_panel as (
 select
     a.entity_id,
     p.account_id,
+    p.source_account_id,
     p.instrument_id,
     i.kind as instrument_kind,
     a.currency as account_currency,

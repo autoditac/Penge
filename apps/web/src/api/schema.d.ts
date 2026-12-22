@@ -2558,7 +2558,7 @@ export interface components {
      *
      *     The return factor follows the start-of-day flow convention
      *     ``end_mv / (begin_mv + net_flow)`` and is ``None`` on days without
-     *     capital at risk (ADR-0039).
+     *     capital at risk or when external cash flows are unknown (ADR-0039).
      */
     ReturnsPoint: {
       /**

@@ -62,6 +62,111 @@
         "title": "AccountMetadataPatch",
         "type": "object"
       },
+      "AccountOverviewResponse": {
+        "additionalProperties": false,
+        "description": "Accounts and their balance snapshots read from one database snapshot.",
+        "properties": {
+          "accounts": {
+            "items": {
+              "$ref": "#/components/schemas/AccountSummary"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
+          "snapshots": {
+            "items": {
+              "$ref": "#/components/schemas/AccountOverviewSnapshot"
+            },
+            "title": "Snapshots",
+            "type": "array"
+          }
+        },
+        "required": [
+          "accounts",
+          "snapshots"
+        ],
+        "title": "AccountOverviewResponse",
+        "type": "object"
+      },
+      "AccountOverviewSnapshot": {
+        "additionalProperties": false,
+        "description": "Latest and one-month-prior balances for one account.",
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "as_of": {
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "balance_acct_ccy": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Balance Acct Ccy",
+            "type": "string"
+          },
+          "balance_eur": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Balance Eur"
+          },
+          "comparison_as_of": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comparison As Of"
+          },
+          "comparison_balance_acct_ccy": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comparison Balance Acct Ccy"
+          },
+          "comparison_balance_eur": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comparison Balance Eur"
+          }
+        },
+        "required": [
+          "account_id",
+          "as_of",
+          "balance_acct_ccy",
+          "balance_eur",
+          "comparison_as_of",
+          "comparison_balance_acct_ccy",
+          "comparison_balance_eur"
+        ],
+        "title": "AccountOverviewSnapshot",
+        "type": "object"
+      },
       "AccountSummary": {
         "additionalProperties": false,
         "description": "Account row with source and reporting kinds, masked identifiers, and freshness.\n\n``iban_masked`` keeps only the last four characters\n(``penge.web.mask.mask_iban``); the raw IBAN never leaves the API.\n``kind`` is the canonical source kind; ``reporting_kind`` is the kind\nused to group the account in household reporting.\n``last_updated_at`` is the newest creation timestamp among transaction,\nholding-snapshot, and document rows associated with the account.\n``balance_changed_on`` is the latest ``as_of`` in ``mart_net_worth_daily``\non which the account-currency balance differed from the previous day\n(or its first observed day); ``None`` when the account has no balances.",
@@ -4297,6 +4402,10 @@
             ],
             "title": "End Mv Eur"
           },
+          "is_pfa_handover": {
+            "title": "Is Pfa Handover",
+            "type": "boolean"
+          },
           "net_flow_dkk": {
             "anyOf": [
               {
@@ -4364,7 +4473,8 @@
           "begin_mv_dkk",
           "end_mv_dkk",
           "net_flow_dkk",
-          "return_factor_dkk"
+          "return_factor_dkk",
+          "is_pfa_handover"
         ],
         "title": "ReturnsPoint",
         "type": "object"
@@ -5144,6 +5254,75 @@
           }
         },
         "summary": "Accounts"
+      }
+    },
+    "/accounts/overview": {
+      "get": {
+        "description": "Accounts and their balance snapshots from one consistent database view.",
+        "operationId": "account_overview_accounts_overview_get",
+        "parameters": [
+          {
+            "description": "First day of the window (inclusive). Default: one year ago.",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "First day of the window (inclusive). Default: one year ago.",
+              "title": "Since"
+            }
+          },
+          {
+            "description": "Last day of the window (inclusive). Default: today.",
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Last day of the window (inclusive). Default: today.",
+              "title": "Until"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountOverviewResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Account Overview"
       }
     },
     "/accounts/{account_id}/metadata": {
@@ -8047,6 +8226,18 @@
             "schema": {
               "$ref": "#/components/schemas/GroupBy",
               "default": "account"
+            }
+          },
+          {
+            "description": "Require every non-zero account balance to have an EUR conversion.",
+            "in": "query",
+            "name": "require_complete_eur",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Require every non-zero account balance to have an EUR conversion.",
+              "title": "Require Complete Eur",
+              "type": "boolean"
             }
           },
           {

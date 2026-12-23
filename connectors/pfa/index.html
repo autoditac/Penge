@@ -714,6 +714,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#replacing-a-manual-pension-estimate" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Replacing a manual pension estimate
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#annual-pensionsoversigt" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2481,6 +2492,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -3963,6 +3978,62 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0062-overview-currency/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0062 Overview currency
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0063-pfa-manual-history/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0063 PFA manual history
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -4055,6 +4126,17 @@
     <span class="md-ellipsis">
       
         Which Mit PFA view to import
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#replacing-a-manual-pension-estimate" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Replacing a manual pension estimate
       
     </span>
   </a>
@@ -4248,6 +4330,26 @@ observation date does not close a product: its last known balance remains
 carried forward rather than being zeroed automatically.
 If a layout or reconciliation fails, export the complete view again or use
 the annual statement instead. See <a href="../../decisions/0061-pfa-portal-observations/">ADR-0061</a>.</p>
+<h2 id="replacing-a-manual-pension-estimate">Replacing a manual pension estimate<a class="headerlink" href="#replacing-a-manual-pension-estimate" title="Permanent link">&para;</a></h2>
+<p>Reports link a manual <code>PFA &lt;Scheme&gt; &lt;policy&gt;</code> account to its imported
+counterpart only when the owner, DKK currency, product kind and policy number
+match uniquely. Policy-number hyphens do not matter. Since manually recorded
+balances are represented as cash accounts, that account kind is accepted for
+this strict label-and-policy match. Multiple sub-policies or manual candidates
+stay separate and need review.</p>
+<p>Refresh reports after committing the first balance. Until then, the account
+list keeps the existing published manual balance. After refresh, the PFA
+account includes the earlier manual history. On the first imported valuation
+date and thereafter, only imported positions count, even if the imported
+balance is zero or a newer manual estimate exists. Neither source is deleted.
+A policy summary alone does not switch sources.
+The handover date is excluded from account, household and affected asset-class
+return factors when at least one non-null manual valuation predates the first
+imported valuation; a source switch is not investment performance. PFA
+transactions before the first imported valuation and manual-account
+transactions on or after it are excluded from return flows. Discarded manual
+snapshots do not extend the reporting date spine.
+See <a href="../../decisions/0063-pfa-manual-history/">ADR-0063</a>.</p>
 <h2 id="annual-pensionsoversigt">Annual Pensionsoversigt<a class="headerlink" href="#annual-pensionsoversigt" title="Permanent link">&para;</a></h2>
 <table>
 <thead>

@@ -2329,6 +2329,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -3811,6 +3815,62 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../decisions/0062-overview-currency/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0062 Overview currency
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../decisions/0063-pfa-manual-history/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0063 PFA manual history
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -4065,6 +4125,10 @@ Database resolution follows the same rules as every other component:
 <td>Masked account dimension with source kind, reporting kind, and latest import timestamp</td>
 </tr>
 <tr>
+<td><code>/accounts/overview</code></td>
+<td>Account directory and one-month balance snapshots from one consistent database view</td>
+</tr>
+<tr>
 <td><code>/meta/freshness</code></td>
 <td>Latest data date and row count per mart, for staleness banners</td>
 </tr>
@@ -4083,7 +4147,12 @@ Database resolution follows the same rules as every other component:
 </tbody>
 </table>
 <p>All series endpoints accept <code>since</code>, <code>until</code>, <code>account_id</code>, <code>entity_id</code>,
-<code>limit</code>, and <code>offset</code>; the default window is one year.</p>
+<code>limit</code>, and <code>offset</code>; the default window is one year.
+<code>/net-worth/daily?group=total</code> preserves the legacy partial EUR sum by
+default; Overview opts into <code>require_complete_eur=true</code> so incomplete days
+are gaps. <code>/accounts/overview</code> accepts <code>since</code> and <code>until</code> and returns
+account metadata with each account's latest balance and one-month comparison
+from the same repeatable-read database snapshot.</p>
 <p>Household income and expense reports use the isolated projection described in
 <a href="household-reporting/">Household reporting</a> and
 <a href="../decisions/0052-household-reporting-projection/">ADR-0052</a>.
@@ -4294,6 +4363,9 @@ retry coverage than not clicking the button at all.</p>
 <li>Amounts are JSON <strong>strings</strong> (<code>"1000.0000"</code>), never floats — they are
   <code>Decimal</code> end-to-end and the client converts explicitly.</li>
 <li>EUR and DKK are reported in parallel on every money-bearing row.</li>
+<li><code>/returns/daily</code> marks the first day of a manual-to-PFA handover with
+  <code>is_pfa_handover</code>; its return factor is unavailable because the source
+  switch is not investment performance.</li>
 <li><code>/accounts.kind</code> retains the canonical source kind; <code>reporting_kind</code>
   supplies the household reporting category. For example,
   <code>opsparingskonto</code> remains the Nordnet source kind while mapping to

@@ -2476,6 +2476,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -3958,6 +3962,62 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0062-overview-currency/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0062 Overview currency
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0063-pfa-manual-history/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0063 PFA manual history
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -4194,21 +4254,31 @@ are recorded in ADR-0036.</p>
    frontend fixtures.</li>
 </ol>
 <h2 id="surfaces">Surfaces<a class="headerlink" href="#surfaces" title="Permanent link">&para;</a></h2>
+<p>Page sections stay in one column at every screen size. Navigation and controls
+adapt to the available space, and tables keep their columns for comparison.</p>
 <ul>
-<li><strong>Overview</strong> — household net worth leads with the latest DKK and EUR totals
-  side by side, the change since the first DKK point in the 365-day window
-  (measured on the DKK series), and the 365-day trend of both currencies;
-  on very wide desktops, the totals sit beside the trend and the overview
-  uses a wider canvas, while narrower layouts retain the stacked summary;
-  current allocation by
-  reporting kind/currency/entity with a slim donut (EUR total in the centre) and a
-  table that doubles as its legend: each category gets its own colour from
+<li><strong>Overview</strong> — household net worth shows one EUR total and one EUR trend
+  for the last twelve calendar months. A day with any non-zero account balance
+  missing EUR conversion is incomplete: its total is unavailable and the chart
+  shows a gap. The percentage starts at the first complete EUR observation
+  after the latest incomplete day, with its date shown. Gaps stay empty and
+  isolated observations remain visible. The total and conversion coverage are
+  computed together from the same reporting snapshot. A missing latest EUR
+  value, a zero baseline or fewer than two observations leave the change unavailable.
+  The total sits above the chart, followed by tracked accounts and then allocation.
+  Allocation groups balances by reporting kind, currency or entity.
+  It pairs a slim donut (converted EUR total in the centre) with a
+  table that doubles as its legend. A caption states that totals and shares
+  include only balances with an EUR conversion. Each category gets its own colour from
   the 8-colour theme palette, and any categories beyond that are grouped as
-  "Other". The overview also has a tracked-account section with
-  each account's latest native-currency balance, latest account-data import
-  timestamp, optional masked IBAN, and absolute change from the latest
-  available balance on or before one calendar month earlier. The import
-  timestamp is the newest source-row creation time across transactions,
+  "Other". <strong>Tracked accounts</strong> defaults to EUR. Select <strong>Account currency</strong>
+  to switch both balances and one-month changes to each account's own currency.
+  The browser remembers only this choice; the chart and allocation stay in EUR
+  (<a href="../../decisions/0062-overview-currency/">ADR-0062</a>).
+  The absolute change compares the latest balance with the last balance on
+  or before one calendar month earlier, using each date's own EUR value in
+  EUR mode. A missing conversion appears as a dash, never as a native amount.
+  The import timestamp is the newest source-row creation time across transactions,
   holding snapshots, and account documents; re-importing rows that already
   exist does not advance it. Each account also shows the date its balance
   last changed (<code>balance_changed_on</code>: the latest <code>mart_net_worth_daily</code> day
@@ -4271,8 +4341,8 @@ are recorded in ADR-0036.</p>
   It keeps GitHub account linkage separate from model availability, rejects
   unknown major contracts and extra event fields, never persists transcripts,
   and does not call finance endpoints directly.
-  Desktop uses a collapsible evidence rail; mobile moves tool and source details
-  into a bounded bottom sheet.
+  Desktop shows collapsible evidence below the conversation; mobile moves
+  tool and source details into a bounded bottom sheet.
   Production enables the fetch-stream adapter only when
   <code>VITE_PENGE_CHAT_BASE_URL</code> is set to a same-origin base path. The adapter reads
   GitHub linkage, the backend feature gate, and exact <code>hydrafusion</code> availability

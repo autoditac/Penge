@@ -305,7 +305,8 @@ export function AskPengePage({
         return;
       }
 
-      // A tool call ends the current text segment so later text starts a new block.
+      // Flush first so buffered text keeps its order around the tool step. A new call
+      // then ends the text segment; progress for an earlier call leaves it open.
       if (event.type === "tool") {
         flushBufferedAnswer();
       }

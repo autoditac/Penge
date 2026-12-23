@@ -404,6 +404,29 @@ describe("AskPengePage", () => {
     expect(screen.queryByText("complete")).not.toBeInTheDocument();
   });
 
+  it("does not split an amount when a running tool reports its result mid-sentence", async () => {
+    render(
+      <AskPengePage
+        authState="linked"
+        modelAvailable
+        transport={createImmediateTransport([
+          toolEvent(0, "query_cashflow", "started"),
+          textEvent(1, "Cash: EUR 1"),
+          toolEvent(2, "query_cashflow", "complete"),
+          textEvent(3, "000."),
+          completionEvent(4),
+        ])}
+      />,
+    );
+    const user = userEvent.setup();
+
+    await askQuestion(user);
+    const transcript = within(screen.getByRole("list", { name: "Conversation transcript" }));
+    expect(await transcript.findByText("Cash: EUR 1000.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Copy answer" }));
+    expect(await navigator.clipboard.readText()).toBe("Cash: EUR 1000.");
+  });
+
   it("copies the answer without the question or tool steps", async () => {
     render(
       <AskPengePage

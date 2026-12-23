@@ -65,6 +65,31 @@ describe("turnsReducer", () => {
     expect(answerText(turn as Turn)).toBe("Before.\n\nAfter.");
   });
 
+  it("keeps writing into the open segment when an earlier tool call reports progress", () => {
+    const [turn] = run([
+      start(1),
+      event(1, tool(1, "query_cashflow", "started")),
+      text(1, "Cash: EUR 1"),
+      event(1, tool(2, "query_cashflow", "running")),
+      event(1, tool(3, "query_cashflow", "complete")),
+      text(1, "000."),
+    ]);
+
+    expect(turn?.parts.map((part) => part.kind)).toEqual(["tool", "text"]);
+    expect(answerText(turn as Turn)).toBe("Cash: EUR 1000.");
+  });
+
+  it("still splits the text when a result arrives without an earlier call", () => {
+    const [turn] = run([
+      start(1),
+      text(1, "Before."),
+      event(1, tool(1, "run_scenario", "complete")),
+      text(1, "After."),
+    ]);
+
+    expect(turn?.parts.map((part) => part.kind)).toEqual(["text", "tool", "text"]);
+  });
+
   it("pairs progress and results with the oldest unfinished call of the same tool", () => {
     const [turn] = run([
       start(1),

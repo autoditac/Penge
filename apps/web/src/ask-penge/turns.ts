@@ -116,10 +116,11 @@ export function groupToolSteps(steps: readonly ToolStep[]): readonly ToolGroup[]
   });
 }
 
+/** Applies a tool event; `appended` is true only when it added a new step. */
 function applyToolEvent(
   parts: readonly TurnPart[],
   event: AskStreamToolEvent,
-): readonly TurnPart[] {
+): { readonly parts: readonly TurnPart[]; readonly appended: boolean } {
   // A new call always opens a step. Protocol 1.0 carries no tool-call id, so a
   // result cannot be tied to one specific call: it settles the oldest unfinished
   // step of the same tool. Concurrent calls of one tool may therefore finish in a
@@ -131,15 +132,21 @@ function applyToolEvent(
     );
     const match = parts[index];
     if (match !== undefined && match.kind === "tool") {
-      return parts.map((part, position) =>
-        position === index ? { ...match, status: event.status, detail: event.detail } : part,
-      );
+      return {
+        parts: parts.map((part, position) =>
+          position === index ? { ...match, status: event.status, detail: event.detail } : part,
+        ),
+        appended: false,
+      };
     }
   }
-  return [
-    ...parts,
-    { kind: "tool", id: event.id, name: event.name, status: event.status, detail: event.detail },
-  ];
+  return {
+    parts: [
+      ...parts,
+      { kind: "tool", id: event.id, name: event.name, status: event.status, detail: event.detail },
+    ],
+    appended: true,
+  };
 }
 
 function updateTurn(
@@ -182,8 +189,13 @@ export function turnsReducer(turns: readonly Turn[], action: TurnAction): readon
       return updateTurn(turns, action.turnId, (turn) => {
         const { event } = action;
         switch (event.type) {
-          case "tool":
-            return { ...turn, segmentOpen: false, parts: applyToolEvent(turn.parts, event) };
+          case "tool": {
+            // Only a new step sits between text blocks. Progress or a result for an
+            // earlier step must not split the text that is still being written, or
+            // "EUR 1" + "000." would render as two blocks.
+            const { parts, appended } = applyToolEvent(turn.parts, event);
+            return { ...turn, parts, segmentOpen: turn.segmentOpen && !appended };
+          }
           case "evidence":
             return { ...turn, evidence: [...turn.evidence, event] };
           case "completion":

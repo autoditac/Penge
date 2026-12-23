@@ -29,12 +29,14 @@ from penge.ingest.enablebanking.models import (
     TransactionsResponse,
 )
 
-VALID_UNTIL = datetime(2026, 12, 31, tzinfo=UTC)
+# Relative so API responses keep reporting the fake consent as active.
+VALID_UNTIL = datetime.now(UTC) + timedelta(days=180)
 
 
-def _account(uid: str = "uid-1") -> AccountResource:
+def _account(uid: str = "uid-1", identification_hash: str | None = None) -> AccountResource:
     return AccountResource(
         uid=uid,
+        identification_hash=identification_hash,
         name="Synthetic Checking",
         product="Girokonto",
         currency="EUR",
@@ -57,6 +59,9 @@ class FakeClient:
         self.requested_transactions: list[bool] = []
         self.balance_calls: list[str] = []
         self.stable_entry_reference: str | None = None
+        # When set, get_account_transactions returns one booked entry per
+        # reference, all on the same date with the same amount.
+        self.entry_references: list[str] = []
         # When set, get_account_transactions returns two booked entries that
         # share the same entry_reference, to exercise the upsert dedup path.
         self.duplicate_entry_reference: bool = False
@@ -163,9 +168,10 @@ class FakeClient:
                         "message": "Wrong transactions period requested",
                     },
                 )
+        references = self.entry_references or [self.stable_entry_reference or f"{account_uid}-tx-1"]
         txns = [
             Transaction(
-                entry_reference=self.stable_entry_reference or f"{account_uid}-tx-1",
+                entry_reference=reference,
                 transaction_amount=Amount(amount=Decimal("12.34"), currency="EUR"),
                 credit_debit_indicator="DBIT",
                 status="BOOK",
@@ -173,6 +179,7 @@ class FakeClient:
                 value_date=date(2026, 1, 2),
                 remittance_information=["synthetic"],
             )
+            for reference in references
         ]
         if self.duplicate_entry_reference:
             # Same entry_reference, different amount: some ASPSPs do this

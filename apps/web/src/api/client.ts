@@ -456,6 +456,12 @@ export function startConnectionLink(provider: string, entityName: string): Promi
   );
 }
 
+/** Start a fresh consent for an existing connection (ADR-0064). Authorizing
+ * the returned `state` keeps the connection and its accounts. */
+export function renewConnection(connectionId: string): Promise<LinkResponse> {
+  return requestJson(`/connections/${connectionId}/renew`, { method: "POST" }, linkResponseSchema);
+}
+
 export type AuthorizeConnectionInput = {
   readonly code: string;
   readonly state?: string | undefined;

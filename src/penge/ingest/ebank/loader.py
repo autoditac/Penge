@@ -32,6 +32,7 @@ def load_account(
     iban: str | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
+    stable_key: str | None = None,
 ) -> LoadResult:
     """Pull transactions + balance for one Evangelische Bank account and persist."""
     return _load_account(
@@ -45,6 +46,7 @@ def load_account(
         iban=iban,
         date_from=date_from,
         date_to=date_to,
+        stable_key=stable_key,
     )
 
 

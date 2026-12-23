@@ -16,6 +16,13 @@ Provider-agnostic counterpart to the per-bank wrappers under
 All writes happen inside a single transaction; on failure the load
 rolls back. Re-running with the same upstream data converges to the
 same DB state (idempotent).
+
+Account identity survives re-consent (ADR-0064): the account UID is
+session-scoped, so the stored key is ``<country>:<identification_hash>``
+when Enable Banking returns the primary hash. Rows still keyed by an old
+UID are re-keyed when the same UID is seen with a hash, or — after a new
+consent — when the fetched booked transactions identify exactly one
+legacy account by ``(entry_reference, booking date, amount)``.
 """
 
 from __future__ import annotations
@@ -23,6 +30,7 @@ from __future__ import annotations
 import logging
 import os
 import uuid
+from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -53,6 +61,14 @@ CASH_INSTRUMENT_KIND = "cash"
 CASH_TICKER_PREFIX = "CASH:"
 
 
+# A legacy account is re-keyed only when its fingerprint matches dominate
+# every other candidate by this factor; some ASPSPs reuse entry references
+# across accounts, so a plain reference overlap is not an identity.
+REBIND_DOMINANCE = 3
+
+_FINGERPRINT_PLACEHOLDER_ID = "00000000-0000-0000-0000-000000000000"
+
+
 @dataclass(frozen=True, slots=True)
 class LoadResult:
     """Counts of upserts performed by one ``load_account`` call."""
@@ -61,6 +77,17 @@ class LoadResult:
     holding_snapshots: int
     writes: int
     payment_details: int = 0
+
+
+class AccountIdentityError(RuntimeError):
+    """A re-consented account matched more than one stored account."""
+
+
+def stable_account_key(aspsp_country: str, identification_hash: str | None) -> str | None:
+    """Return the cross-session account key, or ``None`` without a primary hash."""
+    if not identification_hash:
+        return None
+    return f"{aspsp_country.upper()}:{identification_hash}"
 
 
 # --------------------------------------------------------------------------- #
@@ -81,13 +108,18 @@ def load_account(
     date_from: date | None = None,
     date_to: date | None = None,
     dk_tax_treatment: str | None = None,
+    stable_key: str | None = None,
 ) -> LoadResult:
     """Pull transactions + balance for one Enable Banking account and persist.
 
     ``account_uid`` is the per-session UUID returned by Enable Banking
     in :class:`AuthorizeSessionResponse.accounts[].uid` (or the
     ``accounts`` array of :class:`GetSessionResponse`). It is **not**
-    the IBAN.
+    the IBAN, and it changes with every new consent.
+
+    ``stable_key`` is the cross-session key from
+    :func:`stable_account_key`; when present it becomes the stored
+    ``account.external_id``. Without it the session UID is stored.
 
     ``provider`` is the canonical Penge provider slug
     (e.g. ``"gls"``, ``"ebank"``, ``"lunar"``) and is stored verbatim
@@ -97,6 +129,9 @@ def load_account(
     when applicable (e.g. ``"aktiesparekonto"`` for Lunar ASK
     subaccounts). ``None`` leaves the column unset / clears it on
     re-sync so a mistagged account can be corrected upstream.
+
+    Raises :class:`AccountIdentityError` when a new session account
+    cannot be matched unambiguously to one stored legacy account.
     """
     txns = client.get_account_transactions(
         account_uid,
@@ -111,7 +146,8 @@ def load_account(
         transactions=txns,
         balances=balances,
         entity_name=entity_name,
-        account_external_id=account_uid,
+        account_uid=account_uid,
+        stable_key=stable_key,
         account_name=account_name,
         currency=currency,
         iban=iban,
@@ -126,7 +162,8 @@ def _persist(
     transactions: list[Transaction],
     balances: BalancesResponse,
     entity_name: str,
-    account_external_id: str,
+    account_uid: str,
+    stable_key: str | None,
     account_name: str,
     currency: str,
     iban: str | None,
@@ -141,6 +178,16 @@ def _persist(
             ):
                 lock_household(household_session)
         entity_id, entity_changed = _get_or_create_entity(conn, tables["entity"], entity_name)
+        account_external_id, rekeyed = _resolve_account_external_id(
+            conn,
+            tables["account"],
+            tables["transaction"],
+            provider=provider,
+            account_uid=account_uid,
+            stable_key=stable_key,
+            currency=currency,
+            transactions=transactions,
+        )
         account_id, account_changed = _get_or_create_account(
             conn,
             tables["account"],
@@ -186,7 +233,14 @@ def _persist(
         n_txn,
         n_snap,
     )
-    writes = txn_writes + snapshot_writes + entity_changed + account_changed + instrument_changed
+    writes = (
+        txn_writes
+        + snapshot_writes
+        + entity_changed
+        + rekeyed
+        + account_changed
+        + instrument_changed
+    )
     return LoadResult(transactions=n_txn, holding_snapshots=n_snap, writes=writes)
 
 
@@ -218,6 +272,129 @@ def _get_or_create_entity(conn: Connection, entity: Table, name: str) -> tuple[s
         entity.insert().values(name=name, kind=ENTITY_KIND).returning(entity.c.id)
     ).scalar_one()
     return str(new_id), 1
+
+
+def _account_id_for(
+    conn: Connection,
+    account: Table,
+    *,
+    provider: str,
+    external_id: str,
+) -> uuid.UUID | None:
+    found: uuid.UUID | None = conn.execute(
+        select(account.c.id)
+        .where(account.c.provider == provider, account.c.external_id == external_id)
+        .limit(1)
+    ).scalar_one_or_none()
+    return found
+
+
+def _rekey_account(conn: Connection, account: Table, account_id: uuid.UUID, key: str) -> None:
+    conn.execute(
+        account.update()
+        .where(account.c.id == account_id)
+        .values(external_id=key, updated_at=func.now())
+    )
+
+
+def _resolve_account_external_id(
+    conn: Connection,
+    account: Table,
+    transaction: Table,
+    *,
+    provider: str,
+    account_uid: str,
+    stable_key: str | None,
+    currency: str,
+    transactions: list[Transaction],
+) -> tuple[str, int]:
+    """Return the stored key for this session account and whether a row was re-keyed.
+
+    Order: an account already stored under the target key; the same
+    session UID seen again (re-keyed to the stable key); otherwise a
+    legacy account identified by the fetched booked transactions.
+    """
+    key = stable_key or account_uid
+    if _account_id_for(conn, account, provider=provider, external_id=key) is not None:
+        return key, 0
+    if stable_key is not None:
+        same_session = _account_id_for(conn, account, provider=provider, external_id=account_uid)
+        if same_session is not None:
+            _rekey_account(conn, account, same_session, key)
+            return key, 1
+    legacy = _match_legacy_account(
+        conn,
+        account,
+        transaction,
+        provider=provider,
+        currency=currency,
+        transactions=transactions,
+    )
+    if legacy is None:
+        return key, 0
+    _rekey_account(conn, account, legacy, key)
+    log.info("re-keyed %s account %s after a new consent", provider, legacy)
+    return key, 1
+
+
+def _match_legacy_account(
+    conn: Connection,
+    account: Table,
+    transaction: Table,
+    *,
+    provider: str,
+    currency: str,
+    transactions: list[Transaction],
+) -> uuid.UUID | None:
+    """Find the one session-UID-keyed account that already holds these bookings.
+
+    Stable keys contain ``:``; Enable Banking session UIDs do not. Only
+    legacy rows are candidates, so an account another session already
+    claimed under its stable key is never taken over.
+    """
+    fingerprints: set[tuple[object, object, object]] = set()
+    for t in transactions:
+        if external_id(t) is None:
+            continue
+        row = transaction_to_row(
+            t,
+            account_id=_FINGERPRINT_PLACEHOLDER_ID,
+            instrument_id=_FINGERPRINT_PLACEHOLDER_ID,
+        )
+        fingerprints.add((row["external_id"], row["ts"], row["amount"]))
+    if not fingerprints:
+        return None
+
+    references = sorted({str(fingerprint[0]) for fingerprint in fingerprints})
+    stored = conn.execute(
+        select(
+            transaction.c.account_id,
+            transaction.c.external_id,
+            transaction.c.ts,
+            transaction.c.amount,
+        )
+        .join(account, account.c.id == transaction.c.account_id)
+        .where(
+            account.c.provider == provider,
+            account.c.currency == currency,
+            account.c.external_id.not_like("%:%"),
+            transaction.c.external_id.in_(references),
+        )
+    )
+    scores: Counter[uuid.UUID] = Counter(
+        row.account_id for row in stored if (row.external_id, row.ts, row.amount) in fingerprints
+    )
+    ranked = scores.most_common(2)
+    if not ranked:
+        return None
+    best_id, best = ranked[0]
+    runner_up = ranked[1][1] if len(ranked) > 1 else 0
+    if best < REBIND_DOMINANCE * runner_up:
+        raise AccountIdentityError(
+            f"{provider} account matches {len(scores)} stored accounts; "
+            "cannot attach the new consent to one account unambiguously"
+        )
+    return best_id
 
 
 def _get_or_create_account(

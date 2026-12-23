@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, Protocol
 
 from penge.ingest.ebank import loader as ebank_loader
+from penge.ingest.enablebanking.loader import stable_account_key
 from penge.ingest.gls import loader as gls_loader
 from penge.ingest.lunar import loader as lunar_loader
 from penge.ingest.paypal import loader as paypal_loader
@@ -81,6 +82,7 @@ def _gls_sync(
         iban=account.account_id.iban if account.account_id else None,
         date_from=date_from,
         date_to=date_to,
+        stable_key=stable_account_key("DE", account.identification_hash),
     )
 
 
@@ -107,6 +109,7 @@ def _ebank_sync(
         iban=account.account_id.iban if account.account_id else None,
         date_from=date_from,
         date_to=date_to,
+        stable_key=stable_account_key("DE", account.identification_hash),
     )
 
 
@@ -133,6 +136,7 @@ def _lunar_sync(
         iban=account.account_id.iban if account.account_id else None,
         date_from=date_from,
         date_to=date_to,
+        stable_key=stable_account_key("DK", account.identification_hash),
         product=account.product,
     )
 

@@ -136,7 +136,7 @@ def _connection_out(record: store.ConnectionRecord) -> ConnectionOut:
         aspsp_country=record.aspsp_country,
         data_role=provider.data_role if provider is not None else "unknown",
         entity_name=record.entity_name,
-        status=record.status,
+        status=service.effective_status(record),
         valid_until=record.valid_until,
         accounts=[_account_out(a) for a in record.accounts],
         last_sync_at=record.last_sync_at,
@@ -219,6 +219,35 @@ def link_route(
         consent_url=consent_url,
         state=record.state,
         valid_until=record.valid_until,
+    )
+
+
+@router.post("/{connection_id}/renew", response_model=LinkResponse)
+def renew_route(
+    connection_id: uuid.UUID,
+    config: Annotated[ConnectionsConfig, Depends(require_enabled)],
+    engine: Annotated[Engine, Depends(get_engine)],
+    client: Annotated[Client, Depends(get_client)],
+) -> LinkResponse:
+    """Start a new consent for an existing connection and return its consent URL.
+
+    Authorizing the returned ``state`` replaces the session on the same
+    connection; until then the previous session and accounts are kept.
+    """
+    try:
+        renewal = service.start_renewal(
+            engine,
+            client,
+            redirect_url=config.redirect_url,
+            connection_id=connection_id,
+        )
+    except service.ConnectionError as exc:
+        raise _raise_for(exc) from exc
+    return LinkResponse(
+        connection_id=renewal.record.id,
+        consent_url=renewal.consent_url,
+        state=renewal.state,
+        valid_until=renewal.valid_until,
     )
 
 

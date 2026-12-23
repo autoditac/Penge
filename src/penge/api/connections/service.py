@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 from penge.api.connections import store
 from penge.api.connections.provider import get_provider
 from penge.ingest.enablebanking.client import EnableBankingError, default_consent_until
+from penge.ingest.enablebanking.loader import AccountIdentityError
 from penge.ingest.paypal.loader import PayPalDetailMappingError
 from penge.web.mask import mask_iban
 
@@ -106,19 +107,21 @@ def _account_snapshot(accounts: list[AccountResource]) -> list[dict[str, object]
     return snapshot
 
 
-def start_link(
-    engine: Engine,
+@dataclass(frozen=True, slots=True)
+class _ConsentStart:
+    state: str
+    authorization_id: str
+    consent_url: str
+    valid_until: datetime
+
+
+def _start_consent(
     client: Client,
+    provider: Provider,
     *,
     redirect_url: str,
-    provider_slug: str,
-    entity_name: str,
-) -> tuple[store.ConnectionRecord, str]:
-    """Begin a consent: persist a ``linking`` row and return the consent URL."""
-    provider = get_provider(provider_slug)
-    if provider is None:
-        raise ConnectionError(step="link", message=f"unknown provider '{provider_slug}'")
-
+    step: str,
+) -> _ConsentStart:
     state = str(uuid.uuid4())
     valid_until = default_consent_until(days=DEFAULT_CONSENT_DAYS)
     try:
@@ -133,20 +136,109 @@ def start_link(
             state=state,
         )
     except EnableBankingError as exc:
-        raise _from_eb_error("link", exc) from exc
+        raise _from_eb_error(step, exc) from exc
+    return _ConsentStart(
+        state=state,
+        authorization_id=resp.authorization_id,
+        consent_url=resp.url,
+        valid_until=valid_until,
+    )
 
+
+def start_link(
+    engine: Engine,
+    client: Client,
+    *,
+    redirect_url: str,
+    provider_slug: str,
+    entity_name: str,
+) -> tuple[store.ConnectionRecord, str]:
+    """Begin a consent: persist a ``linking`` row and return the consent URL."""
+    provider = get_provider(provider_slug)
+    if provider is None:
+        raise ConnectionError(step="link", message=f"unknown provider '{provider_slug}'")
+
+    consent = _start_consent(client, provider, redirect_url=redirect_url, step="link")
     record = store.create_linking(
         engine,
         provider=provider.slug,
         aspsp_name=provider.aspsp_name,
         aspsp_country=provider.aspsp_country,
         entity_name=entity_name,
-        state=state,
-        authorization_id=resp.authorization_id,
-        valid_until=valid_until,
+        state=consent.state,
+        authorization_id=consent.authorization_id,
+        valid_until=consent.valid_until,
     )
     log.info("connection link started provider=%s id=%s", provider.slug, record.id)
-    return record, resp.url
+    return record, consent.consent_url
+
+
+@dataclass(frozen=True, slots=True)
+class RenewalStart:
+    """A renewal consent awaiting the bank's redirect ``code``."""
+
+    record: store.ConnectionRecord
+    consent_url: str
+    state: str
+    valid_until: datetime
+
+
+def start_renewal(
+    engine: Engine,
+    client: Client,
+    *,
+    redirect_url: str,
+    connection_id: uuid.UUID,
+) -> RenewalStart:
+    """Begin a new consent for an existing connection, keeping its identity.
+
+    Authorizing the returned ``state`` replaces the session on the same
+    row, so the connection keeps its history and the loader keeps the
+    same accounts (ADR-0064).
+    """
+    record = store.get_connection(engine, connection_id)
+    if record is None:
+        raise ConnectionError(step="renew", message="connection not found", not_found=True)
+    provider = get_provider(record.provider)
+    if provider is None:
+        raise ConnectionError(step="renew", message=f"unknown provider '{record.provider}'")
+
+    consent = _start_consent(client, provider, redirect_url=redirect_url, step="renew")
+    renewed = store.begin_renewal(
+        engine,
+        record.id,
+        state=consent.state,
+        authorization_id=consent.authorization_id,
+    )
+    log.info("connection renewal started provider=%s id=%s", provider.slug, record.id)
+    return RenewalStart(
+        record=renewed,
+        consent_url=consent.consent_url,
+        state=consent.state,
+        valid_until=consent.valid_until,
+    )
+
+
+def effective_status(record: store.ConnectionRecord, *, now: datetime | None = None) -> str:
+    """Report an authorized connection whose consent window has passed as expired.
+
+    The scheduled refresh skips such rows without contacting the bank,
+    so their stored status would otherwise stay ``authorized``.
+    """
+    if (
+        record.status == store.STATUS_AUTHORIZED
+        and record.valid_until is not None
+        and record.valid_until <= (now or datetime.now(UTC))
+    ):
+        return store.STATUS_EXPIRED
+    return record.status
+
+
+def _expired_status(record: store.ConnectionRecord) -> str:
+    # A pending renewal must stay redeemable while its old session fails.
+    if record.status == store.STATUS_LINKING:
+        return store.STATUS_LINKING
+    return store.STATUS_EXPIRED
 
 
 def _resolve_pending(
@@ -305,7 +397,7 @@ def _ensure_payment_detail_consent(
         engine,
         record.id,
         error=err.as_error_payload(),
-        status=store.STATUS_EXPIRED,
+        status=_expired_status(record),
         is_sync=True,
     )
     raise err
@@ -340,7 +432,7 @@ def _authorized_session(
             engine,
             record.id,
             error=err.as_error_payload(),
-            status=store.STATUS_EXPIRED,
+            status=_expired_status(record),
             is_sync=True,
         )
         raise err
@@ -457,6 +549,16 @@ def sync(
         except PayPalDetailMappingError as exc:
             err = _record_payment_mapping_error(engine, record, exc)
             raise err from exc
+        except AccountIdentityError as exc:
+            err = ConnectionError(step="sync", message=str(exc))
+            store.record_error(
+                engine,
+                record.id,
+                error=err.as_error_payload(),
+                status=record.status,
+                is_sync=True,
+            )
+            raise err from exc
         except EnableBankingError as exc:
             code, _ = _eb_message(exc.body)
             is_last = index == len(windows) - 1
@@ -532,8 +634,11 @@ __all__ = [
     "HISTORY_FALLBACK_DAYS",
     "WRONG_TRANSACTIONS_PERIOD",
     "ConnectionError",
+    "RenewalStart",
     "SyncOutcome",
     "authorize",
+    "effective_status",
     "start_link",
+    "start_renewal",
     "sync",
 ]

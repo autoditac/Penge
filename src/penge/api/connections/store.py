@@ -187,6 +187,35 @@ def get_by_state(engine: Engine, state: str) -> ConnectionRecord | None:
     return _record(row) if row is not None else None
 
 
+def begin_renewal(
+    engine: Engine,
+    connection_id: uuid.UUID,
+    *,
+    state: str,
+    authorization_id: str,
+) -> ConnectionRecord:
+    """Put an existing connection back into ``linking`` for a new consent.
+
+    The previous session, accounts, and validity stay in place until
+    :func:`mark_authorized` replaces them, so an abandoned renewal loses
+    nothing; the scheduled refresh skips the row while it is ``linking``.
+    """
+    stmt = (
+        sa.update(bank_connection_table)
+        .where(bank_connection_table.c.id == connection_id)
+        .values(
+            status=STATUS_LINKING,
+            state=state,
+            authorization_id=authorization_id,
+            last_error=None,
+            updated_at=datetime.now(UTC),
+        )
+        .returning(bank_connection_table)
+    )
+    with engine.begin() as conn:
+        return _record(conn.execute(stmt).one())
+
+
 def mark_authorized(
     engine: Engine,
     connection_id: uuid.UUID,
@@ -220,10 +249,17 @@ def record_sync_ok(
     *,
     accounts: list[dict[str, object]] | None = None,
 ) -> ConnectionRecord:
-    """Record a successful sync; optionally refresh the account snapshot."""
+    """Record a successful sync; optionally refresh the account snapshot.
+
+    A pending renewal stays ``linking`` so its consent state remains
+    redeemable when the old session is synced in the meantime.
+    """
     now = datetime.now(UTC)
     values: dict[str, object] = {
-        "status": STATUS_AUTHORIZED,
+        "status": sa.case(
+            (bank_connection_table.c.status == STATUS_LINKING, STATUS_LINKING),
+            else_=STATUS_AUTHORIZED,
+        ),
         "last_sync_at": now,
         "last_sync_status": SYNC_STATUS_OK,
         "last_error": None,
@@ -278,6 +314,7 @@ __all__ = [
     "SYNC_STATUS_OK",
     "ConnectionRecord",
     "bank_connection_table",
+    "begin_renewal",
     "create_linking",
     "get_by_state",
     "get_connection",

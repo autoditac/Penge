@@ -164,6 +164,7 @@ nav:
       - "ADR-0061 Mit PFA observations": decisions/0061-pfa-portal-observations.md
       - "ADR-0062 Overview currency": decisions/0062-overview-currency.md
       - "ADR-0063 PFA manual history": decisions/0063-pfa-manual-history.md
+      - "ADR-0064 Enable Banking account identity": decisions/0064-enable-banking-account-identity.md
   - Privacy: privacy.md
   - Terms: terms.md
 

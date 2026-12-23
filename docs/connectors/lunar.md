@@ -113,7 +113,7 @@ Bank — all of it lives in the shared
 | `merchant_category_code`    | `merchant_category_code` when exactly four digits; otherwise null                       |
 | `bank_transaction_code`     | `bank_transaction_code.code` (1–100 chars); otherwise null                              |
 | `bank_transaction_sub_code` | `bank_transaction_code.sub_code` (1–100 chars); otherwise null                          |
-| `account_id`                | Synthesised from session UID (Enable Banking `accounts[].uid`)                          |
+| `account_id`                | Stable key `<country>:<identification_hash>`; see [ADR-0064](../decisions/0064-enable-banking-account-identity.md) |
 
 `holding_snapshot` rows are produced from `GET /accounts/{uid}/balances`,
 preferring balance types in this order: `CLBD` (closing booked) → `ITBD`

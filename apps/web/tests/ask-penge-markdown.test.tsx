@@ -120,6 +120,21 @@ describe("AnswerMarkdown rendering", () => {
     expect(bodyAlign).toEqual([null, "right", null]);
   });
 
+  it("lets keyboard users scroll wide tables and code blocks", () => {
+    const container = renderAnswer(
+      "| A | B |\n| --- | --- |\n| 1 | 2 |\n\n```\nsynthetic = 1\n```",
+    );
+
+    const table = container.querySelector(".answerTable");
+    const code = container.querySelector("pre");
+    expect(table).toHaveAttribute("tabindex", "0");
+    expect(table).toHaveAttribute("role", "group");
+    expect(table).toHaveAccessibleName("Table");
+    expect(code).toHaveAttribute("tabindex", "0");
+    expect(code).toHaveAccessibleName("Code");
+    expect(container.querySelectorAll("pre")).toHaveLength(1);
+  });
+
   it("keeps an author chosen alignment", () => {
     const container = renderAnswer("| Amount |\n| :--- |\n| 10 |\n| 20 |");
 

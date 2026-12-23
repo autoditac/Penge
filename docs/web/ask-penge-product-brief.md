@@ -91,8 +91,13 @@ figures unless the model chose an alignment.
   the `Answer updates` log announces each answer chunk once, and chunks that
   are flushed in the same render (for example around tool calls) are announced
   together in one node rather than dropping all but the last.
+- A persistent, visually hidden `Answer status` region announces each answer's
+  outcome (ready, needs review, stopped, interrupted, or the error) with its
+  summary, so readers who stay in the composer hear when an answer is done.
 - The transcript is a labelled list of turns, one per question. Tool activity
   and sources are disclosure buttons with `aria-expanded`.
+- Tables and code blocks that scroll sideways are focusable, named groups so
+  keyboard users can scroll them in every browser.
 - Enter sends, Shift+Enter inserts a line break, and Ctrl/Cmd+Enter also sends.
   Enter is ignored while an input method editor is composing and inserts a line
   break on touch devices.

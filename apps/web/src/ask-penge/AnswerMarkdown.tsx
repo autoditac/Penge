@@ -90,10 +90,21 @@ const components: Components = {
   img({ node: _node, alt }) {
     return alt ? <span>{alt}</span> : null;
   },
+  // Wide tables and code scroll sideways. A focusable, named group lets keyboard
+  // users scroll them in browsers (such as Safari) that do not focus scroll
+  // containers by default. A group rather than a region, so answers with many
+  // tables do not flood the landmark list.
   table({ node: _node, children }) {
     return (
-      <Box className="answerTable">
+      <Box className="answerTable answerScroll" tabIndex={0} role="group" aria-label="Table">
         <table>{children}</table>
+      </Box>
+    );
+  },
+  pre({ node: _node, children }) {
+    return (
+      <Box component="pre" className="answerScroll" tabIndex={0} role="group" aria-label="Code">
+        {children}
       </Box>
     );
   },

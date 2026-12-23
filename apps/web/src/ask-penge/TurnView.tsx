@@ -80,6 +80,29 @@ export function streamErrorTitle(error: AskStreamErrorEvent, isLocalAuth: boolea
   }
 }
 
+/** What a screen reader hears once a turn settles; nothing while it streams.
+ *
+ * The answer text reaches the `Answer updates` log as it streams, but the outcome
+ * (ready, needs review, stopped, failed) is only visible in the turn footer, which
+ * a reader who stays in the composer would otherwise never hear.
+ */
+export function turnStatusAnnouncement(turn: Turn, isLocalAuth: boolean): string | null {
+  if (turn.state === "streaming") {
+    return null;
+  }
+  const completion =
+    turn.state === "complete" || turn.state === "cancelled" ? turn.completion : undefined;
+  const parts = [answerStatusBadge(turn.state, completion).label];
+  if (turn.localError !== null) {
+    parts.push(turn.localError.title);
+  } else if (turn.streamError !== null) {
+    parts.push(streamErrorTitle(turn.streamError, isLocalAuth));
+  } else if (completion !== undefined) {
+    parts.push(completion.summary);
+  }
+  return parts.map((part) => part.trim().replace(/[.!?]$/, "")).join(". ") + ".";
+}
+
 type TurnBlock =
   | { readonly kind: "text"; readonly id: string; readonly text: string }
   | { readonly kind: "tools"; readonly id: string; readonly steps: readonly ToolStep[] };

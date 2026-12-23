@@ -94,7 +94,7 @@ test("exercises the isolated synthetic stream, cancellation, tools, sources, and
 
   await page.getByRole("button", { name: "Retry", exact: true }).click();
   await expect(
-    page.getByText("Answer ready with fresh evidence and bounded sources."),
+    page.getByText("Answer ready with fresh evidence and bounded sources.", { exact: true }),
   ).toBeVisible();
   await expect(transcript.getByText(QUESTION)).toHaveCount(1);
 
@@ -131,7 +131,7 @@ test("keeps long synthetic evidence labels and status pills within their cards",
   await page.goto("/ask/e2e");
   await ask(page);
   await expect(
-    page.getByText("Answer ready with fresh evidence and bounded sources."),
+    page.getByText("Answer ready with fresh evidence and bounded sources.", { exact: true }),
   ).toBeVisible();
 
   await page.getByRole("button", { name: /Used 2 evidence tools/ }).click();
@@ -179,7 +179,12 @@ test("keeps long synthetic evidence labels and status pills within their cards",
 test("renders answer markdown safely and keeps text around a tool call apart", async ({ page }) => {
   await page.goto("/ask/e2e?stream=markdown");
   await ask(page, "Should I pay in cash or finance it?");
-  await expect(page.getByText("Synthetic Markdown stream finished.")).toBeVisible();
+  await expect(
+    page.getByText("Synthetic Markdown stream finished.", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("status", { name: "Answer status" })).toHaveText(
+    "Answer ready. Synthetic Markdown stream finished.",
+  );
 
   const answer = page.locator(".answerMarkdown");
   await expect(answer).toHaveCount(2);
@@ -188,6 +193,9 @@ test("renders answer markdown safely and keeps text around a tool call apart", a
   const second = answer.nth(1);
   await expect(second.locator("strong", { hasText: "Current liquidity" })).toBeVisible();
   await expect(second.locator("table")).toBeVisible();
+  const table = second.getByRole("group", { name: "Table" });
+  await table.focus();
+  await expect(table).toBeFocused();
   await expect(second.locator("tbody tr")).toHaveCount(3);
   await expect(second.locator("th[data-align='right']")).toHaveCount(2);
   await expect(second.locator("td[data-align='right']").first()).toHaveCSS("text-align", "right");

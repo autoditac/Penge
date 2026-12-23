@@ -9,7 +9,7 @@ import Typography from "@mui/material/Typography";
 import { LineIcon } from "../components/LineIcon";
 import type { Tone } from "../components/primitives";
 import { Composer } from "./Composer";
-import { AssistantTurn, UserMessage } from "./TurnView";
+import { AssistantTurn, UserMessage, turnStatusAnnouncement } from "./TurnView";
 import type { AskStreamEvent, AskTransport, AskTransportSession } from "./contract";
 import { createAskStreamValidator } from "./contract";
 import { createTurn, turnsReducer } from "./turns";
@@ -17,6 +17,15 @@ import { createTurn, turnsReducer } from "./turns";
 type AuthState = "linked" | "not-linked" | "expired" | "not-configured";
 type AuthMode = "oauth" | "local";
 type ServiceState = "not-configured" | "loading" | "ready" | "error";
+
+const visuallyHidden = {
+  position: "absolute",
+  width: "1px",
+  height: "1px",
+  overflow: "hidden",
+  clipPath: "inset(50%)",
+  whiteSpace: "nowrap",
+} as const;
 
 type AskPengePageProps = {
   readonly transport?: AskTransport;
@@ -97,6 +106,7 @@ export function AskPengePage({
   const lastTurn = turns.at(-1);
   const isStreaming = lastTurn?.state === "streaming";
   const isLocalAuth = authMode === "local";
+  const lastStatus = lastTurn === undefined ? null : turnStatusAnnouncement(lastTurn, isLocalAuth);
 
   // A layout effect, so no flush can slip in between the commit and the reset.
   useLayoutEffect(() => {
@@ -531,16 +541,16 @@ export function AskPengePage({
         aria-label="Answer updates"
         aria-live="polite"
         aria-relevant="additions"
-        sx={{
-          position: "absolute",
-          width: "1px",
-          height: "1px",
-          overflow: "hidden",
-          clipPath: "inset(50%)",
-          whiteSpace: "nowrap",
-        }}
+        sx={visuallyHidden}
       >
         {announcement !== null && <span key={announcement.id}>{announcement.text}</span>}
+      </Box>
+
+      {/* Persistent, so assistive tech is already listening when the outcome arrives. */}
+      <Box role="status" aria-label="Answer status" aria-atomic="true" sx={visuallyHidden}>
+        {lastTurn !== undefined && lastStatus !== null ? (
+          <span key={lastTurn.id}>{lastStatus}</span>
+        ) : null}
       </Box>
 
       <Box

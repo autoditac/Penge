@@ -1262,6 +1262,54 @@ describe("AskPengePage", () => {
     }
   });
 
+  it("announces each answer outcome in a persistent status region", async () => {
+    let emit: (event: AskStreamEvent) => void = () => undefined;
+    const transport: AskTransport = {
+      start: () => ({
+        stop: async () => undefined,
+        close: () => undefined,
+        subscribe: (listener) => {
+          emit = listener;
+          return () => undefined;
+        },
+      }),
+    };
+    render(<AskPengePage authState="linked" modelAvailable transport={transport} />);
+    const status = screen.getByRole("status", { name: "Answer status" });
+    expect(status).toHaveTextContent(/^$/);
+    const user = userEvent.setup();
+
+    await askQuestion(user);
+    expect(status).toHaveTextContent(/^$/);
+    act(() =>
+      emit(completionEvent(0, { coverage: "partial", summary: "Two sources are partial." })),
+    );
+    expect(status).toHaveTextContent(/^Answer needs review\. Two sources are partial\.$/);
+
+    // An identical outcome for the next question replaces the node, so it is announced again.
+    const first = status.firstChild;
+    await askQuestion(user, "Another question");
+    expect(status).toHaveTextContent(/^$/);
+    act(() =>
+      emit(completionEvent(0, { coverage: "partial", summary: "Two sources are partial." })),
+    );
+    expect(status.firstChild).not.toBe(first);
+    expect(status).toHaveTextContent(/^Answer needs review\. Two sources are partial\.$/);
+
+    await askQuestion(user, "Third question");
+    act(() =>
+      emit({
+        ...envelope(0),
+        type: "error",
+        id: "error-0",
+        code: "rate_limit",
+        message: "Synthetic limit.",
+        retryable: true,
+      }),
+    );
+    expect(status).toHaveTextContent(/^Answer incomplete\. Chat limit reached\.$/);
+  });
+
   it("flushes buffered text before terminal completion", async () => {
     render(
       <AskPengePage

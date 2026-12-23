@@ -370,6 +370,7 @@ def _provider_for_sync(engine: Engine, record: store.ConnectionRecord) -> Provid
         error=err.as_error_payload(),
         status=record.status,
         is_sync=True,
+        sync_session_id=record.session_id,
     )
     raise err
 
@@ -392,6 +393,7 @@ def _ensure_payment_detail_consent(
         error=err.as_error_payload(),
         status=store.STATUS_EXPIRED,
         is_sync=True,
+        sync_session_id=record.session_id,
     )
     raise err
 
@@ -413,6 +415,7 @@ def _authorized_session(
             error=err.as_error_payload(),
             status=record.status,
             is_sync=True,
+            sync_session_id=record.session_id,
         )
         raise err from exc
 
@@ -427,6 +430,7 @@ def _authorized_session(
             error=err.as_error_payload(),
             status=store.STATUS_EXPIRED,
             is_sync=True,
+            sync_session_id=record.session_id,
         )
         raise err
     return session
@@ -500,6 +504,7 @@ def sync(
             error=err.as_error_payload(),
             status=record.status,
             is_sync=True,
+            sync_session_id=record.session_id,
         )
         raise err
 
@@ -518,6 +523,7 @@ def sync(
             error=err.as_error_payload(),
             status=record.status,
             is_sync=True,
+            sync_session_id=record.session_id,
         )
         raise err
 
@@ -552,6 +558,7 @@ def sync(
                 error=err.as_error_payload(),
                 status=record.status,
                 is_sync=True,
+                sync_session_id=record.session_id,
             )
             raise err from exc
         except EnableBankingError as exc:
@@ -572,6 +579,7 @@ def sync(
                 error=err.as_error_payload(),
                 status=record.status,
                 is_sync=True,
+                sync_session_id=record.session_id,
             )
             raise err from exc
         else:
@@ -585,7 +593,12 @@ def sync(
                 )
             break
 
-    updated = store.record_sync_ok(engine, record.id, accounts=_account_snapshot(selected))
+    updated = store.record_sync_ok(
+        engine,
+        record.id,
+        accounts=_account_snapshot(selected),
+        session_id=record.session_id,
+    )
     log.info(
         "connection synced provider=%s id=%s txns=%d snapshots=%d",
         record.provider,
@@ -619,6 +632,7 @@ def _record_payment_mapping_error(
         error=err.as_error_payload(),
         status=record.status,
         is_sync=True,
+        sync_session_id=record.session_id,
     )
     return err
 

@@ -738,6 +738,70 @@ def test_sync_failure_during_renewal_keeps_the_renewal_redeemable(
     assert authorized.status_code == 200, authorized.text
 
 
+@pytest.mark.parametrize("added_first", [True, False])
+def test_added_account_sharing_one_booking_does_not_take_over_an_existing_account(
+    client: TestClient, engine: Engine, fake_client: FakeClient, added_first: bool
+) -> None:
+    base = fake_client.session_accounts[0]
+    fake_client.session_accounts = [base.model_copy(update={"uid": "existing-1"})]
+    fake_client.entry_references_by_uid = {"existing-1": ["r1", "r2", "r3"]}
+    linked = _link(client)
+    _authorize_and_sync(client, linked["state"], linked["connection_id"])
+    [(legacy_id, _)] = _bank_accounts(engine)
+
+    # The renewed consent adds a bank account whose only booking collides
+    # with one of the existing account's bookings.
+    renewal = client.post(f"/connections/{linked['connection_id']}/renew").json()
+    existing = base.model_copy(update={"uid": "existing-2", "identification_hash": "hash-existing"})
+    added = base.model_copy(update={"uid": "added-2", "identification_hash": "hash-added"})
+    fake_client.session_accounts = [added, existing] if added_first else [existing, added]
+    fake_client.entry_references_by_uid = {"existing-2": ["r1", "r2", "r3"], "added-2": ["r1"]}
+    _authorize_and_sync(client, renewal["state"], linked["connection_id"])
+
+    keys = dict(_bank_accounts(engine))
+    assert keys[legacy_id] == "DE:hash-existing"
+    assert sorted(keys.values()) == ["DE:hash-added", "DE:hash-existing"]
+
+
+def test_old_session_sync_failure_after_renewal_keeps_the_new_session(
+    client: TestClient, engine: Engine, fake_client: FakeClient
+) -> None:
+    _session_account(fake_client, "session-1", "synthetic-hash")
+    linked = _link(client)
+    _authorize_and_sync(client, linked["state"], linked["connection_id"])
+    connection_id = uuid.UUID(str(linked["connection_id"]))
+    before = store.get_connection(engine, connection_id)
+    assert before is not None
+    valid_until = before.valid_until
+    assert valid_until is not None
+
+    # The renewal is authorized while a sync of the old session is in flight.
+    def renew_and_authorize_mid_sync() -> None:
+        store.begin_renewal(
+            engine, connection_id, state="renewal-state", authorization_id="renewal-auth"
+        )
+        store.mark_authorized(
+            engine,
+            connection_id,
+            session_id="renewed-session",
+            valid_until=valid_until,
+            accounts=[],
+        )
+
+    fake_client.on_transactions = renew_and_authorize_mid_sync
+    fake_client.fail_transactions_for_uid = "session-1"
+    failed = client.post(f"/connections/{connection_id}/sync")
+    assert failed.status_code != 200
+
+    record = store.get_connection(engine, connection_id)
+    assert record is not None
+    assert (record.status, record.session_id, record.last_error) == (
+        store.STATUS_AUTHORIZED,
+        "renewed-session",
+        None,
+    )
+
+
 def test_sync_during_renewal_keeps_the_renewal_redeemable(
     client: TestClient, fake_client: FakeClient
 ) -> None:

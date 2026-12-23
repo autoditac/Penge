@@ -63,6 +63,8 @@ class FakeClient:
         # When set, get_account_transactions returns one booked entry per
         # reference, all on the same date with the same amount.
         self.entry_references: list[str] = []
+        # Per-account override of entry_references, keyed by account UID.
+        self.entry_references_by_uid: dict[str, list[str]] = {}
         # When set, get_account_transactions returns two booked entries that
         # share the same entry_reference, to exercise the upsert dedup path.
         self.duplicate_entry_reference: bool = False
@@ -174,7 +176,11 @@ class FakeClient:
                         "message": "Wrong transactions period requested",
                     },
                 )
-        references = self.entry_references or [self.stable_entry_reference or f"{account_uid}-tx-1"]
+        references = (
+            self.entry_references_by_uid.get(account_uid)
+            or self.entry_references
+            or [self.stable_entry_reference or f"{account_uid}-tx-1"]
+        )
         txns = [
             Transaction(
                 entry_reference=reference,

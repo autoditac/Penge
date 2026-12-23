@@ -49,8 +49,11 @@ When no account has that key yet, the loader resolves the account in order:
 2. Otherwise, the loader matches a legacy `uid`-keyed account of the same
    provider and currency, excluding accounts of the current session, by
    transaction fingerprints
-   `(entry reference, booking date, signed amount)`. The best candidate must
-   have at least three times the matches of the runner-up. Entry references
+   `(entry reference, booking date, signed amount)`. A candidate counts only
+   when the new consent matches at least half of its stored bookings in the
+   fetched date range, so one colliding booking never lets a newly added bank
+   account inherit an existing one. The best candidate must have at least
+   three times the matches of the runner-up. Entry references
    alone are not enough because some ASPSPs reuse them across accounts.
 3. An ambiguous match fails the sync with an identity error and creates no
    account. No match creates a new account.
@@ -60,7 +63,8 @@ a consent and moves the row to `linking` with the new `state`; authorizing that
 state replaces the session on the same row. Until then, the previous session
 and account snapshot are kept, manual syncs still work and stay `linking`, and
 the scheduled refresh skips the row. Sync results, including failures that race
-with the renewal, keep a `linking` row `linking`.
+with the renewal, keep a `linking` row `linking`, and a result of the old
+session is dropped once the renewal has stored a new session.
 
 The connection list reports an `authorized` connection whose `valid_until` has
 passed as `expired`. The Connections page offers renewal on every card and

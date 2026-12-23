@@ -243,16 +243,38 @@ def mark_authorized(
         return _record(conn.execute(stmt).one())
 
 
+def _apply_sync_result(
+    engine: Engine,
+    connection_id: uuid.UUID,
+    values: dict[str, object],
+    session_id: str | None,
+) -> ConnectionRecord:
+    # A sync result belongs to the session it used: once a renewal has
+    # installed a new session, a late result of the old one is dropped.
+    stmt = sa.update(bank_connection_table).where(bank_connection_table.c.id == connection_id)
+    if session_id is not None:
+        stmt = stmt.where(bank_connection_table.c.session_id == session_id)
+    with engine.begin() as conn:
+        row = conn.execute(stmt.values(**values).returning(bank_connection_table)).one_or_none()
+        if row is None:
+            row = conn.execute(
+                sa.select(bank_connection_table).where(bank_connection_table.c.id == connection_id)
+            ).one()
+        return _record(row)
+
+
 def record_sync_ok(
     engine: Engine,
     connection_id: uuid.UUID,
     *,
     accounts: list[dict[str, object]] | None = None,
+    session_id: str | None = None,
 ) -> ConnectionRecord:
     """Record a successful sync; optionally refresh the account snapshot.
 
     A pending renewal stays ``linking`` so its consent state remains
-    redeemable when the old session is synced in the meantime.
+    redeemable when the old session is synced in the meantime. With
+    ``session_id`` the result is applied only while that session is stored.
     """
     now = datetime.now(UTC)
     values: dict[str, object] = {
@@ -267,14 +289,7 @@ def record_sync_ok(
     }
     if accounts is not None:
         values["accounts"] = accounts
-    stmt = (
-        sa.update(bank_connection_table)
-        .where(bank_connection_table.c.id == connection_id)
-        .values(**values)
-        .returning(bank_connection_table)
-    )
-    with engine.begin() as conn:
-        return _record(conn.execute(stmt).one())
+    return _apply_sync_result(engine, connection_id, values, session_id)
 
 
 def record_error(
@@ -284,12 +299,14 @@ def record_error(
     error: dict[str, object],
     status: str = STATUS_ERROR,
     is_sync: bool = False,
+    sync_session_id: str | None = None,
 ) -> ConnectionRecord:
     """Record a sanitised error payload for debugging a failed step.
 
     A sync failure never ends a pending renewal: the row's current
     ``linking`` status is kept atomically, even when the sync read the
-    row before the renewal started.
+    row before the renewal started. With ``sync_session_id`` the failure
+    is recorded only while that session is still stored.
     """
     now = datetime.now(UTC)
     values: dict[str, object] = {
@@ -304,6 +321,7 @@ def record_error(
         )
         values["last_sync_at"] = now
         values["last_sync_status"] = SYNC_STATUS_ERROR
+        return _apply_sync_result(engine, connection_id, values, sync_session_id)
     stmt = (
         sa.update(bank_connection_table)
         .where(bank_connection_table.c.id == connection_id)

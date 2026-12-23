@@ -66,6 +66,11 @@ CASH_TICKER_PREFIX = "CASH:"
 # across accounts, so a plain reference overlap is not an identity.
 REBIND_DOMINANCE = 3
 
+# A candidate must also hold no more than twice as many stored bookings in
+# the fetched date range as the new consent matched, so a single colliding
+# booking never makes a new bank account inherit an existing account.
+REBIND_MIN_COVERAGE_DIVISOR = 2
+
 _FINGERPRINT_PLACEHOLDER_ID = "00000000-0000-0000-0000-000000000000"
 
 
@@ -362,8 +367,11 @@ def _match_legacy_account(
     claimed under its stable key is never taken over. Accounts of the
     current session are excluded too: without an identification hash they
     are stored under their UID and would otherwise look like legacy rows.
+    A candidate counts only when the new consent matches at least half of
+    its stored bookings in the fetched date range.
     """
     fingerprints: set[tuple[object, object, object]] = set()
+    timestamps: list[datetime] = []
     for t in transactions:
         if external_id(t) is None:
             continue
@@ -372,7 +380,11 @@ def _match_legacy_account(
             account_id=_FINGERPRINT_PLACEHOLDER_ID,
             instrument_id=_FINGERPRINT_PLACEHOLDER_ID,
         )
-        fingerprints.add((row["external_id"], row["ts"], row["amount"]))
+        ts = row["ts"]
+        if not isinstance(ts, datetime):  # pragma: no cover - mapping always sets a datetime
+            raise TypeError("transaction_to_row returned a non-datetime ts")
+        fingerprints.add((row["external_id"], ts, row["amount"]))
+        timestamps.append(ts)
     if not fingerprints:
         return None
 
@@ -393,8 +405,28 @@ def _match_legacy_account(
             transaction.c.external_id.in_(references),
         )
     )
-    scores: Counter[uuid.UUID] = Counter(
+    matches: Counter[uuid.UUID] = Counter(
         row.account_id for row in stored if (row.external_id, row.ts, row.amount) in fingerprints
+    )
+    if not matches:
+        return None
+    stored_in_range: dict[uuid.UUID, int] = {
+        account_id: count
+        for account_id, count in conn.execute(
+            select(transaction.c.account_id, func.count())
+            .where(
+                transaction.c.account_id.in_(list(matches)),
+                transaction.c.ts.between(min(timestamps), max(timestamps)),
+            )
+            .group_by(transaction.c.account_id)
+        ).tuples()
+    }
+    scores = Counter(
+        {
+            account_id: count
+            for account_id, count in matches.items()
+            if count * REBIND_MIN_COVERAGE_DIVISOR >= stored_in_range.get(account_id, count)
+        }
     )
     ranked = scores.most_common(2)
     if not ranked:

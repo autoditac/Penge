@@ -46,7 +46,13 @@ describe("twrIndexSeries", () => {
     const series = twrIndexSeries(
       [
         point({ as_of: "2026-01-01", return_factor_eur: "1.1000000000" }),
-        point({ as_of: "2026-01-02", return_factor_eur: null }),
+        point({
+          as_of: "2026-01-02",
+          begin_mv_eur: "0.0000",
+          end_mv_eur: "0.0000",
+          net_flow_eur: "0.0000",
+          return_factor_eur: null,
+        }),
         point({ as_of: "2026-01-03", return_factor_eur: "1.1000000000" }),
       ],
       "EUR",
@@ -82,6 +88,28 @@ describe("twrIndexSeries", () => {
       ["2026-01-02", null],
       ["2026-01-03", null],
     ]);
+  });
+
+  it("marks the index unavailable when the selected valuations lack conversion", () => {
+    const known = {
+      begin_mv_eur: "1000.0000",
+      end_mv_eur: "1010.0000",
+      net_flow_eur: "0.0000",
+      return_factor_eur: "1.0100000000",
+    };
+    const points = [
+      point({ ...known, as_of: "2026-01-01", return_factor_dkk: "1.0100000000" }),
+      // EUR is known; the DKK valuations of this and later days are missing.
+      point({ ...known, as_of: "2026-01-02" }),
+      point({ ...known, as_of: "2026-01-03" }),
+    ];
+
+    expect(twrIndexSeries(points, "DKK")).toEqual([
+      ["2026-01-01", 101],
+      ["2026-01-02", null],
+      ["2026-01-03", null],
+    ]);
+    expect(twrIndexSeries(points, "EUR").every(([, value]) => value !== null)).toBe(true);
   });
 
   it("reads the DKK leg when asked", () => {
@@ -259,6 +287,10 @@ describe("feeDragByYear", () => {
       { account_id: "a2", year: 2025, fees_eur: "25.0000", fees_dkk: null },
     ];
     expect(feeDragByYear(rows, netWorth, "DKK")).toEqual([
+      { year: 2025, fees: null, dragShare: null },
+    ]);
+    // A later converted row must not turn an unknown sum back into a number.
+    expect(feeDragByYear([...rows].reverse(), netWorth, "DKK")).toEqual([
       { year: 2025, fees: null, dragShare: null },
     ]);
     expect(feeDragByYear(rows, netWorth, "EUR")[0]?.fees).toBeCloseTo(55, 8);

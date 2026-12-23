@@ -127,6 +127,18 @@ export function netWorthSeries(
   return series;
 }
 
+/** Like `netWorthSeries`, but keeps unconverted days as dated nulls so
+ * charts and comparisons see the gap instead of an adjacent day. */
+export function netWorthChartSeries(
+  points: readonly NetWorthTotalPoint[],
+  currency: Currency,
+): ChartSeriesPoint[] {
+  return points.map((point) => [
+    point.as_of,
+    parseDecimal(currency === "EUR" ? point.balance_eur : point.balance_dkk),
+  ]);
+}
+
 export type AllocationDatum = {
   readonly name: string;
   readonly value: number;
@@ -254,24 +266,32 @@ export function periodChange(series: readonly SeriesPoint[]): number | null {
   return (last[1] - first[1]) / Math.abs(first[1]);
 }
 
-/** Running-peak drawdown per date: 0 at peaks, negative while under water. */
-export function drawdownSeries(series: readonly SeriesPoint[]): SeriesPoint[] {
-  const result: SeriesPoint[] = [];
+/** Running-peak drawdown per date: 0 at peaks, negative while under water.
+ * Unknown values stay null gaps and do not move the peak. */
+export function drawdownSeries(series: readonly ChartSeriesPoint[]): ChartSeriesPoint[] {
+  const result: ChartSeriesPoint[] = [];
   let peak = Number.NEGATIVE_INFINITY;
   for (const [date, value] of series) {
+    if (value === null) {
+      result.push([date, null]);
+      continue;
+    }
     peak = Math.max(peak, value);
     result.push([date, peak > 0 ? value / peak - 1 : 0]);
   }
   return result;
 }
 
-/** Deepest drawdown of a series (most negative value), or null when empty. */
-export function maxDrawdown(series: readonly SeriesPoint[]): number | null {
-  const drawdowns = drawdownSeries(series);
-  if (drawdowns.length === 0) {
-    return null;
+/** Deepest drawdown of a series (most negative value), or null without
+ * any known value. */
+export function maxDrawdown(series: readonly ChartSeriesPoint[]): number | null {
+  let deepest: number | null = null;
+  for (const [, value] of drawdownSeries(series)) {
+    if (value !== null) {
+      deepest = Math.min(deepest ?? 0, value);
+    }
   }
-  return drawdowns.reduce((deepest, [, value]) => Math.min(deepest, value), 0);
+  return deepest;
 }
 
 export type SavingsRatePoint = {
@@ -449,26 +469,33 @@ export function allocationDrift(
   });
 }
 
-/** Latest value versus the last point of the previous calendar month, or null. */
-export function monthOverMonthChange(series: readonly SeriesPoint[]): number | null {
+/** Latest value versus the last point of the previous calendar month, or
+ * null. Both dates are chosen before looking at values, so an unknown latest
+ * or month-end value leaves the change unavailable rather than comparing
+ * against a neighbouring day. */
+export function monthOverMonthChange(series: readonly ChartSeriesPoint[]): number | null {
   const last = series[series.length - 1];
   if (last === undefined) {
     return null;
   }
   const currentMonth = last[0].slice(0, 7);
-  let reference: SeriesPoint | undefined;
+  let reference: ChartSeriesPoint | undefined;
   for (const point of series) {
     if (point[0].slice(0, 7) < currentMonth) {
       reference = point;
     }
   }
-  if (reference === undefined || reference[1] === 0) {
+  const latestValue = last[1];
+  const referenceValue = reference?.[1] ?? null;
+  if (latestValue === null || referenceValue === null || referenceValue === 0) {
     return null;
   }
-  return (last[1] - reference[1]) / Math.abs(reference[1]);
+  return (latestValue - referenceValue) / Math.abs(referenceValue);
 }
 
-/** Share of the total sitting in liquid account kinds, or null. */
+/** Share of the total sitting in liquid account kinds, or null. Null when
+ * any slice has no value in the selected currency: the share would
+ * otherwise silently describe a subset of the household. */
 export function liquidShare(
   slices: readonly AllocationSlice[],
   liquid: ReadonlySet<string>,
@@ -479,7 +506,7 @@ export function liquidShare(
   for (const slice of slices) {
     const value = parseDecimal(currency === "EUR" ? slice.balance_eur : slice.balance_dkk);
     if (value === null) {
-      continue;
+      return null;
     }
     total += value;
     if (liquid.has(slice.label)) {
@@ -493,9 +520,11 @@ export function liquidShare(
 
 /** Chain daily return factors of ONE scope key into an index (base 100).
  *
- * Days without capital at risk carry the level forward. If a positive
- * balance has no factor, external cash flows are unknown and the series
- * stays unavailable for the rest of the window.
+ * Days with known valuations but no capital at risk carry the level
+ * forward. A missing factor is otherwise unexplained: either a valuation or
+ * flow lacks the selected conversion, or a positive balance has unknown
+ * external cash flows. The series then stays unavailable for the rest of
+ * the window.
  */
 export function twrIndexSeries(
   points: readonly ReturnsPoint[],
@@ -513,11 +542,7 @@ export function twrIndexSeries(
     const flow = parseDecimal(currency === "EUR" ? point.net_flow_eur : point.net_flow_dkk);
     if (
       factor === null &&
-      begin !== null &&
-      end !== null &&
-      flow !== null &&
-      begin + flow > 0 &&
-      end > 0
+      (begin === null || end === null || flow === null || (begin + flow > 0 && end > 0))
     ) {
       unavailable = true;
     }
@@ -642,7 +667,8 @@ export function feeDragByYear(
   const feesByYear = new Map<number, number | null>();
   for (const row of rows) {
     const fee = parseDecimal(currency === "EUR" ? row.fees_eur : row.fees_dkk);
-    feesByYear.set(row.year, addKnown(feesByYear.get(row.year) ?? 0, fee));
+    const sum = feesByYear.has(row.year) ? (feesByYear.get(row.year) ?? null) : 0;
+    feesByYear.set(row.year, addKnown(sum, fee));
   }
 
   return [...feesByYear.entries()]

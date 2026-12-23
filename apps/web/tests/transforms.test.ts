@@ -220,6 +220,21 @@ describe("drawdownSeries / maxDrawdown", () => {
     expect(maxDrawdown([])).toBeNull();
     expect(drawdownSeries([["2026-01-01", -5]])[0]?.[1]).toBe(0);
   });
+
+  it("keeps unknown values as gaps without moving the peak", () => {
+    const series: [string, number | null][] = [
+      ["2026-01-01", 100],
+      ["2026-01-02", null],
+      ["2026-01-03", 80],
+    ];
+    expect(drawdownSeries(series)).toEqual([
+      ["2026-01-01", 0],
+      ["2026-01-02", null],
+      ["2026-01-03", -0.19999999999999996],
+    ]);
+    expect(maxDrawdown(series)).toBeCloseTo(-0.2);
+    expect(maxDrawdown([["2026-01-01", null]])).toBeNull();
+  });
 });
 
 describe("savingsRateSeries", () => {
@@ -583,6 +598,23 @@ describe("monthOverMonthChange", () => {
     expect(monthOverMonthChange([])).toBeNull();
     expect(monthOverMonthChange([["2026-02-01", 100]])).toBeNull();
   });
+
+  it("does not fall back to an earlier day when the month-end or latest value is unknown", () => {
+    expect(
+      monthOverMonthChange([
+        ["2026-05-30", 100],
+        ["2026-05-31", null],
+        ["2026-06-01", 120],
+      ]),
+    ).toBeNull();
+    expect(
+      monthOverMonthChange([
+        ["2026-05-31", 100],
+        ["2026-06-01", 120],
+        ["2026-06-02", null],
+      ]),
+    ).toBeNull();
+  });
 });
 
 describe("liquidShare", () => {
@@ -620,5 +652,14 @@ describe("liquidShare", () => {
 
   it("returns null when the total is not positive", () => {
     expect(liquidShare([], new Set(["checking"]), "EUR")).toBeNull();
+  });
+
+  it("returns null when a slice has no value in the selected currency", () => {
+    const slices = [
+      { label: "checking", balance_eur: "100.0", balance_dkk: "746.0" },
+      { label: "pension", balance_eur: "300.0", balance_dkk: null },
+    ].map((slice) => ({ ...slice, weight_eur: null, weight_dkk: null }));
+    expect(liquidShare(slices, liquidKinds, "DKK")).toBeNull();
+    expect(liquidShare(slices, liquidKinds, "EUR")).toBeCloseTo(0.25);
   });
 });

@@ -89,10 +89,16 @@ adapt to the available space, and tables keep their columns for comparison.
   cut short. Net-worth totals (KPI header, trend, fee-drag denominator)
   request completeness for the selected currency. A value whose non-zero
   native amount lacks that conversion is never counted as zero: trend,
-  account and asset-class lines show a gap, that day's weights and the latest
-  drift are unavailable, the month's cashflow bar is blank, and the rolling
-  savings rate is unavailable for windows that include it. A year with an
-  unconverted fee shows no fee total or drag.
+  drawdown, account and asset-class lines show a gap, that day's weights and
+  the latest drift are unavailable, the month's cashflow bar is blank, and the
+  rolling savings rate is unavailable for windows that include it. A year with
+  an unconverted fee shows no fee total or drag. Month over month is
+  unavailable when the latest or previous month-end total is incomplete; it
+  never falls back to a neighbouring day. Liquid share is unavailable when an
+  allocation slice has no converted value and otherwise covers converted
+  balances only. A TWR index line stops when a valuation or flow lacks the
+  selected conversion; only days with known zero capital carry the level
+  forward.
   Historical weights and drill-down use the same reporting-kind
   categories as current allocation, including combining `opsparingskonto`
   with `savings`. Returns methodology lives in the

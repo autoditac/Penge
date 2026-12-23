@@ -54,7 +54,7 @@ import {
   maxDrawdown,
   monthOverMonthChange,
   monthlyCashflow,
-  netWorthSeries,
+  netWorthChartSeries,
   perAccountSeries,
   perKindSeries,
   savingsRateSeries,
@@ -152,9 +152,7 @@ function KpiHeader(): React.JSX.Element {
     latest === null
       ? null
       : parseDecimal(currency === "EUR" ? latest.balance_eur : latest.balance_dkk);
-  // An incomplete latest day has no total to compare.
-  const momChange =
-    latestBalance === null ? null : monthOverMonthChange(netWorthSeries(points, currency));
+  const momChange = monthOverMonthChange(netWorthChartSeries(points, currency));
 
   return (
     <section aria-label="Key figures">
@@ -171,7 +169,7 @@ function KpiHeader(): React.JSX.Element {
       <KpiCard
         label="Liquid share"
         tone={liquid !== null && liquid < 0.1 ? "watch" : "info"}
-        detail={`checking + savings + investment, ${currency}`}
+        detail={`checking + savings + investment, of ${currency}-converted balances`}
       >
         {formatShare(liquid)}
       </KpiCard>
@@ -205,12 +203,8 @@ function TrendSection({ timeframe }: { readonly timeframe: Timeframe }): React.J
     return <EmptyState label="net-worth history" />;
   }
 
-  const series = netWorthSeries(netWorth.data.points, currency);
-  // Incomplete days stay in the line as gaps rather than being bridged.
-  const chartSeries = netWorth.data.points.map((point) => [
-    point.as_of,
-    parseDecimal(currency === "EUR" ? point.balance_eur : point.balance_dkk),
-  ]);
+  // Incomplete days stay in both panels as gaps rather than being bridged.
+  const series = netWorthChartSeries(netWorth.data.points, currency);
   const drawdown = drawdownSeries(series);
   const deepest = maxDrawdown(series);
   const textColor = chartTextColor();
@@ -260,7 +254,7 @@ function TrendSection({ timeframe }: { readonly timeframe: Timeframe }): React.J
         yAxisIndex: 0,
         showSymbol: false,
         connectNulls: false,
-        data: chartSeries,
+        data: series.map((point) => [...point]),
         areaStyle: { opacity: 0.06 },
         tooltip: {
           valueFormatter: (value) =>
@@ -274,9 +268,13 @@ function TrendSection({ timeframe }: { readonly timeframe: Timeframe }): React.J
         yAxisIndex: 1,
         showSymbol: false,
         color: "#e5484d",
+        connectNulls: false,
         data: drawdown.map((point) => [...point]),
         areaStyle: { opacity: 0.25 },
-        tooltip: { valueFormatter: (value) => formatShare(Number(value)) },
+        tooltip: {
+          valueFormatter: (value) =>
+            formatShare(value === null || value === undefined ? null : Number(value)),
+        },
       },
     ],
   };

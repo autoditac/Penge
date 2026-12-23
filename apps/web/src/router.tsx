@@ -8,13 +8,7 @@ import { OverviewPage } from "./pages/Overview";
 import { PerformancePage } from "./pages/Performance";
 import { PlanningPage } from "./pages/Planning";
 import { HouseholdPage } from "./pages/Household";
-import { AskPengeE2EEntry } from "./ask-penge/AskPengeE2EEntry";
-import { AskPengeLivePage } from "./ask-penge/AskPengeLivePage";
 import { AppShell } from "./shell/AppShell";
-
-function AskPengeRoute(): React.JSX.Element {
-  return <AskPengeE2EEntry />;
-}
 
 export const router = createBrowserRouter([
   {
@@ -26,8 +20,19 @@ export const router = createBrowserRouter([
       { path: "imports", Component: ImportsPage },
       { path: "connections", Component: ConnectionsPage },
       { path: "planning", Component: PlanningPage },
-      { path: "ask", Component: AskPengeLivePage },
-      { path: "ask/e2e", Component: AskPengeRoute },
+      {
+        path: "ask",
+        // Loaded on demand so the Markdown renderer stays out of the main bundle.
+        lazy: async () => ({
+          Component: (await import("./ask-penge/AskPengeLivePage")).AskPengeLivePage,
+        }),
+      },
+      {
+        path: "ask/e2e",
+        lazy: async () => ({
+          Component: (await import("./ask-penge/AskPengeE2EEntry")).AskPengeE2EEntry,
+        }),
+      },
       { path: "household/*", Component: HouseholdPage },
     ],
   },

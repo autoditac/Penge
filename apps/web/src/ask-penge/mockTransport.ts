@@ -10,11 +10,17 @@ import { ASK_STREAM_PROTOCOL_VERSION } from "./contract";
 const syntheticSessionId = "synthetic-session-ask-penge";
 const syntheticTimestamp = "2026-10-04T08:00:00.000Z";
 
+const syntheticEnvelope = (sequence: number) => ({
+  version: ASK_STREAM_PROTOCOL_VERSION,
+  sessionId: syntheticSessionId,
+  sequence,
+});
+
+const longToolName = "synthetic_get_household_transaction_detail_with_long_source_identifier";
+
 export const defaultAskStream: ReadonlyArray<AskStreamEvent> = [
   {
-    version: ASK_STREAM_PROTOCOL_VERSION,
-    sessionId: syntheticSessionId,
-    sequence: 0,
+    ...syntheticEnvelope(0),
     type: "tool",
     id: "tool-1",
     name: "Synthetic Penge report lookup",
@@ -23,20 +29,16 @@ export const defaultAskStream: ReadonlyArray<AskStreamEvent> = [
     startedAt: syntheticTimestamp,
   },
   {
-    version: ASK_STREAM_PROTOCOL_VERSION,
-    sessionId: syntheticSessionId,
-    sequence: 1,
+    ...syntheticEnvelope(1),
     type: "tool",
     id: "tool-2",
-    name: "synthetic_get_household_transaction_detail_with_long_source_identifier",
+    name: longToolName,
     status: "running",
     detail: "Collecting the latest household balances and source timestamps.",
     startedAt: syntheticTimestamp,
   },
   {
-    version: ASK_STREAM_PROTOCOL_VERSION,
-    sessionId: syntheticSessionId,
-    sequence: 2,
+    ...syntheticEnvelope(2),
     type: "text",
     id: "text-1",
     stream: "answer",
@@ -45,9 +47,7 @@ export const defaultAskStream: ReadonlyArray<AskStreamEvent> = [
     source: "assistant",
   },
   {
-    version: ASK_STREAM_PROTOCOL_VERSION,
-    sessionId: syntheticSessionId,
-    sequence: 3,
+    ...syntheticEnvelope(3),
     type: "evidence",
     id: "evidence-1",
     title: "Net worth snapshot",
@@ -58,9 +58,7 @@ export const defaultAskStream: ReadonlyArray<AskStreamEvent> = [
     summary: "DKK 1.42M and EUR 194k, refreshed 18 minutes ago.",
   },
   {
-    version: ASK_STREAM_PROTOCOL_VERSION,
-    sessionId: syntheticSessionId,
-    sequence: 4,
+    ...syntheticEnvelope(4),
     type: "evidence",
     id: "evidence-2",
     title: "synthetic_get_household_transaction_detail_with_long_evidence_identifier",
@@ -72,9 +70,23 @@ export const defaultAskStream: ReadonlyArray<AskStreamEvent> = [
       "Two flagged items are due before the year-end cut-off; no values were estimated from outside source data.",
   },
   {
-    version: ASK_STREAM_PROTOCOL_VERSION,
-    sessionId: syntheticSessionId,
-    sequence: 5,
+    ...syntheticEnvelope(5),
+    type: "tool",
+    id: "tool-1-done",
+    name: "Synthetic Penge report lookup",
+    status: "complete",
+    detail: "Read-only evidence lookup completed.",
+  },
+  {
+    ...syntheticEnvelope(6),
+    type: "tool",
+    id: "tool-2-done",
+    name: longToolName,
+    status: "complete",
+    detail: "Read-only evidence lookup completed.",
+  },
+  {
+    ...syntheticEnvelope(7),
     type: "tool",
     id: "tool-3",
     name: "Synthetic Penge source coverage",
@@ -84,20 +96,28 @@ export const defaultAskStream: ReadonlyArray<AskStreamEvent> = [
     startedAt: syntheticTimestamp,
   },
   {
-    version: ASK_STREAM_PROTOCOL_VERSION,
-    sessionId: syntheticSessionId,
-    sequence: 6,
+    ...syntheticEnvelope(8),
     type: "text",
     id: "text-2",
     stream: "answer",
-    delta:
+    delta: [
       "The safe next step is to review the DKK cash buffers, confirm the tax assumptions, and keep the evidence links visible before any change in the plan.",
+      "",
+      "**Synthetic liquidity**",
+      "",
+      "| Account | DKK | EUR |",
+      "|---|---|---|",
+      "| Checking | 183,050 | 24,529 |",
+      "| Savings | 246,595 | 33,044 |",
+      "| **Liquid total** | **429,645** | **57,573** |",
+      "",
+      "- Keep one `tax assumptions` review on the calendar.",
+      "- Treat *partial* sources as open questions, not facts.",
+    ].join("\n"),
     source: "assistant",
   },
   {
-    version: ASK_STREAM_PROTOCOL_VERSION,
-    sessionId: syntheticSessionId,
-    sequence: 7,
+    ...syntheticEnvelope(9),
     type: "completion",
     id: "complete-1",
     summary: "Answer ready with fresh evidence and bounded sources.",
@@ -141,6 +161,77 @@ export const rapidAnswerStream: ReadonlyArray<AskStreamEvent> = [
     freshness: "fresh",
     finishReason: "completed",
     assumptions: ["Synthetic announcement check only; no household data is used."],
+  },
+];
+
+export const MARKDOWN_ANSWER_INTERVAL_MS = 40;
+
+/** Synthetic stream with Markdown and hostile content for rendering checks.
+ *
+ * Text arrives before and after a tool call, like a model that narrates, looks
+ * up evidence and then writes the answer. No household data is used.
+ */
+export const markdownAnswerStream: ReadonlyArray<AskStreamEvent> = [
+  {
+    ...syntheticEnvelope(0),
+    type: "text",
+    id: "markdown-text-1",
+    stream: "answer",
+    delta: "I'll check the source coverage first.",
+    source: "assistant",
+  },
+  {
+    ...syntheticEnvelope(1),
+    type: "tool",
+    id: "markdown-tool-1",
+    name: "get_source_coverage",
+    status: "started",
+    detail: "Running an allowlisted read-only Penge evidence tool.",
+    startedAt: syntheticTimestamp,
+  },
+  {
+    ...syntheticEnvelope(2),
+    type: "tool",
+    id: "markdown-tool-1-done",
+    name: "get_source_coverage",
+    status: "complete",
+    detail: "Read-only evidence lookup completed.",
+  },
+  {
+    ...syntheticEnvelope(3),
+    type: "text",
+    id: "markdown-text-2",
+    stream: "answer",
+    delta: [
+      "Here is the synthetic analysis.",
+      "",
+      "**Current liquidity**",
+      "| Account | DKK | EUR |",
+      "|---|---|---|",
+      "| Checking | 100,000 | 13,400 |",
+      "| Savings | 200,000 | 26,800 |",
+      "| **Liquid total** | **300,000** | **40,200** |",
+      "",
+      "**Recommendation**",
+      "- Pay in cash from liquid accounts, not from invested accounts.",
+      "- Financing adds interest that idle cash rarely earns (~5% here).",
+      "",
+      "Use `run_scenario` for a quantified impact.",
+      "",
+      "Hostile content: <b>raw html</b> ![tracking pixel](https://tracker.example.test/pixel.png?x=1)",
+      "[Docs](https://example.test/docs) [Unsafe](javascript:window.__askInjected=true)",
+    ].join("\n"),
+    source: "assistant",
+  },
+  {
+    ...syntheticEnvelope(4),
+    type: "completion",
+    id: "markdown-complete",
+    summary: "Synthetic Markdown stream finished.",
+    coverage: "full",
+    freshness: "fresh",
+    finishReason: "completed",
+    assumptions: [],
   },
 ];
 

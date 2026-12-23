@@ -148,8 +148,17 @@ adapt to the available space, and tables keep their columns for comparison.
   It keeps GitHub account linkage separate from model availability, rejects
   unknown major contracts and extra event fields, never persists transcripts,
   and does not call finance endpoints directly.
-  Desktop shows collapsible evidence below the conversation; mobile moves
-  tool and source details into a bounded bottom sheet.
+  The page is a modern chat surface in Penge's own styling: one centered
+  column, each question as its own turn, answers as unframed Markdown prose,
+  and a composer pinned to the bottom (above the navigation bar on mobile)
+  that turns into a stop button while an answer streams.
+  Text before and after a tool call renders as separate blocks, tool activity
+  collapses to "Used N evidence tools", and evidence is an inline per-turn
+  **Sources** disclosure that summarizes how many sources need attention.
+  Answer Markdown is rendered with an allowlist, never as raw HTML, with no
+  image fetching and a restricted link policy ([ADR-0067](../decisions/0067-ask-penge-answer-markdown.md)).
+  Each question is answered on its own and the transcript stays in the browser
+  for the lifetime of the page.
   Production enables the fetch-stream adapter only when
   `VITE_PENGE_CHAT_BASE_URL` is set to a same-origin base path. The adapter reads
   GitHub linkage, the backend feature gate, and exact `hydrafusion` availability
@@ -193,8 +202,8 @@ adapt to the available space, and tables keep their columns for comparison.
   stream cannot show a completion summary or ready badge,
   although validated partial answer text remains visible. Only completed answers
   with full, fresh evidence receive success styling; partial, stale, and
-  cancelled results remain warnings. The account
-  panel describes EUR and DKK support, while each evidence card identifies the
+  cancelled results remain warnings. The status line
+  describes EUR and DKK support, while each source identifies the
   currencies actually present in that source.
   The incremental SSE parser handles chunk boundaries and CRLF/LF/CR framing;
   incomplete, malformed, out-of-order, cross-session, and post-terminal events
@@ -207,7 +216,7 @@ adapt to the available space, and tables keep their columns for comparison.
   without data before a terminal event.
   Both timeouts report an interruption with **Reconnect**, not cancellation.
   **Reconnect** uses the same identity, model, and service readiness gates
-  as **Ask**.
+  as **Send**.
   Synthetic streams are available only through injected transports in tests.
   The fixed #346 protocol requires contiguous per-session sequence numbers,
   stable session/event IDs, and no events after a terminal completion/error;
@@ -227,7 +236,8 @@ separately with a human listener, using synthetic data only:
 2. Open `http://127.0.0.1:5175/ask/e2e?stream=rapid` with a screen reader
    running, for example Orca with Firefox or Chromium on Linux, NVDA with
    Firefox or Chrome on Windows, or VoiceOver with Safari on macOS.
-3. Tab to **Ask**, press Enter, and do not move focus while the stream runs.
+3. Tab to the **Ask Penge** message box, type any question, press Enter, and do
+   not move focus while the stream runs.
    The harness sends twelve numbered deltas, `Segment 1 of 12.` to
    `Segment 12 of 12.`, every 40 ms, so roughly three segments share each
    120 ms announcement.
@@ -236,7 +246,9 @@ separately with a human listener, using synthetic data only:
    skipped or repeated numbers, delayed or batched speech, and interruptions.
 5. Record the screen reader, browser, OS, versions, and result in the PR.
    Without the `stream=rapid` query, the harness plays the default synthetic
-   evidence stream.
+   evidence stream; `stream=markdown` plays a stream with Markdown tables,
+   a tool call between two text segments, and hostile HTML, image and link
+   content for checking the renderer.
 
 ## Design system (ADR-0045)
 

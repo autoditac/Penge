@@ -167,6 +167,7 @@ nav:
       - "ADR-0064 Enable Banking account identity": decisions/0064-enable-banking-account-identity.md
       - "ADR-0065 Global display currency": decisions/0065-global-display-currency.md
       - "ADR-0066 Overview kind groups": decisions/0066-overview-kind-groups.md
+      - "ADR-0067 Ask Penge answer Markdown": decisions/0067-ask-penge-answer-markdown.md
   - Privacy: privacy.md
   - Terms: terms.md
 

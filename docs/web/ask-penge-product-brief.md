@@ -24,28 +24,96 @@ model ID.
 
 The route extends the incumbent AppShell and MUI theme; it does not redesign
 the cockpit.
-The desktop layout places a collapsible evidence panel below the transcript.
-Mobile uses the same transcript with an evidence bottom sheet.
-Both preserve EUR and DKK context and current freshness indicators.
+It is laid out like a modern assistant chat (the GitHub Copilot Chat and agent
+panel pattern) in Penge's own styling: a single centered reading column, the
+question as its own right-aligned turn, the answer as unframed prose under a
+"Penge" label, and one composer pinned to the bottom of the screen.
+On mobile the composer sits above the navigation bar.
+Both layouts preserve EUR and DKK context and current freshness indicators.
 
-The surface may render:
+The page header is a title and one quiet status line (model, availability,
+linked identity, supported currencies) plus a "New chat" action once a
+conversation exists.
+Service states (unavailable model, disabled feature, status errors, expired
+authorization) stay full alerts, and the GitHub linkage card only appears
+while an account is not linked.
+With no conversation the page shows a short prompt and suggested questions
+that send immediately.
 
-- buffered answer deltas;
-- sanitized tool activity without raw arguments or raw tool JSON;
-- evidence references, freshness, filters, assumptions, and limitations;
-- stop, retry, link, unlink, and reauthenticate actions;
+Each question is answered on its own: the backend receives the single
+question, not the earlier turns, and the conversation is kept in the browser
+only for the lifetime of the page.
+The UI says so under the composer and never implies memory it does not have.
+
+Each assistant turn may render, in stream order:
+
+- answer text as Markdown (see below), split into separate blocks wherever the
+  model called a tool, so narration before a tool call and the answer after it
+  are never joined into one run of text;
+- grouped, sanitized tool activity without raw arguments or raw tool JSON,
+  open while a tool runs and collapsed to "Used N evidence tools" afterwards;
+  protocol 1.0 carries no tool-call id, so several calls of one tool are one
+  row with counts ("2 calls: 1 complete, 1 failed"), never a status per call;
+  when text separates calls of one tool whose results arrived while several were
+  unfinished, every block with that tool shows the counts for the whole answer
+  and its summary says "results unclear" instead of placing the failure in one block;
+- a "Sources" disclosure with evidence references, coverage, freshness and
+  currency, summarized as "N sources" plus how many need attention;
+- the completion summary, assumptions, and limitations;
+- stop (in the composer), retry, reconnect, copy answer, link, unlink, and
+  reauthenticate actions;
 - explicit unavailable-model, disabled, rate-limit, timeout, cancellation,
   stale/missing-data, missing-FX, and interrupted-session states.
 
 It must never render chain-of-thought, OAuth material, raw finance rows, raw
 statements, arbitrary SQL, filesystem paths, or MCP diagnostics.
 
+### Answer Markdown
+
+Models answer in Markdown, so answers are rendered with `react-markdown` and
+`remark-gfm` ([ADR-0067](../decisions/0067-ask-penge-answer-markdown.md)).
+Model output is untrusted, so the renderer is deliberately narrow:
+
+- raw HTML is never parsed; it is shown as text;
+- only an explicit element allowlist renders (paragraphs, emphasis, code, lists,
+  quotes, headings, links, GFM tables and task lists);
+- images are never fetched, because a remote image URL leaks data to a third
+  party; only the alt text is kept;
+- links must be absolute `http`, `https` or `mailto` URLs and open in a new tab
+  with `noopener noreferrer nofollow` and no referrer; anything else is plain text;
+- headings are demoted below the page `h1`;
+- a lone `~` stays literal because answers use it for "approximately".
+
+Tables scroll horizontally inside the answer column instead of widening the
+page, and a column whose cells are all amounts is right-aligned with tabular
+figures unless the model chose an alignment.
+
 ## Interaction and accessibility contract
 
-- Stream updates are buffered before announcement to avoid a noisy live region.
-- Transcript and evidence are separate semantic regions.
-- Stop/retry and evidence controls are keyboard reachable with visible focus.
-- Focus returns predictably after dialogs and mobile sheets close.
+- Stream updates are buffered before announcement to avoid a noisy live region;
+  the `Answer updates` log announces each answer chunk once, and chunks that
+  are flushed in the same render (for example around tool calls) are announced
+  together in one node rather than dropping all but the last.
+- A persistent, visually hidden `Answer status` region announces each answer's
+  outcome (ready, needs review, stopped, interrupted, or the error) with its
+  summary, so readers who stay in the composer hear when an answer is done.
+- The transcript is a labelled list of turns, one per question. Tool activity
+  and sources are disclosure buttons with `aria-expanded`.
+- Tables and code blocks that scroll sideways are focusable, named groups so
+  keyboard users can scroll them in every browser.
+- Enter sends, Shift+Enter inserts a line break, and Ctrl/Cmd+Enter also sends.
+  Enter is ignored while an input method editor is composing and inserts a line
+  break on touch devices.
+- The send button becomes a stop button while an answer streams. A keyboard
+  user on either button stays in the composer: focus moves to the replacement
+  button, or to the message box when Send is disabled. The same applies after a
+  suggested question, Retry or Reconnect starts a new answer. Pointer and touch
+  presses leave focus alone so a touch keyboard does not open mid-answer.
+  Retry and copy
+  live in the turn footer, reconnect appears on an interrupted last turn.
+- The transcript follows the stream only while the reader is at the bottom;
+  scrolling up pauses following.
+- All controls are keyboard reachable with visible focus.
 - Reduced-motion preferences disable nonessential streaming animation.
 - Touch targets, contrast, zoom, viewport, and virtual-keyboard behavior meet
   the repository's WCAG 2.2 AA target.

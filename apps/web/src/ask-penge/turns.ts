@@ -46,6 +46,8 @@ export type Turn = {
   readonly completion: AskStreamCompletionEvent | undefined;
   readonly streamError: AskStreamErrorEvent | null;
   readonly localError: LocalError | null;
+  /** Tools whose results arrived while several of their calls were unfinished. */
+  readonly ambiguousTools: readonly string[];
 };
 
 export type StructuredStreamEvent = Exclude<AskStreamEvent, { type: "text" }>;
@@ -69,6 +71,7 @@ export function createTurn(id: number, question: string): Turn {
     completion: undefined,
     streamError: null,
     localError: null,
+    ambiguousTools: [],
   };
 }
 
@@ -76,21 +79,60 @@ export function isToolUnfinished(status: ToolStatus): boolean {
   return status === "started" || status === "running";
 }
 
-/** All calls of one tool within a run of tool activity, counted but not told apart. */
-export type ToolGroup = {
-  readonly id: string;
-  readonly name: string;
+/** Call counts for one tool. */
+export type ToolTotals = {
   readonly calls: number;
   readonly complete: number;
   readonly failed: number;
   readonly unfinished: number;
+};
+
+/** All calls of one tool within a run of tool activity, counted but not told apart. */
+export type ToolGroup = ToolTotals & {
+  readonly id: string;
+  readonly name: string;
+  /** Calls of this tool that started in this run of tool activity. */
+  readonly shown: number;
+  /**
+   * The counts cover every call of this tool in the answer, not just this run:
+   * its results could not be matched to calls, and the calls span several runs.
+   */
+  readonly answerWide: boolean;
   /** Status of the first call that has not finished, else `failed` if any failed, else `complete`. */
   readonly status: ToolStatus;
   readonly detail: string;
 };
 
-/** Groups steps by tool name in first-call order; the counts do not depend on result order. */
-export function groupToolSteps(steps: readonly ToolStep[]): readonly ToolGroup[] {
+function countCalls(steps: readonly ToolStep[]): ToolTotals {
+  return {
+    calls: steps.length,
+    complete: steps.filter((step) => step.status === "complete").length,
+    failed: steps.filter((step) => step.status === "failed").length,
+    unfinished: steps.filter((step) => isToolUnfinished(step.status)).length,
+  };
+}
+
+/** Answer-wide counts for each tool whose results could not be matched to its calls. */
+export function ambiguousToolTotals(turn: Turn): ReadonlyMap<string, ToolTotals> {
+  return new Map(
+    turn.ambiguousTools.map((name) => [
+      name,
+      countCalls(
+        turn.parts.filter((part): part is ToolStep => part.kind === "tool" && part.name === name),
+      ),
+    ]),
+  );
+}
+
+/** Groups steps by tool name in first-call order; the counts do not depend on result order.
+ *
+ * A tool in `ambiguous` whose calls also appear outside `steps` is reported with
+ * its answer-wide counts, since a result here may belong to a call elsewhere.
+ */
+export function groupToolSteps(
+  steps: readonly ToolStep[],
+  ambiguous: ReadonlyMap<string, ToolTotals> = new Map(),
+): readonly ToolGroup[] {
   const groups = new Map<string, { first: ToolStep; steps: ToolStep[] }>();
   for (const step of steps) {
     const group = groups.get(step.name);
@@ -101,16 +143,18 @@ export function groupToolSteps(steps: readonly ToolStep[]): readonly ToolGroup[]
     }
   }
   return Array.from(groups.values(), ({ first, steps: calls }) => {
-    const unfinished = calls.filter((step) => isToolUnfinished(step.status));
-    const failed = calls.filter((step) => step.status === "failed").length;
+    const totals = ambiguous.get(first.name);
+    const answerWide = totals !== undefined && totals.calls > calls.length;
+    const counts = answerWide ? totals : countCalls(calls);
+    const firstUnfinished = calls.find((step) => isToolUnfinished(step.status));
+    const unfinishedStatus = answerWide ? "running" : (firstUnfinished?.status ?? "running");
     return {
+      ...counts,
       id: first.id,
       name: first.name,
-      calls: calls.length,
-      complete: calls.filter((step) => step.status === "complete").length,
-      failed,
-      unfinished: unfinished.length,
-      status: unfinished[0]?.status ?? (failed > 0 ? "failed" : "complete"),
+      shown: calls.length,
+      answerWide,
+      status: counts.unfinished > 0 ? unfinishedStatus : counts.failed > 0 ? "failed" : "complete",
       detail: first.detail,
     };
   });
@@ -120,12 +164,22 @@ export function groupToolSteps(steps: readonly ToolStep[]): readonly ToolGroup[]
 function applyToolEvent(
   parts: readonly TurnPart[],
   event: AskStreamToolEvent,
-): { readonly parts: readonly TurnPart[]; readonly appended: boolean } {
+): {
+  readonly parts: readonly TurnPart[];
+  readonly appended: boolean;
+  /** A result arrived while several calls of the tool were unfinished. */
+  readonly ambiguous: boolean;
+} {
   // A new call always opens a step. Protocol 1.0 carries no tool-call id, so a
   // result cannot be tied to one specific call: it settles the oldest unfinished
   // step of the same tool. Concurrent calls of one tool may therefore finish in a
   // different order than shown, which is why only the per-tool counts from
-  // `groupToolSteps` are rendered, never a status for an individual call.
+  // `groupToolSteps` are rendered, never a status for an individual call. Such a
+  // result is flagged as ambiguous so counts can span runs of tool activity.
+  const unfinished = parts.filter(
+    (part) => part.kind === "tool" && part.name === event.name && isToolUnfinished(part.status),
+  ).length;
+  const ambiguous = !isToolUnfinished(event.status) && unfinished > 1;
   if (event.status !== "started") {
     const index = parts.findIndex(
       (part) => part.kind === "tool" && part.name === event.name && isToolUnfinished(part.status),
@@ -137,6 +191,7 @@ function applyToolEvent(
           position === index ? { ...match, status: event.status, detail: event.detail } : part,
         ),
         appended: false,
+        ambiguous,
       };
     }
   }
@@ -146,6 +201,7 @@ function applyToolEvent(
       { kind: "tool", id: event.id, name: event.name, status: event.status, detail: event.detail },
     ],
     appended: true,
+    ambiguous,
   };
 }
 
@@ -193,8 +249,16 @@ export function turnsReducer(turns: readonly Turn[], action: TurnAction): readon
             // Only a new step sits between text blocks. Progress or a result for an
             // earlier step must not split the text that is still being written, or
             // "EUR 1" + "000." would render as two blocks.
-            const { parts, appended } = applyToolEvent(turn.parts, event);
-            return { ...turn, parts, segmentOpen: turn.segmentOpen && !appended };
+            const { parts, appended, ambiguous } = applyToolEvent(turn.parts, event);
+            return {
+              ...turn,
+              parts,
+              segmentOpen: turn.segmentOpen && !appended,
+              ambiguousTools:
+                ambiguous && !turn.ambiguousTools.includes(event.name)
+                  ? [...turn.ambiguousTools, event.name]
+                  : turn.ambiguousTools,
+            };
           }
           case "evidence":
             return { ...turn, evidence: [...turn.evidence, event] };

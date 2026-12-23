@@ -9,8 +9,8 @@ import { LineIcon } from "../components/LineIcon";
 import { Pill } from "../components/primitives";
 import type { Tone } from "../components/primitives";
 import type { AskStreamEvidenceEvent } from "./contract";
-import { groupToolSteps, isToolUnfinished, toolLabel } from "./turns";
-import type { ToolGroup, ToolStep } from "./turns";
+import { groupToolSteps, toolLabel } from "./turns";
+import type { ToolGroup, ToolStep, ToolTotals } from "./turns";
 
 const coverageTone: Record<AskStreamEvidenceEvent["coverage"], Tone> = {
   full: "good",
@@ -153,42 +153,66 @@ function groupDetail(group: ToolGroup, settled: boolean): string {
     group.failed > 0 ? `${group.failed} failed` : null,
     group.unfinished > 0 ? `${group.unfinished} ${settled ? "interrupted" : "running"}` : null,
   ].filter((count) => count !== null);
+  if (group.answerWide) {
+    return `${group.calls} calls in this answer: ${counts.join(", ")}. Results cannot be matched to individual calls.`;
+  }
   return `${group.calls} calls: ${counts.join(", ")}`;
 }
+
+const noAmbiguousTools: ReadonlyMap<string, ToolTotals> = new Map();
 
 export function ToolActivity({
   steps,
   settled,
+  ambiguous = noAmbiguousTools,
 }: {
   readonly steps: readonly ToolStep[];
   readonly settled: boolean;
+  /** Answer-wide counts for tools whose results could not be matched to calls. */
+  readonly ambiguous?: ReadonlyMap<string, ToolTotals>;
 }): React.JSX.Element {
   const [toggled, setToggled] = useState<boolean | null>(null);
-  const running = !settled && steps.some((step) => isToolUnfinished(step.status));
+  const groups = groupToolSteps(steps, ambiguous);
+  const running = !settled && groups.some((group) => group.unfinished > 0);
   const open = toggled ?? running;
-  const failed = steps.filter((step) => step.status === "failed").length;
-  const interrupted = settled ? steps.filter((step) => isToolUnfinished(step.status)).length : 0;
+  // Answer-wide groups cannot say whether their failures happened here, so they
+  // only mark the summary as unclear instead of adding to its counts.
+  const exact = groups.filter((group) => !group.answerWide);
+  const failed = exact.reduce((sum, group) => sum + group.failed, 0);
+  const interrupted = settled ? exact.reduce((sum, group) => sum + group.unfinished, 0) : 0;
+  const unclear = groups.some(
+    (group) => group.answerWide && (group.failed > 0 || (settled && group.unfinished > 0)),
+  );
   const count = steps.length;
   const noun = count === 1 ? "evidence tool" : "evidence tools";
-  const groups = groupToolSteps(steps);
+  const trailing =
+    failed > 0
+      ? `${failed} failed`
+      : interrupted > 0
+        ? `${interrupted} interrupted`
+        : unclear
+          ? "results unclear"
+          : null;
 
   return (
     <Disclosure
       open={open}
       onToggle={() => setToggled(!open)}
       leading={
-        <StepIcon
-          status={
-            running ? "running" : failed > 0 ? "failed" : interrupted > 0 ? "started" : "complete"
-          }
-          settled={settled}
-        />
+        running ? (
+          <StepIcon status="running" settled={false} />
+        ) : (
+          <StepIcon
+            status={failed > 0 ? "failed" : trailing !== null ? "started" : "complete"}
+            settled
+          />
+        )
       }
       summary={running ? `Using ${count} ${noun}…` : `Used ${count} ${noun}`}
       trailing={
-        failed + interrupted > 0 ? (
+        trailing !== null ? (
           <Typography component="span" sx={{ color: "warning.main", fontSize: "0.8125rem" }}>
-            {failed > 0 ? `${failed} failed` : `${interrupted} interrupted`}
+            {trailing}
           </Typography>
         ) : undefined
       }
@@ -221,7 +245,7 @@ export function ToolActivity({
                   }}
                 >
                   {toolLabel(group.name)}
-                  {group.calls > 1 ? ` ×${group.calls}` : ""}
+                  {group.shown > 1 ? ` ×${group.shown}` : ""}
                 </Typography>
                 <Typography
                   component="span"

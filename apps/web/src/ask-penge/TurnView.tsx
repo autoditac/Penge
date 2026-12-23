@@ -14,7 +14,7 @@ import { AnswerMarkdown } from "./AnswerMarkdown";
 import { ChatIcon } from "./ChatIcons";
 import type { AskStreamCompletionEvent, AskStreamErrorEvent } from "./contract";
 import { Assumptions, Sources, ToolActivity } from "./TurnDetails";
-import { answerText } from "./turns";
+import { ambiguousToolTotals, answerText } from "./turns";
 import type { StreamState, Turn, TurnPart, ToolStep } from "./turns";
 
 const visuallyHidden = {
@@ -265,6 +265,7 @@ export function AssistantTurn({
 }: AssistantTurnProps): React.JSX.Element {
   const streaming = turn.state === "streaming";
   const blocks = toBlocks(turn.parts);
+  const ambiguousTools = ambiguousToolTotals(turn);
   const completion =
     turn.state === "complete" || turn.state === "cancelled" ? turn.completion : undefined;
   const status = answerStatusBadge(turn.state, completion);
@@ -284,7 +285,12 @@ export function AssistantTurn({
           block.kind === "text" ? (
             <AnswerMarkdown key={block.id} text={block.text} />
           ) : (
-            <ToolActivity key={block.id} steps={block.steps} settled={!streaming} />
+            <ToolActivity
+              key={block.id}
+              steps={block.steps}
+              settled={!streaming}
+              ambiguous={ambiguousTools}
+            />
           ),
         )}
 

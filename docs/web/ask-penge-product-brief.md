@@ -54,6 +54,9 @@ Each assistant turn may render, in stream order:
   open while a tool runs and collapsed to "Used N evidence tools" afterwards;
   protocol 1.0 carries no tool-call id, so several calls of one tool are one
   row with counts ("2 calls: 1 complete, 1 failed"), never a status per call;
+  when text separates calls of one tool whose results arrived while several were
+  unfinished, every block with that tool shows the counts for the whole answer
+  and its summary says "results unclear" instead of placing the failure in one block;
 - a "Sources" disclosure with evidence references, coverage, freshness and
   currency, summarized as "N sources" plus how many need attention;
 - the completion summary, assumptions, and limitations;

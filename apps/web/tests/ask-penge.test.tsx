@@ -427,6 +427,38 @@ describe("AskPengePage", () => {
     expect(await navigator.clipboard.readText()).toBe("Cash: EUR 1000.");
   });
 
+  it("does not pin a failure on one block when narration separates concurrent calls", async () => {
+    render(
+      <AskPengePage
+        authState="linked"
+        modelAvailable
+        transport={createImmediateTransport([
+          toolEvent(0, "query_cashflow", "started"),
+          textEvent(1, "Checking the second account."),
+          toolEvent(2, "query_cashflow", "started"),
+          toolEvent(3, "query_cashflow", "failed"),
+          toolEvent(4, "query_cashflow", "complete"),
+          completionEvent(5),
+        ])}
+      />,
+    );
+    const user = userEvent.setup();
+
+    await askQuestion(user);
+    const toggles = await screen.findAllByRole("button", { name: /Used 1 evidence tool/ });
+    expect(toggles).toHaveLength(2);
+    for (const toggle of toggles) {
+      expect(toggle).toHaveTextContent("results unclear");
+      expect(toggle).not.toHaveTextContent("failed");
+      await user.click(toggle);
+    }
+    expect(
+      screen.getAllByText(
+        "2 calls in this answer: 1 complete, 1 failed. Results cannot be matched to individual calls.",
+      ),
+    ).toHaveLength(2);
+  });
+
   it("copies the answer without the question or tool steps", async () => {
     render(
       <AskPengePage

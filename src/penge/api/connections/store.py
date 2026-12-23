@@ -223,37 +223,41 @@ def mark_authorized(
     session_id: str,
     valid_until: datetime,
     accounts: list[dict[str, object]],
-) -> ConnectionRecord:
-    """Store the session id + authorised accounts after SCA succeeds."""
-    stmt = (
-        sa.update(bank_connection_table)
-        .where(bank_connection_table.c.id == connection_id)
-        .values(
-            status=STATUS_AUTHORIZED,
-            session_id=session_id,
-            valid_until=valid_until,
-            accounts=accounts,
-            state=None,
-            last_error=None,
-            updated_at=datetime.now(UTC),
-        )
-        .returning(bank_connection_table)
-    )
+    expected_state: str | None = None,
+) -> ConnectionRecord | None:
+    """Store the session id + authorised accounts after SCA succeeds.
+
+    With ``expected_state`` the session is stored only while that consent
+    state is still pending; ``None`` means a newer renewal replaced it.
+    """
+    stmt = sa.update(bank_connection_table).where(bank_connection_table.c.id == connection_id)
+    if expected_state is not None:
+        stmt = stmt.where(bank_connection_table.c.state == expected_state)
+    stmt = stmt.values(
+        status=STATUS_AUTHORIZED,
+        session_id=session_id,
+        valid_until=valid_until,
+        accounts=accounts,
+        state=None,
+        last_error=None,
+        updated_at=datetime.now(UTC),
+    ).returning(bank_connection_table)
     with engine.begin() as conn:
-        return _record(conn.execute(stmt).one())
+        row = conn.execute(stmt).one_or_none()
+    return None if row is None else _record(row)
 
 
-def _apply_sync_result(
+def _apply_guarded(
     engine: Engine,
     connection_id: uuid.UUID,
     values: dict[str, object],
-    session_id: str | None,
+    *guards: sa.ColumnElement[bool],
 ) -> ConnectionRecord:
-    # A sync result belongs to the session it used: once a renewal has
-    # installed a new session, a late result of the old one is dropped.
-    stmt = sa.update(bank_connection_table).where(bank_connection_table.c.id == connection_id)
-    if session_id is not None:
-        stmt = stmt.where(bank_connection_table.c.session_id == session_id)
+    # Write only while the guards hold; otherwise keep and return the row as
+    # a newer consent left it.
+    stmt = sa.update(bank_connection_table).where(
+        bank_connection_table.c.id == connection_id, *guards
+    )
     with engine.begin() as conn:
         row = conn.execute(stmt.values(**values).returning(bank_connection_table)).one_or_none()
         if row is None:
@@ -261,6 +265,14 @@ def _apply_sync_result(
                 sa.select(bank_connection_table).where(bank_connection_table.c.id == connection_id)
             ).one()
         return _record(row)
+
+
+def _session_guard(session_id: str | None) -> list[sa.ColumnElement[bool]]:
+    # A sync result belongs to the session it used: once a renewal has
+    # installed a new session, a late result of the old one is dropped.
+    if session_id is None:
+        return []
+    return [bank_connection_table.c.session_id == session_id]
 
 
 def record_sync_ok(
@@ -289,7 +301,7 @@ def record_sync_ok(
     }
     if accounts is not None:
         values["accounts"] = accounts
-    return _apply_sync_result(engine, connection_id, values, session_id)
+    return _apply_guarded(engine, connection_id, values, *_session_guard(session_id))
 
 
 def record_error(
@@ -300,13 +312,15 @@ def record_error(
     status: str = STATUS_ERROR,
     is_sync: bool = False,
     sync_session_id: str | None = None,
+    expected_state: str | None = None,
 ) -> ConnectionRecord:
     """Record a sanitised error payload for debugging a failed step.
 
     A sync failure never ends a pending renewal: the row's current
     ``linking`` status is kept atomically, even when the sync read the
     row before the renewal started. With ``sync_session_id`` the failure
-    is recorded only while that session is still stored.
+    is recorded only while that session is still stored; with
+    ``expected_state`` only while that consent state is still pending.
     """
     now = datetime.now(UTC)
     values: dict[str, object] = {
@@ -321,15 +335,10 @@ def record_error(
         )
         values["last_sync_at"] = now
         values["last_sync_status"] = SYNC_STATUS_ERROR
-        return _apply_sync_result(engine, connection_id, values, sync_session_id)
-    stmt = (
-        sa.update(bank_connection_table)
-        .where(bank_connection_table.c.id == connection_id)
-        .values(**values)
-        .returning(bank_connection_table)
-    )
-    with engine.begin() as conn:
-        return _record(conn.execute(stmt).one())
+    guards = _session_guard(sync_session_id) if is_sync else []
+    if expected_state is not None:
+        guards.append(bank_connection_table.c.state == expected_state)
+    return _apply_guarded(engine, connection_id, values, *guards)
 
 
 __all__ = [

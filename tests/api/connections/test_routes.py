@@ -807,6 +807,35 @@ def test_old_session_sync_failure_after_renewal_keeps_the_new_session(
     )
 
 
+@pytest.mark.parametrize("late_failure", [False, True])
+def test_late_authorize_result_keeps_a_newer_renewal_redeemable(
+    client: TestClient, engine: Engine, fake_client: FakeClient, late_failure: bool
+) -> None:
+    _session_account(fake_client, "session-1", "synthetic-hash")
+    linked = _link(client)
+    _authorize_and_sync(client, linked["state"], linked["connection_id"])
+    connection_id = uuid.UUID(str(linked["connection_id"]))
+    older = client.post(f"/connections/{connection_id}/renew").json()
+
+    # The user restarts the renewal while the older code is being exchanged.
+    def restart_renewal() -> None:
+        store.begin_renewal(engine, connection_id, state="newer-state", authorization_id="newer")
+
+    fake_client.on_authorize = restart_renewal
+    if late_failure:
+        fake_client.authorize_error = eb_error(422, "SYNTHETIC_FAILURE", "Synthetic failure")
+    late = client.post("/connections/authorize", json={"code": "c1", "state": older["state"]})
+    assert late.status_code != 200
+    fake_client.on_authorize = None
+    fake_client.authorize_error = None
+
+    record = store.get_connection(engine, connection_id)
+    assert record is not None
+    assert (record.status, record.state) == (store.STATUS_LINKING, "newer-state")
+    newer = client.post("/connections/authorize", json={"code": "c2", "state": "newer-state"})
+    assert newer.status_code == 200, newer.text
+
+
 def test_sync_during_renewal_keeps_the_renewal_redeemable(
     client: TestClient, fake_client: FakeClient
 ) -> None:

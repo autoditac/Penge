@@ -65,7 +65,9 @@ state replaces the session on the same row. Until then, the previous session
 and account snapshot are kept, manual syncs still work and stay `linking`, and
 the scheduled refresh skips the row. Sync results, including failures that race
 with the renewal, keep a `linking` row `linking`, and a result of the old
-session is dropped once the renewal has stored a new session.
+session is dropped once the renewal has stored a new session. Likewise, an
+authorization result applies only while its consent `state` is still pending,
+so restarting a renewal always leaves the newest consent redeemable.
 
 The connection list reports an `authorized` connection whose `valid_until` has
 passed as `expired`. The Connections page offers renewal on every card and

@@ -87,6 +87,8 @@ class FakeClient:
         # Runs at the start of every transactions call, to interleave other
         # writes with an in-flight sync.
         self.on_transactions: Callable[[], None] | None = None
+        # Runs inside authorize_session, before its result or error.
+        self.on_authorize: Callable[[], None] | None = None
 
     # -- context manager ------------------------------------------------ #
     def __enter__(self) -> FakeClient:
@@ -123,6 +125,8 @@ class FakeClient:
 
     def authorize_session(self, code: str) -> AuthorizeSessionResponse:
         self.authorize_calls += 1
+        if self.on_authorize is not None:
+            self.on_authorize()
         if self.authorize_error is not None:
             raise self.authorize_error
         return AuthorizeSessionResponse(

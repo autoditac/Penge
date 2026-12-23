@@ -297,7 +297,12 @@ def authorize(
     except EnableBankingError as exc:
         err = _from_eb_error("authorize", exc)
         if pending is not None:
-            store.record_error(engine, pending.id, error=err.as_error_payload())
+            store.record_error(
+                engine,
+                pending.id,
+                error=err.as_error_payload(),
+                expected_state=pending.state,
+            )
         raise err from exc
 
     if pending is None:
@@ -318,7 +323,13 @@ def authorize(
         session_id=resp.session_id,
         valid_until=resp.access.valid_until,
         accounts=_account_snapshot(resp.accounts),
+        expected_state=pending.state,
     )
+    if record is None:
+        raise ConnectionError(
+            step="authorize",
+            message="a newer consent replaced this one; complete the newer consent",
+        )
     log.info("connection authorized provider=%s id=%s", record.provider, record.id)
     return record
 

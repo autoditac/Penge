@@ -9,8 +9,8 @@ import { LineIcon } from "../components/LineIcon";
 import { Pill } from "../components/primitives";
 import type { Tone } from "../components/primitives";
 import type { AskStreamEvidenceEvent } from "./contract";
-import { isToolUnfinished, toolLabel } from "./turns";
-import type { ToolStep } from "./turns";
+import { groupToolSteps, isToolUnfinished, toolLabel } from "./turns";
+import type { ToolGroup, ToolStep } from "./turns";
 
 const coverageTone: Record<AskStreamEvidenceEvent["coverage"], Tone> = {
   full: "good",
@@ -133,11 +133,27 @@ function StepIcon({
   );
 }
 
-function stepStatusText(step: ToolStep, settled: boolean): string {
-  if (isToolUnfinished(step.status)) {
-    return settled ? "interrupted" : step.status;
+function groupStatusText(group: ToolGroup, settled: boolean): string {
+  if (group.unfinished > 0) {
+    return settled ? "interrupted" : "running";
   }
-  return step.status;
+  if (group.failed === 0) {
+    return "complete";
+  }
+  return group.failed === group.calls ? "failed" : "partly failed";
+}
+
+/** Several calls of one tool are shown as counts, since results cannot be matched to calls. */
+function groupDetail(group: ToolGroup, settled: boolean): string {
+  if (group.calls === 1) {
+    return group.detail;
+  }
+  const counts = [
+    group.complete > 0 ? `${group.complete} complete` : null,
+    group.failed > 0 ? `${group.failed} failed` : null,
+    group.unfinished > 0 ? `${group.unfinished} ${settled ? "interrupted" : "running"}` : null,
+  ].filter((count) => count !== null);
+  return `${group.calls} calls: ${counts.join(", ")}`;
 }
 
 export function ToolActivity({
@@ -154,6 +170,7 @@ export function ToolActivity({
   const interrupted = settled ? steps.filter((step) => isToolUnfinished(step.status)).length : 0;
   const count = steps.length;
   const noun = count === 1 ? "evidence tool" : "evidence tools";
+  const groups = groupToolSteps(steps);
 
   return (
     <Disclosure
@@ -177,10 +194,10 @@ export function ToolActivity({
       }
     >
       <Stack component="ul" sx={{ m: 0, p: 0, listStyle: "none" }}>
-        {steps.map((step) => (
+        {groups.map((group) => (
           <Box
             component="li"
-            key={step.id}
+            key={group.id}
             sx={{
               display: "flex",
               gap: 1,
@@ -190,12 +207,12 @@ export function ToolActivity({
             }}
           >
             <Box sx={{ pt: "0.2rem", flexShrink: 0 }}>
-              <StepIcon status={step.status} settled={settled} />
+              <StepIcon status={group.status} settled={settled} />
             </Box>
             <Box sx={{ minWidth: 0, flex: 1 }}>
               <Stack direction="row" sx={{ gap: 1, justifyContent: "space-between" }}>
                 <Typography
-                  title={step.name}
+                  title={group.name}
                   sx={{
                     fontSize: "0.875rem",
                     fontWeight: 600,
@@ -203,19 +220,20 @@ export function ToolActivity({
                     overflowWrap: "anywhere",
                   }}
                 >
-                  {toolLabel(step.name)}
+                  {toolLabel(group.name)}
+                  {group.calls > 1 ? ` ×${group.calls}` : ""}
                 </Typography>
                 <Typography
                   component="span"
                   sx={{ color: "text.secondary", fontSize: "0.8125rem", flexShrink: 0 }}
                 >
-                  {stepStatusText(step, settled)}
+                  {groupStatusText(group, settled)}
                 </Typography>
               </Stack>
               <Typography
                 sx={{ color: "text.secondary", fontSize: "0.8125rem", overflowWrap: "anywhere" }}
               >
-                {step.detail}
+                {groupDetail(group, settled)}
               </Typography>
             </Box>
           </Box>

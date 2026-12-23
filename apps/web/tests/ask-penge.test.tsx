@@ -353,6 +353,57 @@ describe("AskPengePage", () => {
     expect(screen.queryByText("started")).not.toBeInTheDocument();
   });
 
+  it("announces every text segment when several flushes land in one render", async () => {
+    render(
+      <AskPengePage
+        authState="linked"
+        modelAvailable
+        transport={createImmediateTransport([
+          textEvent(0, "First part."),
+          toolEvent(1, "query_net_worth", "started"),
+          textEvent(2, "Second part."),
+          toolEvent(3, "query_cashflow", "started"),
+          textEvent(4, "Third part."),
+          completionEvent(5),
+        ])}
+      />,
+    );
+
+    await startInjectedStream();
+
+    const log = screen.getByRole("log", { name: "Answer updates" });
+    expect(log).toHaveTextContent("First part.Second part.Third part.");
+    expect(log.childElementCount).toBe(1);
+  });
+
+  it("shows concurrent calls of one tool as counts instead of per-call statuses", async () => {
+    render(
+      <AskPengePage
+        authState="linked"
+        modelAvailable
+        transport={createImmediateTransport([
+          toolEvent(0, "query_cashflow", "started"),
+          toolEvent(1, "query_cashflow", "started"),
+          // The second call may be the one that failed; the protocol cannot say.
+          toolEvent(2, "query_cashflow", "failed"),
+          toolEvent(3, "query_cashflow", "complete"),
+          completionEvent(4),
+        ])}
+      />,
+    );
+
+    await startInjectedStream();
+    await userEvent.click(await screen.findByRole("button", { name: /Used 2 evidence tools/ }));
+
+    expect(screen.getByText("Query cashflow ×2")).toBeVisible();
+    expect(screen.getByText("2 calls: 1 complete, 1 failed")).toBeVisible();
+    expect(screen.getByText("partly failed")).toBeVisible();
+    expect(screen.getByRole("button", { name: /Used 2 evidence tools/ })).toHaveTextContent(
+      "1 failed",
+    );
+    expect(screen.queryByText("complete")).not.toBeInTheDocument();
+  });
+
   it("copies the answer without the question or tool steps", async () => {
     render(
       <AskPengePage

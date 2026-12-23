@@ -76,12 +76,55 @@ export function isToolUnfinished(status: ToolStatus): boolean {
   return status === "started" || status === "running";
 }
 
+/** All calls of one tool within a run of tool activity, counted but not told apart. */
+export type ToolGroup = {
+  readonly id: string;
+  readonly name: string;
+  readonly calls: number;
+  readonly complete: number;
+  readonly failed: number;
+  readonly unfinished: number;
+  /** Status of the first call that has not finished, else `failed` if any failed, else `complete`. */
+  readonly status: ToolStatus;
+  readonly detail: string;
+};
+
+/** Groups steps by tool name in first-call order; the counts do not depend on result order. */
+export function groupToolSteps(steps: readonly ToolStep[]): readonly ToolGroup[] {
+  const groups = new Map<string, { first: ToolStep; steps: ToolStep[] }>();
+  for (const step of steps) {
+    const group = groups.get(step.name);
+    if (group === undefined) {
+      groups.set(step.name, { first: step, steps: [step] });
+    } else {
+      group.steps.push(step);
+    }
+  }
+  return Array.from(groups.values(), ({ first, steps: calls }) => {
+    const unfinished = calls.filter((step) => isToolUnfinished(step.status));
+    const failed = calls.filter((step) => step.status === "failed").length;
+    return {
+      id: first.id,
+      name: first.name,
+      calls: calls.length,
+      complete: calls.filter((step) => step.status === "complete").length,
+      failed,
+      unfinished: unfinished.length,
+      status: unfinished[0]?.status ?? (failed > 0 ? "failed" : "complete"),
+      detail: first.detail,
+    };
+  });
+}
+
 function applyToolEvent(
   parts: readonly TurnPart[],
   event: AskStreamToolEvent,
 ): readonly TurnPart[] {
-  // A new call always opens a step; progress and results update the oldest
-  // unfinished step of the same tool, which is how the backend pairs them.
+  // A new call always opens a step. Protocol 1.0 carries no tool-call id, so a
+  // result cannot be tied to one specific call: it settles the oldest unfinished
+  // step of the same tool. Concurrent calls of one tool may therefore finish in a
+  // different order than shown, which is why only the per-tool counts from
+  // `groupToolSteps` are rendered, never a status for an individual call.
   if (event.status !== "started") {
     const index = parts.findIndex(
       (part) => part.kind === "tool" && part.name === event.name && isToolUnfinished(part.status),

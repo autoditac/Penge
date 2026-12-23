@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -80,6 +80,10 @@ export function AskPengePage({
   const answerBufferRef = useRef<string>("");
   const answerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const announcementIdRef = useRef(0);
+  // Text flushed since the last committed announcement. Several flushes can land in one
+  // React batch (a tool call flushes the open segment, and a stream chunk can carry many
+  // events); replacing the live-log node per flush would drop all but the last.
+  const pendingAnnouncementRef = useRef("");
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const composerBoxRef = useRef<HTMLDivElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
@@ -93,6 +97,11 @@ export function AskPengePage({
   const lastTurn = turns.at(-1);
   const isStreaming = lastTurn?.state === "streaming";
   const isLocalAuth = authMode === "local";
+
+  // A layout effect, so no flush can slip in between the commit and the reset.
+  useLayoutEffect(() => {
+    pendingAnnouncementRef.current = "";
+  }, [announcement]);
 
   useEffect(() => {
     return () => {
@@ -129,6 +138,7 @@ export function AskPengePage({
       answerTimerRef.current = null;
     }
     answerBufferRef.current = "";
+    pendingAnnouncementRef.current = "";
   }
 
   function flushBufferedAnswer(): void {
@@ -145,7 +155,11 @@ export function AskPengePage({
     const turnId = activeTurnIdRef.current;
     if (turnId !== null) {
       dispatch({ type: "text", turnId, text: chunk });
-      setAnnouncement({ id: ++announcementIdRef.current, text: chunk });
+      pendingAnnouncementRef.current += chunk;
+      setAnnouncement({
+        id: ++announcementIdRef.current,
+        text: pendingAnnouncementRef.current,
+      });
     }
   }
 

@@ -5,6 +5,7 @@ import { ASK_STREAM_PROTOCOL_VERSION } from "../src/ask-penge/contract";
 import {
   answerText,
   createTurn,
+  groupToolSteps,
   isToolUnfinished,
   toolLabel,
   turnsReducer,
@@ -129,6 +130,45 @@ describe("turnsReducer", () => {
 
     expect(turn?.localError).toEqual({ title: "Unsupported", message: "Bad stream." });
     expect(turn?.streamError).toBeNull();
+  });
+});
+
+describe("groupToolSteps", () => {
+  const countsFor = (results: ReadonlyArray<"complete" | "failed">) => {
+    const [turn] = run([
+      start(1),
+      event(1, tool(1, "query_cashflow", "started")),
+      event(1, tool(2, "query_cashflow", "started")),
+      ...results.map((status, index) => event(1, tool(3 + index, "query_cashflow", status))),
+    ]);
+    const [group] = groupToolSteps((turn?.parts ?? []).filter((part) => part.kind === "tool"));
+    return group;
+  };
+
+  it("counts concurrent calls of one tool the same whichever call finishes first", () => {
+    // The protocol has no call id, so which call failed is unknowable; only the counts are real.
+    const failedFirst = countsFor(["failed", "complete"]);
+    const failedLast = countsFor(["complete", "failed"]);
+
+    expect(failedFirst).toMatchObject({ calls: 2, complete: 1, failed: 1, unfinished: 0 });
+    expect(failedLast).toMatchObject({ calls: 2, complete: 1, failed: 1, unfinished: 0 });
+    expect(failedFirst?.status).toBe("failed");
+  });
+
+  it("keeps unfinished calls visible and groups tools in first-call order", () => {
+    const [turn] = run([
+      start(1),
+      event(1, tool(1, "run_scenario", "started")),
+      event(1, tool(2, "query_cashflow", "started")),
+      event(1, tool(3, "run_scenario", "started")),
+      event(1, tool(4, "run_scenario", "complete")),
+    ]);
+
+    const groups = groupToolSteps((turn?.parts ?? []).filter((part) => part.kind === "tool"));
+
+    expect(groups.map((group) => group.name)).toEqual(["run_scenario", "query_cashflow"]);
+    expect(groups[0]).toMatchObject({ calls: 2, complete: 1, unfinished: 1, status: "started" });
+    expect(groups[1]).toMatchObject({ calls: 1, unfinished: 1 });
   });
 });
 

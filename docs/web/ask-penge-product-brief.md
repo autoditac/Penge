@@ -52,6 +52,8 @@ Each assistant turn may render, in stream order:
   are never joined into one run of text;
 - grouped, sanitized tool activity without raw arguments or raw tool JSON,
   open while a tool runs and collapsed to "Used N evidence tools" afterwards;
+  protocol 1.0 carries no tool-call id, so several calls of one tool are one
+  row with counts ("2 calls: 1 complete, 1 failed"), never a status per call;
 - a "Sources" disclosure with evidence references, coverage, freshness and
   currency, summarized as "N sources" plus how many need attention;
 - the completion summary, assumptions, and limitations;
@@ -86,7 +88,9 @@ figures unless the model chose an alignment.
 ## Interaction and accessibility contract
 
 - Stream updates are buffered before announcement to avoid a noisy live region;
-  the `Answer updates` log announces each answer chunk once.
+  the `Answer updates` log announces each answer chunk once, and chunks that
+  are flushed in the same render (for example around tool calls) are announced
+  together in one node rather than dropping all but the last.
 - The transcript is a labelled list of turns, one per question. Tool activity
   and sources are disclosure buttons with `aria-expanded`.
 - Enter sends, Shift+Enter inserts a line break, and Ctrl/Cmd+Enter also sends.

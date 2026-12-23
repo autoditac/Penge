@@ -99,7 +99,7 @@ _RAW_TABLES = (
 # target schema is ``analytics``, so a ``dbt build`` run here creates
 # ``analytics_staging`` and ``analytics_marts``. Truncating only the raw
 # tables would leave those derived schemas behind after the test.
-_DERIVED_SCHEMAS = ("analytics_staging", "analytics_marts")
+_DERIVED_SCHEMAS = ("analytics_staging", "analytics_intermediate", "analytics_marts")
 
 
 @pytest.fixture(scope="session")
@@ -108,7 +108,7 @@ def engine() -> Iterator[Engine]:
     assert DB_URL is not None
     eng = create_engine(DB_URL)
     env = {**os.environ, "DATABASE_URL": DB_URL}
-    subprocess.run(  # noqa: S603 — fixed argv, test-only helper
+    subprocess.run(  # noqa: S603 -- fixed argv, test-only helper
         ["alembic", "upgrade", "head"],  # noqa: S607 — fixed argv, test-only helper
         cwd=REPO_ROOT,
         env=env,

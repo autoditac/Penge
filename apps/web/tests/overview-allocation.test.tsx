@@ -72,6 +72,9 @@ describe("AllocationDonut", () => {
     expect(screen.getAllByRole("row")).toHaveLength(8);
     expect(screen.getByRole("cell", { name: "savings" })).toBeInTheDocument();
     expect(screen.getByText("EUR TOTAL")).toBeInTheDocument();
+    expect(
+      screen.getByText("Total and shares include only balances with an EUR conversion."),
+    ).toBeInTheDocument();
   });
 
   it("keeps light and dark palettes the same size with no repeated colours", () => {

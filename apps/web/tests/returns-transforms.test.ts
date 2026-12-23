@@ -19,6 +19,7 @@ function point(overrides: Partial<ReturnsPoint> & { as_of: string }): ReturnsPoi
     net_flow_eur: null,
     return_factor_dkk: null,
     return_factor_eur: null,
+    is_pfa_handover: false,
     scope: "household",
     scope_key: "household",
     ...overrides,
@@ -184,6 +185,39 @@ describe("contributionGrowthSeries", () => {
     expect(series).toHaveLength(1);
     expect(series[0]?.growthCum).toBeCloseTo(5, 8);
     expect(series[0]?.flowsCum).toBe(0);
+  });
+
+  it("counts known handover flows without treating the balance switch as growth", () => {
+    const series = contributionGrowthSeries(
+      [
+        point({
+          as_of: "2026-01-01",
+          begin_mv_eur: "1000.0000",
+          end_mv_eur: "1010.0000",
+          net_flow_eur: "0.0000",
+        }),
+        point({
+          as_of: "2026-01-02",
+          begin_mv_eur: "1010.0000",
+          end_mv_eur: "1500.0000",
+          net_flow_eur: "100.0000",
+          is_pfa_handover: true,
+        }),
+        point({
+          as_of: "2026-01-03",
+          begin_mv_eur: "1500.0000",
+          end_mv_eur: "1515.0000",
+          net_flow_eur: "5.0000",
+        }),
+      ],
+      "EUR",
+    );
+
+    expect(series).toEqual([
+      { date: "2026-01-01", flowsCum: 0, growthCum: 10 },
+      { date: "2026-01-02", flowsCum: 100, growthCum: null },
+      { date: "2026-01-03", flowsCum: 105, growthCum: 20 },
+    ]);
   });
 });
 

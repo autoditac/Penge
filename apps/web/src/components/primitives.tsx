@@ -290,7 +290,7 @@ export function Panel({ eyebrow, title, actions, children }: PanelProps): React.
             </Typography>
           ) : null}
         </Box>
-        {actions !== undefined ? <Box>{actions}</Box> : null}
+        {actions !== undefined ? <Box sx={{ minWidth: 0 }}>{actions}</Box> : null}
       </Stack>
       {children}
     </Paper>

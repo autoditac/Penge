@@ -113,13 +113,13 @@ describe("AppShell", () => {
     expect(overviewLink).toHaveAttribute("aria-current", "page");
   });
 
-  it("uses the wider content canvas only for the overview route", () => {
+  it("keeps the same content width when navigating away from Overview", async () => {
     useMediaQueryMock.mockReturnValue(true);
-    const overview = renderShell("/");
-    expect(screen.getByRole("main")).toHaveStyle({ maxWidth: "1728px" });
-    overview.unmount();
+    renderShell("/");
+    const overviewWidth = getComputedStyle(screen.getByRole("main")).maxWidth;
 
-    renderShell("/performance");
-    expect(screen.getByRole("main")).toHaveStyle({ maxWidth: "1480px" });
+    await userEvent.click(screen.getByRole("link", { name: "Performance" }));
+    expect(await screen.findByText("performance body")).toBeInTheDocument();
+    expect(screen.getByRole("main")).toHaveStyle({ maxWidth: overviewWidth });
   });
 });

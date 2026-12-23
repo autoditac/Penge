@@ -6,6 +6,9 @@ from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
+import pytest
+
+from penge.api import data
 from penge.api.routes import _currency_summary
 
 if TYPE_CHECKING:
@@ -17,7 +20,7 @@ class TestNetWorth:
         body = client.get(
             "/net-worth/daily", params={"since": "2026-06-01", "until": "2026-06-02"}
         ).json()
-        assert body["total"] == 3
+        assert body["total"] == 4
         first = body["points"][0]
         # Decimal amounts serialise as lossless JSON strings.
         assert first["balance_eur"] == "1000.0000"
@@ -36,12 +39,65 @@ class TestNetWorth:
         assert day_one["balance_dkk"] == "11190.0000"
         assert day_two["balance_eur"] == "1010.0000"
 
+    def test_group_total_preserves_missing_eur_coverage(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def partial_total(
+            *,
+            since: date,
+            until: date,
+            account_id: str | None,
+            entity_id: str | None,
+            limit: int,
+            offset: int,
+            require_complete_eur: bool = False,
+        ) -> tuple[list[dict[str, object]], int]:
+            return [
+                {
+                    "as_of": date(2026, 6, 1),
+                    "balance_eur": (None if require_complete_eur else Decimal("100.0000")),
+                    "balance_dkk": Decimal("746.0000"),
+                }
+            ], 1
+
+        monkeypatch.setattr(data, "fetch_net_worth_total", partial_total)
+        body = client.get(
+            "/net-worth/daily",
+            params={
+                "since": "2026-06-01",
+                "until": "2026-06-01",
+                "group": "total",
+                "require_complete_eur": "true",
+            },
+        ).json()
+
+        assert body["points"] == [
+            {"as_of": "2026-06-01", "balance_eur": None, "balance_dkk": "746.0000"}
+        ]
+
+    def test_complete_eur_coverage_is_opt_in(self, client: TestClient) -> None:
+        legacy = client.get(
+            "/net-worth/daily",
+            params={"since": "2026-06-02", "until": "2026-06-02", "group": "total"},
+        ).json()
+        complete = client.get(
+            "/net-worth/daily",
+            params={
+                "since": "2026-06-02",
+                "until": "2026-06-02",
+                "group": "total",
+                "require_complete_eur": "true",
+            },
+        ).json()
+        assert legacy["points"][0]["balance_eur"] == "1010.0000"
+        assert complete["points"][0]["balance_eur"] is None
+
     def test_account_filter(self, client: TestClient) -> None:
         body = client.get(
             "/net-worth/daily",
             params={"since": "2026-06-01", "until": "2026-06-02", "account_id": "a2"},
         ).json()
-        assert body["total"] == 1
+        assert body["total"] == 2
         assert body["points"][0]["account_id"] == "a2"
 
     def test_pagination(self, client: TestClient) -> None:
@@ -49,8 +105,8 @@ class TestNetWorth:
             "/net-worth/daily",
             params={"since": "2026-06-01", "until": "2026-06-02", "limit": 2, "offset": 2},
         ).json()
-        assert body["total"] == 3
-        assert len(body["points"]) == 1
+        assert body["total"] == 4
+        assert len(body["points"]) == 2
         assert body["offset"] == 2
 
     def test_limit_above_cap_rejected(self, client: TestClient) -> None:
@@ -199,6 +255,24 @@ class TestAccounts:
         # Imported on 2 June, but the balance last moved on 29 May.
         assert depot["balance_changed_on"] == "2026-05-29"
         assert manual["balance_changed_on"] is None
+
+    def test_overview_returns_account_and_balance_snapshot_together(
+        self, client: TestClient
+    ) -> None:
+        response = client.get(
+            "/accounts/overview",
+            params={"since": "2026-01-01", "until": "2026-06-02"},
+        )
+        body = response.json()
+        depot = next(entry for entry in body["accounts"] if entry["account_id"] == "a1")
+        snapshot = next(entry for entry in body["snapshots"] if entry["account_id"] == "a1")
+
+        assert response.status_code == 200
+        assert depot["iban_masked"].endswith("6243")
+        assert snapshot["as_of"] == "2026-06-02"
+        assert snapshot["balance_acct_ccy"] == "1010.0000"
+        assert snapshot["comparison_as_of"] == "2026-05-02"
+        assert "DK5000400440116243" not in response.text
 
 
 class TestFreshness:

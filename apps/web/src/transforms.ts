@@ -2,6 +2,7 @@
 
 import { parseDecimal } from "./money";
 import type {
+  AccountOverviewSnapshot,
   AccountSummary,
   AllocationSlice,
   CashflowPoint,
@@ -14,6 +15,8 @@ import type {
 export type SeriesPoint = readonly [string, number];
 export type ChartSeriesPoint = readonly [string, number | null];
 
+export type AccountDisplayCurrency = "EUR" | "account";
+
 export type AccountBalanceSnapshot = {
   readonly accountId: string;
   readonly asOf: string;
@@ -22,9 +25,10 @@ export type AccountBalanceSnapshot = {
   readonly monthDelta: number | null;
 };
 
-function previousCalendarMonth(isoDateValue: string): string {
+/** Shift a UTC calendar date back, clamping to the target month's last day. */
+export function calendarMonthsAgo(isoDateValue: string, months: number): string {
   const date = new Date(`${isoDateValue}T00:00:00Z`);
-  const targetMonth = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() - 1, 1));
+  const targetMonth = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() - months, 1));
   const lastTargetDay = new Date(
     Date.UTC(targetMonth.getUTCFullYear(), targetMonth.getUTCMonth() + 1, 0),
   ).getUTCDate();
@@ -32,14 +36,40 @@ function previousCalendarMonth(isoDateValue: string): string {
   return targetMonth.toISOString().slice(0, 10);
 }
 
-/** Latest native-currency balance and absolute change from one calendar month ago.
+/** Latest balance and absolute change from one calendar month ago.
  *
- * The comparison uses the newest observation on or before the target date so
- * weekends and sparse account histories do not turn a valid delta into a gap.
+ * Pick both dates from native observations before selecting the display field.
+ * Missing FX must not shift either date or substitute a native amount for EUR.
  */
 export function accountBalanceSnapshots(
-  points: readonly NetWorthPoint[],
+  snapshots: readonly AccountOverviewSnapshot[],
+  currency: AccountDisplayCurrency,
 ): ReadonlyMap<string, AccountBalanceSnapshot> {
+  const balanceField = currency === "EUR" ? "balance_eur" : "balance_acct_ccy";
+  const comparisonField =
+    currency === "EUR" ? "comparison_balance_eur" : "comparison_balance_acct_ccy";
+  const results = new Map<string, AccountBalanceSnapshot>();
+  for (const snapshot of snapshots) {
+    const balance = parseDecimal(snapshot[balanceField]);
+    if (balance === null) {
+      continue;
+    }
+    const comparisonBalance = parseDecimal(snapshot[comparisonField]);
+    results.set(snapshot.account_id, {
+      accountId: snapshot.account_id,
+      asOf: snapshot.as_of,
+      balance,
+      comparisonAsOf: snapshot.comparison_as_of,
+      monthDelta: comparisonBalance === null ? null : balance - comparisonBalance,
+    });
+  }
+  return results;
+}
+
+/** Build one current and prior-month observation per account for demo data. */
+export function accountOverviewSnapshots(
+  points: readonly NetWorthPoint[],
+): AccountOverviewSnapshot[] {
   const byAccount = new Map<string, NetWorthPoint[]>();
   for (const point of points) {
     const accountPoints = byAccount.get(point.account_id) ?? [];
@@ -47,30 +77,25 @@ export function accountBalanceSnapshots(
     byAccount.set(point.account_id, accountPoints);
   }
 
-  const snapshots = new Map<string, AccountBalanceSnapshot>();
+  const snapshots: AccountOverviewSnapshot[] = [];
   for (const [accountId, accountPoints] of byAccount) {
     const sorted = [...accountPoints].sort((a, b) => a.as_of.localeCompare(b.as_of));
     const latest = sorted.findLast((point) => parseDecimal(point.balance_acct_ccy) !== null);
     if (latest === undefined) {
       continue;
     }
-    const balance = parseDecimal(latest.balance_acct_ccy);
-    if (balance === null) {
-      continue;
-    }
-
-    const targetDate = previousCalendarMonth(latest.as_of);
+    const targetDate = calendarMonthsAgo(latest.as_of, 1);
     const comparison = sorted.findLast(
       (point) => point.as_of <= targetDate && parseDecimal(point.balance_acct_ccy) !== null,
     );
-    const comparisonBalance =
-      comparison === undefined ? null : parseDecimal(comparison.balance_acct_ccy);
-    snapshots.set(accountId, {
-      accountId,
-      asOf: latest.as_of,
-      balance,
-      comparisonAsOf: comparison?.as_of ?? null,
-      monthDelta: comparisonBalance === null ? null : balance - comparisonBalance,
+    snapshots.push({
+      account_id: accountId,
+      as_of: latest.as_of,
+      balance_acct_ccy: latest.balance_acct_ccy,
+      balance_eur: latest.balance_eur,
+      comparison_as_of: comparison?.as_of ?? null,
+      comparison_balance_acct_ccy: comparison?.balance_acct_ccy ?? null,
+      comparison_balance_eur: comparison?.balance_eur ?? null,
     });
   }
   return snapshots;
@@ -481,7 +506,7 @@ export function benchmarkIndexSeries(
 export type ContributionGrowthPoint = {
   readonly date: string;
   readonly flowsCum: number;
-  readonly growthCum: number;
+  readonly growthCum: number | null;
 };
 
 /** Decompose a value change into cumulative external flows vs market growth.
@@ -504,6 +529,10 @@ export function contributionGrowthSeries(
       continue;
     }
     flowsCum += flow;
+    if (point.is_pfa_handover) {
+      series.push({ date: point.as_of, flowsCum, growthCum: null });
+      continue;
+    }
     growthCum += end - begin - flow;
     series.push({ date: point.as_of, flowsCum, growthCum });
   }

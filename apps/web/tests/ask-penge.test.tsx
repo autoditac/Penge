@@ -771,18 +771,54 @@ describe("AskPengePage", () => {
     expect(stopped).toBe(true);
   });
 
-  it("collapses the desktop evidence rail without removing the transcript", async () => {
+  it("collapses desktop evidence without removing the transcript", async () => {
     useMediaQueryMock.mockReturnValue(false);
     render(<AskPengePage />);
 
     const user = userEvent.setup();
     expect(screen.getByRole("complementary", { name: "Answer evidence" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Collapse evidence rail" }));
-    expect(screen.getByRole("button", { name: "Expand evidence rail" })).toHaveAttribute(
+    await user.click(screen.getByRole("button", { name: "Collapse evidence" }));
+    expect(screen.getByRole("button", { name: "Expand evidence" })).toHaveAttribute(
       "aria-expanded",
       "false",
     );
     expect(screen.getByLabelText("Conversation transcript")).toBeInTheDocument();
+  });
+
+  it("hides assumptions when desktop evidence is collapsed", async () => {
+    useMediaQueryMock.mockReturnValue(false);
+    render(
+      <AskPengePage
+        authState="linked"
+        modelAvailable
+        transport={createImmediateTransport([
+          {
+            ...envelope(0),
+            type: "text",
+            id: "desktop-answer",
+            stream: "answer",
+            delta: "Synthetic answer.",
+            source: "assistant",
+          },
+          {
+            ...envelope(1),
+            type: "completion",
+            id: "desktop-completion",
+            summary: "Synthetic answer complete.",
+            coverage: "partial",
+            freshness: "fresh",
+            finishReason: "completed",
+            assumptions: ["Synthetic timestamps are treated as current."],
+          },
+        ])}
+      />,
+    );
+
+    await startInjectedStream();
+    const assumptions = await screen.findByRole("region", { name: "Assumptions and limits" });
+    await userEvent.click(screen.getByRole("button", { name: "Collapse evidence" }));
+
+    expect(window.getComputedStyle(assumptions).display).toBe("none");
   });
 
   it("offers reconnect after an interrupted injected session", async () => {

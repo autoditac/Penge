@@ -45,6 +45,7 @@ Database resolution follows the same rules as every other component:
 | `/cashflow/daily`     | Daily inflow/outflow/net per account                             |
 | `/allocation/current` | Latest-day allocation by `entity`, `currency`, or reporting kind |
 | `/accounts`           | Masked account dimension with source kind, reporting kind, and latest import timestamp |
+| `/accounts/overview`  | Account directory and one-month balance snapshots from one consistent database view |
 | `/meta/freshness`     | Latest data date and row count per mart, for staleness banners   |
 | `POST /meta/refresh`  | Trigger a guarded dbt-only refresh (shadow build/test + atomic promotion); does not re-sync bank connections |
 | `GET /vendors/reference-index/status` | Public catalog version, provenance, freshness, and sanitized failure state |
@@ -52,6 +53,11 @@ Database resolution follows the same rules as every other component:
 
 All series endpoints accept `since`, `until`, `account_id`, `entity_id`,
 `limit`, and `offset`; the default window is one year.
+`/net-worth/daily?group=total` preserves the legacy partial EUR sum by
+default; Overview opts into `require_complete_eur=true` so incomplete days
+are gaps. `/accounts/overview` accepts `since` and `until` and returns
+account metadata with each account's latest balance and one-month comparison
+from the same repeatable-read database snapshot.
 
 Household income and expense reports use the isolated projection described in
 [Household reporting](household-reporting.md) and
@@ -213,6 +219,9 @@ retry coverage than not clicking the button at all.
 - Amounts are JSON **strings** (`"1000.0000"`), never floats — they are
   `Decimal` end-to-end and the client converts explicitly.
 - EUR and DKK are reported in parallel on every money-bearing row.
+- `/returns/daily` marks the first day of a manual-to-PFA handover with
+  `is_pfa_handover`; its return factor is unavailable because the source
+  switch is not investment performance.
 - `/accounts.kind` retains the canonical source kind; `reporting_kind`
   supplies the household reporting category. For example,
   `opsparingskonto` remains the Nordnet source kind while mapping to

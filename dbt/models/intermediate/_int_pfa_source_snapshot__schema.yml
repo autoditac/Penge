@@ -1,0 +1,36 @@
+version: 2
+
+models:
+  - name: int_pfa_source_snapshot
+    description: >
+      Build-scoped snapshot of PFA link dates and holding observations
+      for linked manual/PFA account pairs. Shared by the position and
+      returns marts so both use the same source handover inputs.
+      See ADR-0063.
+    columns:
+      - name: manual_id
+        description: Linked manual source account ID.
+        data_tests:
+          - not_null
+      - name: pfa_id
+        description: Reporting and imported PFA account ID.
+        data_tests:
+          - not_null
+      - name: first_pfa_date
+        description: First non-null imported PFA valuation date.
+        data_tests:
+          - not_null
+      - name: has_manual_history
+        description: Whether a non-null manual valuation predates the PFA cutover.
+        data_tests:
+          - not_null
+      - name: source_account_id
+        description: Account ID that supplied the holding observation.
+        data_tests:
+          - not_null
+      - name: instrument_id
+        description: Instrument observed in the source account; null when it has no snapshots.
+      - name: as_of
+        description: Date of the source holding observation; null when it has no snapshots.
+      - name: market_value
+        description: Source holding value; null when the source has no snapshots.

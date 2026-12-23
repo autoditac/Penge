@@ -25,7 +25,7 @@ The interface is in English and supports both dark and light themes.
 
 ## Capabilities and Constraints
 
-- Show DKK and EUR together for net worth. Identify the currency and reference period of changes.
+- Lead Overview with a single twelve-month EUR trend. Keep DKK and EUR together on Performance. Identify the currency and reference period of changes.
 - Preserve native account balances, source information, freshness and missing-data states.
 - Keep demo data distinguishable from live reporting. Demo fixtures are synthetic.
 - Never invent financial values, expose unmasked identifiers or turn reference screenshots into fixtures.

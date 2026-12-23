@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import uuid
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -79,10 +80,10 @@ def test_balance_changed_on_is_latest_day_balance_differs(engine: Engine) -> Non
                     """
                 )
             )
-            entity_id = conn.execute(
+            entity_id: uuid.UUID = conn.execute(
                 text("insert into entity (name, kind) values ('Owner A', 'person') returning id")
             ).scalar_one()
-            account_ids = {
+            account_ids: dict[str, uuid.UUID] = {
                 ext: conn.execute(
                     text(
                         "insert into account (entity_id, provider, external_id, name, kind, "
@@ -150,10 +151,10 @@ def test_identical_nordnet_reimport_advances_only_its_account_freshness(engine: 
                     "(account_id uuid, as_of date, balance_acct_ccy numeric)"
                 )
             )
-            entity_id = conn.execute(
+            entity_id: uuid.UUID = conn.execute(
                 text("insert into entity (name, kind) values ('Owner B', 'person') returning id")
             ).scalar_one()
-            accounts = {
+            accounts: dict[str, uuid.UUID] = {
                 number: conn.execute(
                     text(
                         "insert into account (entity_id, provider, external_id, name, kind, "
@@ -164,7 +165,7 @@ def test_identical_nordnet_reimport_advances_only_its_account_freshness(engine: 
                 ).scalar_one()
                 for number in ("88889990", "88889991")
             }
-            instrument_id = conn.execute(
+            instrument_id: uuid.UUID = conn.execute(
                 text(
                     "insert into instrument (name, kind, currency, isin) "
                     "values ('Synthetic Fund', 'security', 'EUR', 'IE00B4L5Y983') returning id"
@@ -204,7 +205,7 @@ def test_identical_nordnet_reimport_advances_only_its_account_freshness(engine: 
                 empty: bool = False,
                 status: str = "committed",
             ) -> None:
-                session_id = conn.execute(
+                session_id: uuid.UUID = conn.execute(
                     text(
                         "insert into import_session "
                         "(source, original_filename, content_sha256, stored_path, "
@@ -276,7 +277,7 @@ def test_identical_nordnet_reimport_advances_only_its_account_freshness(engine: 
             committed_import("88889990", third, source="nordnet_holdings", empty=True)
             assert freshness("88889990") == third
             assert freshness("88889991") is None
-            created = conn.execute(
+            created: datetime = conn.execute(
                 text(
                     "select created_at from holding_snapshot "
                     "where account_id = :account and instrument_id = :instrument"
@@ -286,3 +287,93 @@ def test_identical_nordnet_reimport_advances_only_its_account_freshness(engine: 
             assert created == snapshot["created"]
         finally:
             trans.rollback()
+
+
+def test_account_overview_returns_latest_and_comparison_snapshot(
+    engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with engine.connect() as conn:
+        if (
+            conn.execute(
+                text("select to_regclass('analytics_marts.mart_net_worth_daily')")
+            ).scalar()
+            is not None
+        ):
+            pytest.skip("test DB already has a real mart_net_worth_daily")
+        schema_exists = (
+            conn.execute(text("select to_regnamespace('analytics_marts')")).scalar() is not None
+        )
+
+    entity_id = uuid.uuid4()
+    account_id = uuid.uuid4()
+    try:
+        with engine.begin() as conn:
+            conn.execute(text("create schema if not exists analytics_marts"))
+            conn.execute(
+                text(
+                    """
+                    create table analytics_marts.mart_net_worth_daily (
+                        entity_id uuid,
+                        account_id uuid,
+                        account_currency text,
+                        as_of date,
+                        balance_acct_ccy numeric,
+                        balance_eur numeric,
+                        balance_dkk numeric
+                    )
+                    """
+                )
+            )
+            conn.execute(
+                text(
+                    "insert into entity (id, name, kind) "
+                    "values (:id, 'Overview test owner', 'person')"
+                ),
+                {"id": entity_id},
+            )
+            conn.execute(
+                text(
+                    "insert into account "
+                    "(id, entity_id, provider, external_id, name, kind, currency) "
+                    "values (:id, :entity, 'synthetic', 'overview-test', "
+                    "'Overview test', 'checking', 'EUR')"
+                ),
+                {"id": account_id, "entity": entity_id},
+            )
+            conn.execute(
+                text(
+                    "insert into analytics_marts.mart_net_worth_daily "
+                    "(entity_id, account_id, account_currency, as_of, balance_acct_ccy, "
+                    "balance_eur, balance_dkk) values "
+                    "(:entity, :account, 'EUR', '2026-01-15', 100, 100, 746), "
+                    "(:entity, :account, 'EUR', '2026-02-15', 125, 125, 932.5)"
+                ),
+                {"entity": entity_id, "account": account_id},
+            )
+
+        monkeypatch.setattr(data, "get_engine", lambda: engine)
+        accounts, snapshots = data.fetch_account_overview(
+            since=date(2026, 1, 1),
+            until=date(2026, 2, 28),
+        )
+
+        assert [row["account_id"] for row in accounts] == [str(account_id)]
+        assert snapshots == [
+            {
+                "account_id": str(account_id),
+                "as_of": date(2026, 2, 15),
+                "balance_acct_ccy": Decimal("125"),
+                "balance_eur": Decimal("125"),
+                "comparison_as_of": date(2026, 1, 15),
+                "comparison_balance_acct_ccy": Decimal("100"),
+                "comparison_balance_eur": Decimal("100"),
+            }
+        ]
+    finally:
+        with engine.begin() as conn:
+            conn.execute(text("drop table if exists analytics_marts.mart_net_worth_daily"))
+            conn.execute(text("delete from account where id = :id"), {"id": account_id})
+            conn.execute(text("delete from entity where id = :id"), {"id": entity_id})
+            if not schema_exists:
+                conn.execute(text("drop schema if exists analytics_marts"))

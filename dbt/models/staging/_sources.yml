@@ -16,6 +16,17 @@ sources:
         description: Owner of accounts and documents (person, household).
       - name: account
         description: Bank, broker, pension, or crypto account.
+      - name: pfa_account_links
+        description: >
+          Unique manual-to-imported PFA scheme matches and the first
+          imported valuation date. Shared with the account directory.
+        columns:
+          - name: manual_id
+            description: Original manual pension account.
+          - name: pfa_id
+            description: Imported pension account used for reporting.
+          - name: first_pfa_date
+            description: First non-null imported holding value, including zero.
       - name: instrument
         description: Tradable asset (equity, ETF, bond, fund, crypto, cash).
       - name: transaction

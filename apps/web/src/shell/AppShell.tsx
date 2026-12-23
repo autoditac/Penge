@@ -29,12 +29,13 @@ const more = [
   { to: "/ask", label: "Ask Penge" },
 ] as const;
 
-const gutter = { xs: 1.5, sm: 2.5, lg: 4 };
-const overviewWidth = "1728px";
+const shellBounds = {
+  maxWidth: "80rem",
+  px: { xs: 1.5, sm: "clamp(1.25rem, 8vw - 2rem, 4rem)" },
+};
 
 export function AppShell(): React.JSX.Element {
   const { theme, toggleTheme } = useThemeMode();
-  const { pathname } = useLocation();
   const topNavigation = useMediaQuery("(min-width: 680px)");
   const themeAction = theme === "dark" ? "Switch to light theme" : "Switch to dark theme";
 
@@ -44,7 +45,7 @@ export function AppShell(): React.JSX.Element {
         position={topNavigation ? "static" : "sticky"}
         sx={{ bgcolor: "background.paper", color: "text.primary" }}
       >
-        <Box className="shellBar" sx={{ maxWidth: overviewWidth, px: gutter }}>
+        <Box className="shellBar" sx={shellBounds}>
           <Link to="/" className="wordmark">
             Penge
           </Link>
@@ -74,13 +75,12 @@ export function AppShell(): React.JSX.Element {
       <Box
         component="main"
         sx={{
+          ...shellBounds,
           display: "flex",
           flexDirection: "column",
           gap: 2,
           width: "100%",
-          maxWidth: pathname === "/" ? overviewWidth : "1480px",
           mx: "auto",
-          px: gutter,
           pt: { xs: 2, md: 3 },
           pb: topNavigation ? 6 : "calc(5rem + env(safe-area-inset-bottom))",
         }}

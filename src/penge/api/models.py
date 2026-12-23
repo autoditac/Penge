@@ -86,6 +86,18 @@ class NetWorthTotalSeriesResponse(_FrozenModel):
     total: int
 
 
+class AccountOverviewSnapshot(_FrozenModel):
+    """Latest and one-month-prior balances for one account."""
+
+    account_id: str
+    as_of: date
+    balance_acct_ccy: Decimal
+    balance_eur: Decimal | None
+    comparison_as_of: date | None
+    comparison_balance_acct_ccy: Decimal | None
+    comparison_balance_eur: Decimal | None
+
+
 class CashflowPoint(_FrozenModel):
     """One account-day row of ``mart_cashflow_daily``.
 
@@ -165,6 +177,13 @@ class AccountSummary(_FrozenModel):
     balance_changed_on: date | None
 
 
+class AccountOverviewResponse(_FrozenModel):
+    """Accounts and their balance snapshots read from one database snapshot."""
+
+    accounts: list[AccountSummary]
+    snapshots: list[AccountOverviewSnapshot]
+
+
 class MartFreshness(_FrozenModel):
     """Latest data date and row count for one mart."""
 
@@ -211,6 +230,7 @@ class ReturnsPoint(_FrozenModel):
     end_mv_dkk: Decimal | None
     net_flow_dkk: Decimal | None
     return_factor_dkk: Decimal | None
+    is_pfa_handover: bool
 
 
 class ReturnsSeriesResponse(_FrozenModel):

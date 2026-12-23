@@ -41,6 +41,8 @@ from penge.api.household_reporting import (
 )
 from penge.api.imports.engine import get_import_engine
 from penge.api.models import (
+    AccountOverviewResponse,
+    AccountOverviewSnapshot,
     AccountSummary,
     AllocationDimension,
     AllocationResponse,
@@ -103,6 +105,10 @@ _AccountParam = Annotated[str | None, Query(description="Filter to one account i
 _EntityParam = Annotated[str | None, Query(description="Filter to one entity id.")]
 _LimitParam = Annotated[int, Query(ge=1, le=MAX_LIMIT, description="Page size.")]
 _OffsetParam = Annotated[int, Query(ge=0, description="Page start offset.")]
+_RequireCompleteEurParam = Annotated[
+    bool,
+    Query(description="Require every non-zero account balance to have an EUR conversion."),
+]
 
 
 def _window(since: date | None, until: date | None) -> tuple[date, date]:
@@ -119,6 +125,7 @@ def net_worth_daily(
     account_id: _AccountParam = None,
     entity_id: _EntityParam = None,
     group: GroupBy = GroupBy.ACCOUNT,
+    require_complete_eur: _RequireCompleteEurParam = False,
     limit: _LimitParam = DEFAULT_LIMIT,
     offset: _OffsetParam = 0,
 ) -> NetWorthSeriesResponse | NetWorthTotalSeriesResponse:
@@ -132,6 +139,7 @@ def net_worth_daily(
             entity_id=entity_id,
             limit=limit,
             offset=offset,
+            require_complete_eur=require_complete_eur,
         )
         return NetWorthTotalSeriesResponse(
             points=[NetWorthTotalPoint.model_validate(row) for row in total_rows],
@@ -228,29 +236,47 @@ def allocation_current(by: AllocationDimension = AllocationDimension.KIND) -> Al
     return AllocationResponse(as_of=as_of, by=by, slices=slices)
 
 
+def _account_summary(row: dict[str, object]) -> AccountSummary:
+    return AccountSummary(
+        account_id=str(row["account_id"]),
+        entity_id=str(row["entity_id"]),
+        entity_name=str(row["entity_name"]),
+        provider=str(row["provider"]),
+        name=mask_account_name(row["name"] if isinstance(row["name"], str) else None),
+        kind=str(row["kind"]),
+        reporting_kind=reporting_kind(str(row["kind"])),
+        currency=str(row["currency"]),
+        iban_masked=mask_iban(row["iban"] if isinstance(row["iban"], str) else None),
+        last_updated_at=row["last_updated_at"]
+        if isinstance(row["last_updated_at"], datetime)
+        else None,
+        balance_changed_on=row["balance_changed_on"]
+        if isinstance(row["balance_changed_on"], date)
+        else None,
+    )
+
+
 @router.get("/accounts", response_model=list[AccountSummary])
 def accounts() -> list[AccountSummary]:
     """Account dimension with masked identifiers and per-account import freshness."""
-    return [
-        AccountSummary(
-            account_id=str(row["account_id"]),
-            entity_id=str(row["entity_id"]),
-            entity_name=str(row["entity_name"]),
-            provider=str(row["provider"]),
-            name=mask_account_name(row["name"] if isinstance(row["name"], str) else None),
-            kind=str(row["kind"]),
-            reporting_kind=reporting_kind(str(row["kind"])),
-            currency=str(row["currency"]),
-            iban_masked=mask_iban(row["iban"] if isinstance(row["iban"], str) else None),
-            last_updated_at=row["last_updated_at"]
-            if isinstance(row["last_updated_at"], datetime)
-            else None,
-            balance_changed_on=row["balance_changed_on"]
-            if isinstance(row["balance_changed_on"], date)
-            else None,
-        )
-        for row in data.fetch_accounts()
-    ]
+    return [_account_summary(row) for row in data.fetch_accounts()]
+
+
+@router.get("/accounts/overview", response_model=AccountOverviewResponse)
+def account_overview(
+    since: _SinceParam = None,
+    until: _UntilParam = None,
+) -> AccountOverviewResponse:
+    """Accounts and their balance snapshots from one consistent database view."""
+    resolved_since, resolved_until = _window(since, until)
+    accounts_rows, snapshot_rows = data.fetch_account_overview(
+        since=resolved_since,
+        until=resolved_until,
+    )
+    return AccountOverviewResponse(
+        accounts=[_account_summary(row) for row in accounts_rows],
+        snapshots=[AccountOverviewSnapshot.model_validate(row) for row in snapshot_rows],
+    )
 
 
 @router.get("/meta/freshness", response_model=FreshnessResponse)

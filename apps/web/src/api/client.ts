@@ -8,6 +8,7 @@ import type { ZodType } from "zod";
 
 import { PengeApiError } from "../errors";
 import {
+  accountOverviewResponseSchema,
   accountsResponseSchema,
   allocationResponseSchema,
   aspspListResponseSchema,
@@ -33,6 +34,7 @@ import {
   syncResponseSchema,
 } from "./schemas";
 import type {
+  AccountOverviewResponse,
   AccountSummary,
   AllocationDimension,
   AllocationResponse,
@@ -83,12 +85,13 @@ export const apiBaseUrl: string = resolveApiBaseUrl(import.meta.env.VITE_PENGE_A
 export const demoMode: boolean = import.meta.env.VITE_PENGE_DEMO === "true";
 
 export type SeriesParams = {
+  readonly require_complete_eur?: boolean;
   readonly since?: string;
   readonly until?: string;
   readonly limit?: number;
 };
 
-export type QueryValue = string | number | readonly string[] | undefined;
+export type QueryValue = boolean | string | number | readonly string[] | undefined;
 
 export async function getJson<T>(
   path: string,
@@ -191,6 +194,10 @@ export async function requestJson<T>(
 
 export function fetchAccounts(): Promise<readonly AccountSummary[]> {
   return getJson("/accounts", {}, accountsResponseSchema);
+}
+
+export function fetchAccountOverview(params: SeriesParams): Promise<AccountOverviewResponse> {
+  return getJson("/accounts/overview", params, accountOverviewResponseSchema);
 }
 
 export function fetchAllocation(by: AllocationDimension): Promise<AllocationResponse> {

@@ -45,17 +45,9 @@ export function PlanningPage(): React.JSX.Element {
           Copilot SDK agent calls the same typed tool and streams explanations, while the UI keeps
           assumptions, risks, and source links visible.
         </Typography>
-        <Box
-          sx={{
-            display: "grid",
-            gap: { xs: 0, sm: 1.5 },
-            gridTemplateColumns: { xs: "1fr", sm: "repeat(auto-fill, minmax(240px, 1fr))" },
-          }}
-        >
-          {demoDashboard.planningQuestions.map((question) => (
-            <QuestionCard key={question.id} question={question} />
-          ))}
-        </Box>
+        {demoDashboard.planningQuestions.map((question) => (
+          <QuestionCard key={question.id} question={question} />
+        ))}
       </Panel>
       <Panel
         eyebrow="Risk register"

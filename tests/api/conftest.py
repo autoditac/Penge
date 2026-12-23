@@ -51,6 +51,15 @@ def synthetic_net_worth_rows() -> list[dict[str, object]]:
             "balance_eur": Decimal("1010.0000"),
             "balance_dkk": Decimal("7534.6000"),
         },
+        {
+            "as_of": date(2026, 6, 2),
+            "entity_id": "e1",
+            "account_id": "a2",
+            "account_currency": "DKK",
+            "balance_acct_ccy": Decimal("3730.0000"),
+            "balance_eur": None,
+            "balance_dkk": Decimal("3730.0000"),
+        },
     ]
 
 
@@ -166,6 +175,29 @@ def synthetic_account_rows() -> list[dict[str, object]]:
     ]
 
 
+def synthetic_account_overview_snapshots() -> list[dict[str, object]]:
+    return [
+        {
+            "account_id": "a1",
+            "as_of": date(2026, 6, 2),
+            "balance_acct_ccy": Decimal("1010.0000"),
+            "balance_eur": Decimal("1010.0000"),
+            "comparison_as_of": date(2026, 5, 2),
+            "comparison_balance_acct_ccy": Decimal("1000.0000"),
+            "comparison_balance_eur": Decimal("1000.0000"),
+        },
+        {
+            "account_id": "a2",
+            "as_of": date(2026, 6, 2),
+            "balance_acct_ccy": Decimal("3730.0000"),
+            "balance_eur": None,
+            "comparison_as_of": date(2026, 5, 2),
+            "comparison_balance_acct_ccy": Decimal("3655.4000"),
+            "comparison_balance_eur": None,
+        },
+    ]
+
+
 def synthetic_returns_rows() -> list[dict[str, object]]:
     """Household scope: +1% day, dormant day, +2% day with a flow."""
     return [
@@ -181,6 +213,7 @@ def synthetic_returns_rows() -> list[dict[str, object]]:
             "end_mv_dkk": Decimal("7534.6000"),
             "net_flow_dkk": Decimal("0.0000"),
             "return_factor_dkk": Decimal("1.0100000000"),
+            "is_pfa_handover": False,
         },
         {
             "as_of": date(2026, 6, 2),
@@ -194,6 +227,7 @@ def synthetic_returns_rows() -> list[dict[str, object]]:
             "end_mv_dkk": Decimal("7534.6000"),
             "net_flow_dkk": Decimal("0.0000"),
             "return_factor_dkk": Decimal("1.0000000000"),
+            "is_pfa_handover": False,
         },
         {
             "as_of": date(2026, 6, 3),
@@ -207,6 +241,7 @@ def synthetic_returns_rows() -> list[dict[str, object]]:
             "end_mv_dkk": Decimal("8370.1200"),
             "net_flow_dkk": Decimal("671.4000"),
             "return_factor_dkk": Decimal("1.0200000000"),
+            "is_pfa_handover": False,
         },
     ]
 
@@ -250,6 +285,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
         entity_id: str | None,
         limit: int,
         offset: int,
+        require_complete_eur: bool = False,
     ) -> tuple[list[dict[str, object]], int]:
         rows, _ = fake_net_worth(
             since=since,
@@ -259,17 +295,42 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
             limit=10_000,
             offset=0,
         )
-        by_day: dict[date, dict[str, Decimal]] = {}
+        by_day: dict[date, dict[str, object]] = {}
         for row in rows:
             as_of = row["as_of"]
             assert isinstance(as_of, date)
             bucket = by_day.setdefault(
-                as_of, {"balance_eur": Decimal(0), "balance_dkk": Decimal(0)}
+                as_of,
+                {
+                    "balance_eur": Decimal(0),
+                    "balance_dkk": Decimal(0),
+                    "has_missing_eur": False,
+                },
             )
-            bucket["balance_eur"] += row["balance_eur"]  # type: ignore[operator]  # Decimal rows
-            bucket["balance_dkk"] += row["balance_dkk"]  # type: ignore[operator]  # Decimal rows
+            balance_acct_ccy = row["balance_acct_ccy"]
+            balance_eur = row["balance_eur"]
+            balance_dkk = row["balance_dkk"]
+            assert isinstance(balance_acct_ccy, Decimal)
+            assert isinstance(balance_dkk, Decimal)
+            assert isinstance(bucket["balance_eur"], Decimal)
+            assert isinstance(bucket["balance_dkk"], Decimal)
+            if balance_eur is None:
+                bucket["has_missing_eur"] = bucket["has_missing_eur"] or balance_acct_ccy != 0
+            else:
+                assert isinstance(balance_eur, Decimal)
+                bucket["balance_eur"] += balance_eur
+            bucket["balance_dkk"] += balance_dkk
         totals: list[dict[str, object]] = [
-            {"as_of": day, **values} for day, values in sorted(by_day.items())
+            {
+                "as_of": day,
+                "balance_eur": (
+                    None
+                    if require_complete_eur and values["has_missing_eur"]
+                    else values["balance_eur"]
+                ),
+                "balance_dkk": values["balance_dkk"],
+            }
+            for day, values in sorted(by_day.items())
         ]
         return totals[offset : offset + limit], len(totals)
 
@@ -313,6 +374,14 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
     monkeypatch.setattr(data, "fetch_cashflow", fake_cashflow)
     monkeypatch.setattr(data, "fetch_allocation_rows", synthetic_allocation_rows)
     monkeypatch.setattr(data, "fetch_accounts", synthetic_account_rows)
+    monkeypatch.setattr(
+        data,
+        "fetch_account_overview",
+        lambda *, since, until: (
+            synthetic_account_rows(),
+            synthetic_account_overview_snapshots(),
+        ),
+    )
 
     def fake_returns(
         *,

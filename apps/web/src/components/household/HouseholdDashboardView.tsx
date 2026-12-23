@@ -254,17 +254,7 @@ function SummaryMetrics({
   ];
 
   return (
-    <Box
-      sx={{
-        display: "grid",
-        gap: 1.25,
-        gridTemplateColumns: {
-          xs: "1fr",
-          sm: "repeat(2, minmax(0, 1fr))",
-          xl: "repeat(3, minmax(0, 1fr))",
-        },
-      }}
-    >
+    <Stack spacing={1.25}>
       {metrics.map((metric) => (
         <MetricCard
           key={metric.label}
@@ -289,7 +279,7 @@ function SummaryMetrics({
           <ReportingMoneyPair eur={metric.previous.eur} dkk={metric.previous.dkk} />
         </MetricCard>
       ))}
-    </Box>
+    </Stack>
   );
 }
 
@@ -316,13 +306,7 @@ function TrendCharts({
       <Typography color="text.secondary" sx={{ mb: 1 }}>
         Incomplete currency values appear as gaps. Select a point to review its transactions.
       </Typography>
-      <Box
-        sx={{
-          display: "grid",
-          gap: 2,
-          gridTemplateColumns: { xs: "1fr", xl: "repeat(2, minmax(0, 1fr))" },
-        }}
-      >
+      <Stack spacing={2}>
         <Box>
           <Typography component="h3" variant="subtitle1" sx={{ fontWeight: 700 }}>
             DKK
@@ -345,7 +329,7 @@ function TrendCharts({
             onDataPointClick={onPointClick}
           />
         </Box>
-      </Box>
+      </Stack>
       <Stack spacing={0.5} sx={{ mt: 1 }}>
         {points.map((point) => (
           <Button

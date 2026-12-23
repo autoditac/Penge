@@ -106,6 +106,18 @@
             "title": "Balance Acct Ccy",
             "type": "string"
           },
+          "balance_dkk": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Balance Dkk"
+          },
           "balance_eur": {
             "anyOf": [
               {
@@ -142,6 +154,18 @@
             ],
             "title": "Comparison Balance Acct Ccy"
           },
+          "comparison_balance_dkk": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comparison Balance Dkk"
+          },
           "comparison_balance_eur": {
             "anyOf": [
               {
@@ -160,9 +184,11 @@
           "as_of",
           "balance_acct_ccy",
           "balance_eur",
+          "balance_dkk",
           "comparison_as_of",
           "comparison_balance_acct_ccy",
-          "comparison_balance_eur"
+          "comparison_balance_eur",
+          "comparison_balance_dkk"
         ],
         "title": "AccountOverviewSnapshot",
         "type": "object"
@@ -376,7 +402,7 @@
       },
       "AllocationSlice": {
         "additionalProperties": false,
-        "description": "One slice of the latest-day allocation, grouped by a dimension.\n\n``weight_eur`` is this slice's share of the EUR total (0..1);\n``None`` when the EUR total is zero or missing.",
+        "description": "One slice of the latest-day allocation, grouped by a dimension.\n\n``weight_eur`` and ``weight_dkk`` are this slice's share of the total in\nthat currency (0..1); ``None`` when that total is zero or missing.",
         "properties": {
           "balance_dkk": {
             "anyOf": [
@@ -406,6 +432,18 @@
             "title": "Label",
             "type": "string"
           },
+          "weight_dkk": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weight Dkk"
+          },
           "weight_eur": {
             "anyOf": [
               {
@@ -423,7 +461,8 @@
           "label",
           "balance_eur",
           "balance_dkk",
-          "weight_eur"
+          "weight_eur",
+          "weight_dkk"
         ],
         "title": "AllocationSlice",
         "type": "object"
@@ -8281,6 +8320,18 @@
               "default": false,
               "description": "Require every non-zero account balance to have an EUR conversion.",
               "title": "Require Complete Eur",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Require every non-zero account balance to have a DKK conversion.",
+            "in": "query",
+            "name": "require_complete_dkk",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Require every non-zero account balance to have a DKK conversion.",
+              "title": "Require Complete Dkk",
               "type": "boolean"
             }
           },

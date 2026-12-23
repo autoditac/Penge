@@ -2335,6 +2335,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -3901,6 +3905,62 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../decisions/0065-global-display-currency/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0065 Global display currency
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../decisions/0066-overview-kind-groups/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0066 Overview kind groups
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -4178,10 +4238,14 @@ Database resolution follows the same rules as every other component:
 </table>
 <p>All series endpoints accept <code>since</code>, <code>until</code>, <code>account_id</code>, <code>entity_id</code>,
 <code>limit</code>, and <code>offset</code>; the default window is one year.
-<code>/net-worth/daily?group=total</code> preserves the legacy partial EUR sum by
-default; Overview opts into <code>require_complete_eur=true</code> so incomplete days
-are gaps. <code>/accounts/overview</code> accepts <code>since</code> and <code>until</code> and returns
+<code>/net-worth/daily?group=total</code> preserves the legacy partial EUR and DKK sums by
+default; Overview opts into <code>require_complete_eur=true</code> or
+<code>require_complete_dkk=true</code> for the selected display currency, so incomplete
+days are gaps (<a href="../decisions/0065-global-display-currency/">ADR-0065</a>).
+<code>/allocation/current</code> returns <code>weight_eur</code> and <code>weight_dkk</code>, each a share of
+the total converted to that currency. <code>/accounts/overview</code> accepts <code>since</code> and <code>until</code> and returns
 account metadata with each account's latest balance and one-month comparison
+(<code>balance_*</code> and <code>comparison_balance_*</code> in account currency, EUR and DKK)
 from the same repeatable-read database snapshot.</p>
 <p>Household income and expense reports use the isolated projection described in
 <a href="household-reporting/">Household reporting</a> and

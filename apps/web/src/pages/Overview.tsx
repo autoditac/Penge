@@ -104,10 +104,12 @@ export function OverviewPage(): React.JSX.Element {
   );
 }
 
+const NET_WORTH_WINDOW_MONTHS = 3;
+
 function NetWorthSection(): React.JSX.Element {
   const today = isoDate(new Date());
   const netWorth = useNetWorthTotal({
-    since: calendarMonthsAgo(today, 12),
+    since: calendarMonthsAgo(today, NET_WORTH_WINDOW_MONTHS),
     until: today,
     require_complete_eur: true,
   });
@@ -133,7 +135,7 @@ function NetWorthSection(): React.JSX.Element {
   }
 
   // Demo data is a fixed history, independent of the live query's date filters.
-  const since = calendarMonthsAgo(latest.as_of, 12);
+  const since = calendarMonthsAgo(latest.as_of, NET_WORTH_WINDOW_MONTHS);
   const points = netWorth.data.points.filter((point) => point.as_of >= since);
   const option = buildNetWorthOption(points, paletteTokens[theme]);
 
@@ -142,7 +144,7 @@ function NetWorthSection(): React.JSX.Element {
       title="Household net worth"
       actions={
         <Typography variant="body2" color="text.secondary">
-          Last 12 months
+          Last {NET_WORTH_WINDOW_MONTHS} months
         </Typography>
       }
     >
@@ -151,7 +153,7 @@ function NetWorthSection(): React.JSX.Element {
         <EChart
           option={option}
           height={200}
-          ariaLabel="Household net worth in EUR over the last 12 months"
+          ariaLabel={`Household net worth in EUR over the last ${NET_WORTH_WINDOW_MONTHS} months`}
         />
       </Stack>
     </Panel>

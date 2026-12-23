@@ -30,7 +30,7 @@ Page sections stay in one column at every screen size. Navigation and controls
 adapt to the available space, and tables keep their columns for comparison.
 
 - **Overview** — household net worth shows one EUR total and one EUR trend
-  for the last twelve calendar months. A day with any non-zero account balance
+  for the last three calendar months. A day with any non-zero account balance
   missing EUR conversion is incomplete: its total is unavailable and the chart
   shows a gap. The percentage starts at the first complete EUR observation
   after the latest incomplete day, with its date shown. Gaps stay empty and

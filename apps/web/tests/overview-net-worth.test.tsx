@@ -35,35 +35,36 @@ describe("Overview history", () => {
     vi.useRealTimers();
   });
 
-  it("bounds the chart and change to the same twelve calendar months across leap years", () => {
+  it("bounds the chart and change to the same three calendar months, clamped to month end", () => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date("2024-03-01T00:01:00Z"));
+    vi.setSystemTime(new Date("2024-05-31T00:01:00Z"));
     query.mockReturnValue({
       data: {
         points: [
-          point("2023-02-28", null, "1"),
-          point("2023-03-01", "750", "100"),
-          point("2024-03-01", "810", "110"),
+          point("2024-02-28", null, "1"),
+          point("2024-02-29", "750", "100"),
+          point("2024-05-31", "810", "110"),
         ],
       },
     });
     renderWithTheme(<OverviewPage />);
 
     expect(query).toHaveBeenCalledWith({
-      since: "2023-03-01",
-      until: "2024-03-01",
+      since: "2024-02-29",
+      until: "2024-05-31",
       require_complete_eur: true,
     });
     expect(chart.mock.calls[0]?.[0].option.series).toMatchObject([
       {
         data: [
-          ["2023-03-01", 100],
-          ["2024-03-01", 110],
+          ["2024-02-29", 100],
+          ["2024-05-31", 110],
         ],
       },
     ]);
     expect(screen.getByText(/^\+10\s?%$/)).toBeInTheDocument();
-    expect(screen.getByText("1 Mar 2023")).toBeInTheDocument();
+    expect(screen.getByText("29 Feb 2024")).toBeInTheDocument();
+    expect(screen.getByText("Last 3 months")).toBeInTheDocument();
   });
 
   it("keeps API-marked incomplete EUR totals as gaps and calculates change after recovery", () => {

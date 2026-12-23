@@ -1994,6 +1994,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#renewing-an-expired-consent" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Renewing an expired consent
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#paypal-germany" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2383,6 +2394,8 @@
       
         
           
+        
+      
         
       
         
@@ -4029,6 +4042,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0064-enable-banking-account-identity/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0064 Enable Banking account identity
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -4171,6 +4212,17 @@
   
     <nav class="md-nav" aria-label="In-app consent flow (Penge UI)">
       <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#renewing-an-expired-consent" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Renewing an expired consent
+      
+    </span>
+  </a>
+  
+</li>
         
           <li class="md-nav__item">
   <a href="#paypal-germany" class="md-nav__link">
@@ -4357,6 +4409,34 @@ SCA until the consent expires (~180 days).</p>
 (step, status code, EB error code, message, timestamp) that is shown
 inline on the connection card — so a <code>422 ALREADY_AUTHORIZED</code> is never
 silent.</p>
+<h3 id="renewing-an-expired-consent">Renewing an expired consent<a class="headerlink" href="#renewing-an-expired-consent" title="Permanent link">&para;</a></h3>
+<p>Consents expire after about 180 days.
+The connection list shows such a connection as <code>expired</code>, even before the
+next sync attempt, because the scheduled refresh skips it without calling
+the bank.
+Cards whose consent is unusable or expires within 30 days highlight
+<strong>Renew consent</strong>.</p>
+<ol>
+<li>Click <strong>Renew consent</strong> on the connection card.</li>
+<li><strong>Start consent</strong> opens a new consent for the same connection.</li>
+<li>Open the consent page, approve at the bank, and paste the <code>code</code>.
+   The <code>state</code> is filled in.</li>
+<li><strong>Authorize</strong>, then <strong>Sync now</strong>.</li>
+</ol>
+<p>Renewal keeps the connection, its accounts, owner overrides and history
+(<a href="../../decisions/0064-enable-banking-account-identity/">ADR-0064</a>).
+Do not start a new link for a bank that is already connected; it creates
+a second connection.</p>
+<p>While a renewal is pending, the card shows <code>linking</code>.
+<strong>Sync now</strong> still uses the previous session if it is valid, but the
+scheduled refresh skips the connection until the renewal is authorized.
+An abandoned renewal stays <code>linking</code>; finish it later with
+<strong>Restart consent</strong>.</p>
+<p>If a sync fails with <em>cannot attach the new consent to one account
+unambiguously</em>, two existing
+accounts share too many transactions to tell which one the bank account is.
+No account was created.
+Merge or remove the duplicate account before syncing again.</p>
 <h3 id="paypal-germany">PayPal Germany<a class="headerlink" href="#paypal-germany" title="Permanent link">&para;</a></h3>
 <p>The Connections page also lists <strong>PayPal (DE)</strong> for a personal PSU.
 Its role is <strong>detail-only</strong>: syncing must not create a PayPal cash account,
@@ -4369,7 +4449,8 @@ fields and unverified capabilities.</p>
 <h3 id="will-every-import-require-consent">Will every import require consent?<a class="headerlink" href="#will-every-import-require-consent" title="Permanent link">&para;</a></h3>
 <p>No. Consent (SCA) is required only the first time and again when the
 stored session expires or is revoked. Normal re-syncs reuse the
-persisted session id.</p>
+persisted session id. Renew an expired consent from its card as described
+above.</p>
 <h2 id="enabling-the-feature-on-a-self-hosted-server">Enabling the feature on a self-hosted server<a class="headerlink" href="#enabling-the-feature-on-a-self-hosted-server" title="Permanent link">&para;</a></h2>
 <p>The connections surface is <strong>feature-gated</strong>. The Enable Banking RSA
 private key signs every request, so it must live where the API runs.

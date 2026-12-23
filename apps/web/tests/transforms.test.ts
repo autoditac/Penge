@@ -167,6 +167,37 @@ describe("monthlyCashflow", () => {
     expect(dkk[0]?.inflow).toBeCloseTo(825);
     expect(dkk[1]?.net).toBeCloseTo(225);
   });
+
+  it("keeps a month unknown when a non-zero flow lacks the selected conversion", () => {
+    const base: CashflowPoint = {
+      account_currency: "DKK",
+      account_id: "a",
+      as_of: "2026-01-05",
+      entity_id: "e",
+      inflow_acct_ccy: "750",
+      inflow_dkk: "750",
+      inflow_eur: "100",
+      net_acct_ccy: "750",
+      net_dkk: "750",
+      net_eur: "100",
+      outflow_acct_ccy: "0",
+      outflow_dkk: "0",
+      outflow_eur: "0",
+    };
+    const months = monthlyCashflow(
+      [
+        base,
+        // Unconverted non-zero inflow; the zero outflow without EUR stays zero.
+        { ...base, as_of: "2026-01-20", inflow_eur: null, net_eur: null, outflow_eur: null },
+        { ...base, as_of: "2026-02-03" },
+      ],
+      "EUR",
+    );
+    expect(months).toEqual([
+      { month: "2026-01", inflow: null, outflow: 0, net: null },
+      { month: "2026-02", inflow: 100, outflow: 0, net: 100 },
+    ]);
+  });
 });
 
 describe("drawdownSeries / maxDrawdown", () => {
@@ -207,6 +238,14 @@ describe("savingsRateSeries", () => {
 
   it("returns null when the window has no inflow", () => {
     expect(savingsRateSeries([months[2] ?? months[0]!], 1)[0]?.rate).toBeNull();
+  });
+
+  it("returns null for windows that include a month with an unconverted flow", () => {
+    const rates = savingsRateSeries(
+      [months[0]!, { month: "2026-02", inflow: null, outflow: 900, net: null }, months[0]!],
+      2,
+    );
+    expect(rates.map((entry) => entry.rate)).toEqual([0.4, null, null]);
   });
 });
 
@@ -346,7 +385,10 @@ describe("perAccountSeries / perKindSeries", () => {
       drillAccounts,
       "DKK",
     );
-    expect(series).toEqual([{ label: "Giro", series: [["2026-01-01", 746]] }]);
+    expect(series).toEqual([
+      { label: "Depot", series: [["2026-01-01", null]] },
+      { label: "Giro", series: [["2026-01-01", 746]] },
+    ]);
   });
 
   it("builds one labelled EUR series per account, sorted by label", () => {
@@ -358,12 +400,46 @@ describe("perAccountSeries / perKindSeries", () => {
     ]);
   });
 
-  it("sums balances per kind and skips null EUR legs", () => {
+  it("sums balances per kind and counts a zero balance without conversion as zero", () => {
     const series = perKindSeries(drillPoints, drillAccounts, "EUR");
     expect(series.map((entry) => entry.label)).toEqual(["checking", "investment"]);
     expect(series[1]?.series).toEqual([
       ["2026-01-01", 300],
       ["2026-01-02", 290],
+      ["2026-01-03", 0],
+    ]);
+  });
+
+  it("keeps unconverted non-zero balances as dated gaps instead of dropping them", () => {
+    const accounts: AccountSummary[] = [
+      ...drillAccounts,
+      { ...drillAccounts[0]!, account_id: "a3", name: "Second giro" },
+    ];
+    const points = [
+      netWorthPoint("a1", "2026-01-01", "100.0"),
+      netWorthPoint("a3", "2026-01-01", "50.0"),
+      netWorthPoint("a1", "2026-01-02", "110.0"),
+      { ...netWorthPoint("a3", "2026-01-02", null), balance_acct_ccy: "375.0" },
+      netWorthPoint("a1", "2026-01-03", "120.0"),
+      netWorthPoint("a3", "2026-01-03", "60.0"),
+    ];
+    expect(perAccountSeries(points, accounts, "EUR")[1]).toEqual({
+      label: "Second giro",
+      series: [
+        ["2026-01-01", 50],
+        ["2026-01-02", null],
+        ["2026-01-03", 60],
+      ],
+    });
+    expect(perKindSeries(points, accounts, "EUR")).toEqual([
+      {
+        label: "checking",
+        series: [
+          ["2026-01-01", 150],
+          ["2026-01-02", null],
+          ["2026-01-03", 180],
+        ],
+      },
     ]);
   });
 
@@ -467,6 +543,25 @@ describe("kindWeightHistory / allocationDrift", () => {
     );
     expect(savingsDrift?.current).toBeCloseTo(125 / 525);
     expect(savingsDrift?.drift).toBeCloseTo(125 / 525 - 0.2);
+  });
+
+  it("leaves a day's weights and the latest drift unknown when a balance lacks conversion", () => {
+    const points = [
+      ...drillPoints.slice(0, 2),
+      netWorthPoint("a1", "2026-01-02", "110.0"),
+      { ...netWorthPoint("a2", "2026-01-02", null), balance_acct_ccy: "2200.0" },
+    ];
+    const history = kindWeightHistory(points, drillAccounts, "EUR");
+    expect(history.weights.map((row) => row[0])).toEqual([0.25, 0.75]);
+    expect(history.weights.map((row) => row[1])).toEqual([null, null]);
+
+    const drift = allocationDrift(history, { checking: 0.5, pension: 0.2 });
+    expect(drift.map((entry) => [entry.kind, entry.current, entry.drift])).toEqual([
+      ["checking", null, null],
+      ["investment", null, null],
+      ["pension", null, null],
+    ]);
+    expect(drift.find((entry) => entry.kind === "pension")?.target).toBeCloseTo(0.2);
   });
 
   it("returns no drift entries for an empty history", () => {

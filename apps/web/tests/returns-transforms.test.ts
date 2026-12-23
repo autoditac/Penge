@@ -253,6 +253,17 @@ describe("feeDragByYear", () => {
     expect(result[0]?.dragShare).toBeNull();
   });
 
+  it("leaves a year's fees and drag unknown when any fee lacks the selected conversion", () => {
+    const rows: FeeYearRow[] = [
+      { account_id: "a1", year: 2025, fees_eur: "30.0000", fees_dkk: "223.8000" },
+      { account_id: "a2", year: 2025, fees_eur: "25.0000", fees_dkk: null },
+    ];
+    expect(feeDragByYear(rows, netWorth, "DKK")).toEqual([
+      { year: 2025, fees: null, dragShare: null },
+    ]);
+    expect(feeDragByYear(rows, netWorth, "EUR")[0]?.fees).toBeCloseTo(55, 8);
+  });
+
   it("sorts rows by year ascending", () => {
     const rows: FeeYearRow[] = [
       { account_id: "a1", year: 2026, fees_eur: "1.0000", fees_dkk: null },

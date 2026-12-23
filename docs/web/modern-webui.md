@@ -85,6 +85,14 @@ adapt to the available space, and tables keep their columns for comparison.
   weights (`src/config/targets.ts`), and per-account / per-reporting-kind
   drill-down. All converted values follow the display currency.
   Fee drag and the savings rate keep their own fixed windows.
+  Every daily series loads all API pages, so long or custom ranges are never
+  cut short. Net-worth totals (KPI header, trend, fee-drag denominator)
+  request completeness for the selected currency. A value whose non-zero
+  native amount lacks that conversion is never counted as zero: trend,
+  account and asset-class lines show a gap, that day's weights and the latest
+  drift are unavailable, the month's cashflow bar is blank, and the rolling
+  savings rate is unavailable for windows that include it. A year with an
+  unconverted fee shows no fee total or drag.
   Historical weights and drill-down use the same reporting-kind
   categories as current allocation, including combining `opsparingskonto`
   with `savings`. Returns methodology lives in the

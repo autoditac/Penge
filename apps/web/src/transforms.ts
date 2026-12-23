@@ -186,11 +186,27 @@ export function allocationSlices(
   return [...head, other];
 }
 
+/** A converted amount; null when a non-zero native amount has no conversion.
+ * A zero native amount is zero in every currency, converted or not. */
+function convertedAmount(converted: string | null, native: string): number | null {
+  const value = parseDecimal(converted);
+  if (value !== null) {
+    return value;
+  }
+  return parseDecimal(native) === 0 ? 0 : null;
+}
+
+/** Sum that stays unknown once any part is unknown. */
+function addKnown(sum: number | null, value: number | null): number | null {
+  return sum === null || value === null ? null : sum + value;
+}
+
 export type MonthlyCashflow = {
   readonly month: string;
-  readonly inflow: number;
-  readonly outflow: number;
-  readonly net: number;
+  /** Null when any non-zero flow that month lacks a conversion. */
+  readonly inflow: number | null;
+  readonly outflow: number | null;
+  readonly net: number | null;
 };
 
 /** Aggregate account-day cashflow points into calendar months in one currency leg. */
@@ -198,15 +214,25 @@ export function monthlyCashflow(
   points: readonly CashflowPoint[],
   currency: Currency,
 ): MonthlyCashflow[] {
-  const byMonth = new Map<string, { inflow: number; outflow: number; net: number }>();
+  const byMonth = new Map<string, Omit<MonthlyCashflow, "month">>();
+  const eur = currency === "EUR";
   for (const point of points) {
     const month = point.as_of.slice(0, 7);
     const bucket = byMonth.get(month) ?? { inflow: 0, outflow: 0, net: 0 };
-    const eur = currency === "EUR";
-    bucket.inflow += parseDecimal(eur ? point.inflow_eur : point.inflow_dkk) ?? 0;
-    bucket.outflow += parseDecimal(eur ? point.outflow_eur : point.outflow_dkk) ?? 0;
-    bucket.net += parseDecimal(eur ? point.net_eur : point.net_dkk) ?? 0;
-    byMonth.set(month, bucket);
+    byMonth.set(month, {
+      inflow: addKnown(
+        bucket.inflow,
+        convertedAmount(eur ? point.inflow_eur : point.inflow_dkk, point.inflow_acct_ccy),
+      ),
+      outflow: addKnown(
+        bucket.outflow,
+        convertedAmount(eur ? point.outflow_eur : point.outflow_dkk, point.outflow_acct_ccy),
+      ),
+      net: addKnown(
+        bucket.net,
+        convertedAmount(eur ? point.net_eur : point.net_dkk, point.net_acct_ccy),
+      ),
+    });
   }
   return [...byMonth.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
@@ -254,16 +280,20 @@ export type SavingsRatePoint = {
 };
 
 /** Rolling savings rate per month: (Σ inflow − Σ outflow) / Σ inflow over the
- * trailing `windowMonths` calendar months; null when the window has no inflow. */
+ * trailing `windowMonths` calendar months; null when the window has no inflow
+ * or includes a month with an unconverted flow. */
 export function savingsRateSeries(
   months: readonly MonthlyCashflow[],
   windowMonths: number,
 ): SavingsRatePoint[] {
   return months.map((entry, index) => {
     const window = months.slice(Math.max(0, index - windowMonths + 1), index + 1);
-    const inflow = window.reduce((sum, item) => sum + item.inflow, 0);
-    const outflow = window.reduce((sum, item) => sum + item.outflow, 0);
-    return { month: entry.month, rate: inflow > 0 ? (inflow - outflow) / inflow : null };
+    const inflow = window.reduce<number | null>((sum, item) => addKnown(sum, item.inflow), 0);
+    const outflow = window.reduce<number | null>((sum, item) => addKnown(sum, item.outflow), 0);
+    return {
+      month: entry.month,
+      rate: inflow === null || outflow === null || inflow <= 0 ? null : (inflow - outflow) / inflow,
+    };
   });
 }
 
@@ -272,22 +302,22 @@ export type LabelledSeries = {
   readonly series: ChartSeriesPoint[];
 };
 
+/** Converted balance; null (a gap) when a non-zero balance has no conversion. */
 function balance(point: NetWorthPoint, currency: Currency): number | null {
-  return parseDecimal(currency === "EUR" ? point.balance_eur : point.balance_dkk);
+  return convertedAmount(
+    currency === "EUR" ? point.balance_eur : point.balance_dkk,
+    point.balance_acct_ccy,
+  );
 }
 
 function balancesByAccountAndDate(
   points: readonly NetWorthPoint[],
   currency: Currency,
-): Map<string, Map<string, number>> {
-  const byAccount = new Map<string, Map<string, number>>();
+): Map<string, Map<string, number | null>> {
+  const byAccount = new Map<string, Map<string, number | null>>();
   for (const point of points) {
-    const value = balance(point, currency);
-    if (value === null) {
-      continue;
-    }
-    const dates = byAccount.get(point.account_id) ?? new Map<string, number>();
-    dates.set(point.as_of, value);
+    const dates = byAccount.get(point.account_id) ?? new Map<string, number | null>();
+    dates.set(point.as_of, balance(point, currency));
     byAccount.set(point.account_id, dates);
   }
   return byAccount;
@@ -301,7 +331,12 @@ function accountKind(accounts: readonly AccountSummary[], accountId: string): st
   return accounts.find((account) => account.account_id === accountId)?.reporting_kind ?? "unknown";
 }
 
-/** One series per account (labelled with the masked account name). */
+function sortedSeries(dates: ReadonlyMap<string, number | null>): ChartSeriesPoint[] {
+  return [...dates.entries()].sort(([a], [b]) => a.localeCompare(b));
+}
+
+/** One series per account (labelled with the masked account name). Dates
+ * whose balance lacks a conversion stay in the series as null gaps. */
 export function perAccountSeries(
   points: readonly NetWorthPoint[],
   accounts: readonly AccountSummary[],
@@ -311,33 +346,29 @@ export function perAccountSeries(
   return [...byAccount.entries()]
     .map(([accountId, dates]) => ({
       label: accountLabel(accounts, accountId),
-      series: [...dates.entries()].sort(([a], [b]) => a.localeCompare(b)) as SeriesPoint[],
+      series: sortedSeries(dates),
     }))
     .sort((a, b) => a.label.localeCompare(b.label));
 }
 
-/** One series per account kind (balances summed within each kind). */
+/** One series per account kind (balances summed within each kind). A date
+ * where any of the kind's balances lacks a conversion is a null gap. */
 export function perKindSeries(
   points: readonly NetWorthPoint[],
   accounts: readonly AccountSummary[],
   currency: Currency,
 ): LabelledSeries[] {
-  const byKind = new Map<string, Map<string, number>>();
+  const byKind = new Map<string, Map<string, number | null>>();
   for (const point of points) {
     const value = balance(point, currency);
-    if (value === null) {
-      continue;
-    }
     const kind = accountKind(accounts, point.account_id);
-    const dates = byKind.get(kind) ?? new Map<string, number>();
-    dates.set(point.as_of, (dates.get(point.as_of) ?? 0) + value);
+    const dates = byKind.get(kind) ?? new Map<string, number | null>();
+    const current = dates.get(point.as_of);
+    dates.set(point.as_of, current === undefined ? value : addKnown(current, value));
     byKind.set(kind, dates);
   }
   return [...byKind.entries()]
-    .map(([kind, dates]) => ({
-      label: kind,
-      series: [...dates.entries()].sort(([a], [b]) => a.localeCompare(b)) as SeriesPoint[],
-    }))
+    .map(([kind, dates]) => ({ label: kind, series: sortedSeries(dates) }))
     .sort((a, b) => a.label.localeCompare(b.label));
 }
 
@@ -345,8 +376,9 @@ export type KindWeightHistory = {
   readonly dates: string[];
   readonly kinds: string[];
   /** weights[kindIndex][dateIndex], each column summing to 1 (or 0 when the
-   * household total for that day is not positive). */
-  readonly weights: number[][];
+   * household total for that day is not positive). A whole column is null
+   * when any balance that day lacks a conversion. */
+  readonly weights: (number | null)[][];
 };
 
 /** Share of each account kind in total net worth, per date. */
@@ -359,12 +391,21 @@ export function kindWeightHistory(
   const dates = [...new Set(points.map((point) => point.as_of))].sort((a, b) => a.localeCompare(b));
   const kinds = series.map((entry) => entry.label);
   const valueByKindDate = series.map((entry) => new Map(entry.series));
-  const weights = kinds.map(() => new Array<number>(dates.length).fill(0));
+  const weights = kinds.map(() => new Array<number | null>(dates.length).fill(0));
   dates.forEach((date, dateIndex) => {
-    const values = valueByKindDate.map((byDate) => byDate.get(date) ?? 0);
-    const total = values.reduce((sum, value) => sum + value, 0);
+    const values = valueByKindDate.map((byDate) =>
+      byDate.has(date) ? (byDate.get(date) ?? null) : 0,
+    );
+    if (values.includes(null)) {
+      weights.forEach((row) => {
+        row[dateIndex] = null;
+      });
+      return;
+    }
+    const known = values.filter((value): value is number => value !== null);
+    const total = known.reduce((sum, value) => sum + value, 0);
     if (total > 0) {
-      values.forEach((value, kindIndex) => {
+      known.forEach((value, kindIndex) => {
         const row = weights[kindIndex];
         if (row !== undefined) {
           row[dateIndex] = value / total;
@@ -377,9 +418,10 @@ export function kindWeightHistory(
 
 export type DriftEntry = {
   readonly kind: string;
-  readonly current: number;
+  /** Null when the latest day's weights are unavailable (missing conversion). */
+  readonly current: number | null;
   readonly target: number;
-  readonly drift: number;
+  readonly drift: number | null;
 };
 
 /** Current kind weights versus the configured targets (drift = current − target). */
@@ -394,11 +436,16 @@ export function allocationDrift(
   const kinds = [...new Set([...history.kinds, ...Object.keys(targets)])].sort((a, b) =>
     a.localeCompare(b),
   );
+  const latestKnown = history.weights.every((row) => row[lastIndex] !== null);
   return kinds.map((kind) => {
     const kindIndex = history.kinds.indexOf(kind);
-    const current = kindIndex >= 0 ? (history.weights[kindIndex]?.[lastIndex] ?? 0) : 0;
+    const current = !latestKnown
+      ? null
+      : kindIndex >= 0
+        ? (history.weights[kindIndex]?.[lastIndex] ?? 0)
+        : 0;
     const target = targets[kind] ?? 0;
-    return { kind, current, target, drift: current - target };
+    return { kind, current, target, drift: current === null ? null : current - target };
   });
 }
 
@@ -566,7 +613,8 @@ export function contributionGrowthSeries(
 
 export type FeeDragRow = {
   readonly year: number;
-  readonly fees: number;
+  /** Null when any of the year's fees lacks a conversion. */
+  readonly fees: number | null;
   /** Fees as a share of the average net worth that year; null without data. */
   readonly dragShare: number | null;
 };
@@ -590,10 +638,11 @@ export function feeDragByYear(
     avgByYear.set(year, bucket);
   }
 
-  const feesByYear = new Map<number, number>();
+  // A null fee is an unconverted fee, not a zero fee.
+  const feesByYear = new Map<number, number | null>();
   for (const row of rows) {
-    const fee = parseDecimal(currency === "EUR" ? row.fees_eur : row.fees_dkk) ?? 0;
-    feesByYear.set(row.year, (feesByYear.get(row.year) ?? 0) + fee);
+    const fee = parseDecimal(currency === "EUR" ? row.fees_eur : row.fees_dkk);
+    feesByYear.set(row.year, addKnown(feesByYear.get(row.year) ?? 0, fee));
   }
 
   return [...feesByYear.entries()]
@@ -602,7 +651,8 @@ export function feeDragByYear(
       return {
         year,
         fees,
-        dragShare: avg !== undefined && avg.count > 0 ? fees / (avg.sum / avg.count) : null,
+        dragShare:
+          fees !== null && avg !== undefined && avg.count > 0 ? fees / (avg.sum / avg.count) : null,
       };
     })
     .sort((a, b) => a.year - b.year);

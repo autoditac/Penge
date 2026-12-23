@@ -6,6 +6,7 @@ import Stack from "@mui/material/Stack";
 import { alpha } from "@mui/material/styles";
 import Typography from "@mui/material/Typography";
 
+import { requireCompleteTotals } from "../api/client";
 import { useAccountOverview, useAllocation, useNetWorthTotal } from "../api/queries";
 import type {
   AccountOverviewSnapshot,
@@ -169,7 +170,7 @@ function NetWorthBody({
   const netWorth = useNetWorthTotal({
     since: timeframe.since,
     until: timeframe.until,
-    ...(currency === "EUR" ? { require_complete_eur: true } : { require_complete_dkk: true }),
+    ...requireCompleteTotals(currency),
   });
   const { theme } = useThemeMode();
 

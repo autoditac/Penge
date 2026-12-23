@@ -28,7 +28,6 @@ import {
   fetchImportSessions,
   fetchImportSuggestions,
   fetchNetWorthTotal,
-  fetchNetWorthByAccount,
   fetchReturnsDaily,
   fetchReturnsSummary,
   patchImportRow,
@@ -143,27 +142,6 @@ export function useNetWorthTotal(
   });
 }
 
-export function useNetWorthByAccount(
-  params: SeriesParams,
-): UseQueryResult<NetWorthSeriesResponse, Error> {
-  return useQuery({
-    queryKey: [
-      "net-worth-by-account",
-      params.since ?? null,
-      params.until ?? null,
-      params.limit ?? null,
-    ],
-    staleTime: staleTimeMs,
-    queryFn: async () => {
-      if (demoMode) {
-        const fixtures = await import("../demo/fixtures");
-        return fixtures.demoNetWorthByAccount;
-      }
-      return fetchNetWorthByAccount(params);
-    },
-  });
-}
-
 export function useAllNetWorthByAccount(
   params: SeriesParams,
 ): UseQueryResult<NetWorthSeriesResponse, Error> {
@@ -228,7 +206,6 @@ export function useReturnsDaily(
       params.since ?? null,
       params.until ?? null,
       params.limit ?? null,
-      params.offset ?? null,
     ],
     staleTime: staleTimeMs,
     queryFn: async () => {

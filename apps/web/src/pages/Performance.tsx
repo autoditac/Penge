@@ -9,14 +9,15 @@
 
 import { useMemo, useState } from "react";
 
+import { requireCompleteTotals } from "../api/client";
 import {
   useAccounts,
+  useAllNetWorthByAccount,
   useAllocation,
   useBenchmarkDaily,
   useBenchmarks,
   useCashflowDaily,
   useFees,
-  useNetWorthByAccount,
   useNetWorthTotal,
   useReturnsDaily,
   useReturnsSummary,
@@ -30,7 +31,6 @@ import {
   LoadingState,
   PageHeader,
   Panel,
-  Pill,
   SegmentedControl,
   TableScroll,
 } from "../components/primitives";
@@ -112,7 +112,10 @@ export function PerformancePage(): React.JSX.Element {
 
 function KpiHeader(): React.JSX.Element {
   const currency = useDisplayCurrency();
-  const params = useMemo(() => ({ since: isoDaysAgo(365), limit: 1000 }), []);
+  const params = useMemo(
+    () => ({ since: isoDaysAgo(365), limit: 1000, ...requireCompleteTotals(currency) }),
+    [currency],
+  );
   const netWorth = useNetWorthTotal(params);
   const allocation = useAllocation("kind");
 
@@ -144,12 +147,14 @@ function KpiHeader(): React.JSX.Element {
 
   const points = netWorth.data.points;
   const latest = latestNetWorth(points);
-  const momChange = monthOverMonthChange(netWorthSeries(points, currency));
   const liquid = liquidShare(allocation.data.slices, liquidKinds, currency);
   const latestBalance =
     latest === null
       ? null
       : parseDecimal(currency === "EUR" ? latest.balance_eur : latest.balance_dkk);
+  // An incomplete latest day has no total to compare.
+  const momChange =
+    latestBalance === null ? null : monthOverMonthChange(netWorthSeries(points, currency));
 
   return (
     <section aria-label="Key figures">
@@ -176,7 +181,10 @@ function KpiHeader(): React.JSX.Element {
 
 function TrendSection({ timeframe }: { readonly timeframe: Timeframe }): React.JSX.Element {
   const currency = useDisplayCurrency();
-  const params = useMemo(() => timeframeParams(timeframe), [timeframe]);
+  const params = useMemo(
+    () => ({ ...timeframeParams(timeframe), ...requireCompleteTotals(currency) }),
+    [timeframe, currency],
+  );
   const netWorth = useNetWorthTotal(params);
 
   if (netWorth.isPending) {
@@ -198,9 +206,13 @@ function TrendSection({ timeframe }: { readonly timeframe: Timeframe }): React.J
   }
 
   const series = netWorthSeries(netWorth.data.points, currency);
+  // Incomplete days stay in the line as gaps rather than being bridged.
+  const chartSeries = netWorth.data.points.map((point) => [
+    point.as_of,
+    parseDecimal(currency === "EUR" ? point.balance_eur : point.balance_dkk),
+  ]);
   const drawdown = drawdownSeries(series);
   const deepest = maxDrawdown(series);
-  const truncated = netWorth.data.total > netWorth.data.points.length;
   const textColor = chartTextColor();
 
   const option: EChartOption = {
@@ -247,9 +259,13 @@ function TrendSection({ timeframe }: { readonly timeframe: Timeframe }): React.J
         xAxisIndex: 0,
         yAxisIndex: 0,
         showSymbol: false,
-        data: series.map((point) => [...point]),
+        connectNulls: false,
+        data: chartSeries,
         areaStyle: { opacity: 0.06 },
-        tooltip: { valueFormatter: (value) => formatMoney(Number(value), currency) },
+        tooltip: {
+          valueFormatter: (value) =>
+            formatMoney(value === null || value === undefined ? null : Number(value), currency),
+        },
       },
       {
         name: `Drawdown (${currency})`,
@@ -271,7 +287,6 @@ function TrendSection({ timeframe }: { readonly timeframe: Timeframe }): React.J
       title="Net-worth development"
       actions={
         <div className="panelActions">
-          {truncated ? <Pill tone="watch">window truncated — narrow the range</Pill> : null}
           <KpiCard
             label="Max drawdown"
             tone={deepest !== null && deepest < -0.1 ? "watch" : "info"}
@@ -352,7 +367,7 @@ function SavingsRateSection(): React.JSX.Element {
       {
         name: `Outflow (${currency})`,
         type: "bar",
-        data: months.map((month) => -month.outflow),
+        data: months.map((month) => (month.outflow === null ? null : -month.outflow)),
       },
       {
         name: `Savings rate (${savingsRateWindowMonths}M rolling)`,
@@ -387,6 +402,10 @@ function SavingsRateSection(): React.JSX.Element {
         height={300}
         ariaLabel={`Monthly cashflow bars and rolling savings rate in ${currency}`}
       />
+      <p className="footnote">
+        Months with a flow that has no {currency} conversion are left blank, and the rolling rate is
+        unavailable for windows that include them.
+      </p>
     </Panel>
   );
 }
@@ -394,7 +413,7 @@ function SavingsRateSection(): React.JSX.Element {
 function DriftSection({ timeframe }: { readonly timeframe: Timeframe }): React.JSX.Element {
   const currency = useDisplayCurrency();
   const params = useMemo(() => timeframeParams(timeframe), [timeframe]);
-  const netWorth = useNetWorthByAccount(params);
+  const netWorth = useAllNetWorthByAccount(params);
   const accounts = useAccounts();
 
   if (netWorth.isPending || accounts.isPending) {
@@ -428,12 +447,15 @@ function DriftSection({ timeframe }: { readonly timeframe: Timeframe }): React.J
 
   const history = kindWeightHistory(netWorth.data.points, accounts.data, currency);
   const drift = allocationDrift(history, targetWeightsByKind);
-  const truncated = netWorth.data.total > netWorth.data.points.length;
   const textColor = chartTextColor();
 
   const option: EChartOption = {
     color: [...chartPalette()],
-    tooltip: { trigger: "axis", valueFormatter: (value) => formatShare(Number(value)) },
+    tooltip: {
+      trigger: "axis",
+      valueFormatter: (value) =>
+        formatShare(value === null || value === undefined ? null : Number(value)),
+    },
     legend: { top: 0, textStyle: { color: textColor } },
     grid: { left: 56, right: 24, top: 44, bottom: 36 },
     xAxis: {
@@ -465,7 +487,6 @@ function DriftSection({ timeframe }: { readonly timeframe: Timeframe }): React.J
     <Panel
       eyebrow={`Allocation drift — ${describeTimeframe(timeframe)}, ${currency}`}
       title="Asset-class weights over time"
-      actions={truncated ? <Pill tone="watch">window truncated — narrow the range</Pill> : null}
     >
       <EChart
         option={option}
@@ -514,7 +535,7 @@ function DrilldownSection({ timeframe }: { readonly timeframe: Timeframe }): Rea
   const currency = useDisplayCurrency();
   const [mode, setMode] = useState<DrilldownMode>("kind");
   const params = useMemo(() => timeframeParams(timeframe), [timeframe]);
-  const netWorth = useNetWorthByAccount(params);
+  const netWorth = useAllNetWorthByAccount(params);
   const accounts = useAccounts();
 
   return (
@@ -545,7 +566,7 @@ function DrilldownBody({
   currency,
 }: {
   readonly mode: DrilldownMode;
-  readonly netWorth: ReturnType<typeof useNetWorthByAccount>;
+  readonly netWorth: ReturnType<typeof useAllNetWorthByAccount>;
   readonly accounts: ReturnType<typeof useAccounts>;
   readonly currency: Currency;
 }): React.JSX.Element {
@@ -825,7 +846,6 @@ function ReturnsChart({
           accounts.data.find((account) => account.account_id === scopeKey)?.name ?? scopeKey
       : (scopeKey: string): string => scopeKey;
   const lines = twrIndexByKey(returns.data.points, currency, labelFor);
-  const truncated = returns.data.total > returns.data.points.length;
   const textColor = chartTextColor();
 
   const series: EChartOption["series"] = lines.map((entry) => ({
@@ -867,7 +887,6 @@ function ReturnsChart({
 
   return (
     <>
-      {truncated ? <span className="pill">window truncated — narrow the range</span> : null}
       <EChart
         option={option}
         height={320}
@@ -965,8 +984,12 @@ function ContributionSection({ timeframe }: { readonly timeframe: Timeframe }): 
 function FeeDragSection(): React.JSX.Element {
   const currency = useDisplayCurrency();
   const params = useMemo(() => ({ since: isoDaysAgo(1827), limit: 10000 }), []);
+  const netWorthParams = useMemo(
+    () => ({ ...params, ...requireCompleteTotals(currency) }),
+    [params, currency],
+  );
   const fees = useFees(params);
-  const netWorth = useNetWorthTotal(params);
+  const netWorth = useNetWorthTotal(netWorthParams);
 
   if (fees.isPending || netWorth.isPending) {
     return <LoadingState label="fee drag" />;
@@ -1031,8 +1054,9 @@ function FeeDragSection(): React.JSX.Element {
       </TableScroll>
       <p className="footnote">
         Fees as recorded on transactions (explicit fee bookings plus trade fee columns). Drag is the
-        year&apos;s fees over that year&apos;s average net worth ({currency}) — a planning
-        indicator, not a TER.
+        year&apos;s fees over that year&apos;s average complete net worth ({currency}) — a planning
+        indicator, not a TER. A year with a fee lacking a {currency} conversion shows no total or
+        drag.
       </p>
     </Panel>
   );

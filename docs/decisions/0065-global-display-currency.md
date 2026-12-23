@@ -30,8 +30,9 @@ Choose option 1; it supersedes ADR-0062.
 The settings menu in the app header offers **Display currency** with EUR (default) and DKK.
 The choice is stored only in the browser (`penge-webui-display-currency`).
 Overview, Performance and the household report read the matching API leg (`*_eur` or `*_dkk`) for totals, trends, allocation, returns, fees, cashflow and report amounts.
-Completeness gates follow the selected leg: Overview's net-worth trend requests `require_complete_dkk=true` when DKK is selected, and `require_complete_eur=true` otherwise.
+Completeness gates follow the selected leg: the net-worth totals on Overview and Performance request `require_complete_dkk=true` when DKK is selected, and `require_complete_eur=true` otherwise.
 A missing conversion remains a gap, a dash or a labelled known subtotal.
+Client-side sums and weights treat a non-zero native amount without the selected conversion as unknown, never as zero.
 The tracked-accounts list still offers each account's own currency.
 
 To give DKK the same coverage as EUR, the API adds `require_complete_dkk` to `/net-worth/daily?group=total`, `weight_dkk` to `/allocation/current`, and `balance_dkk` plus `comparison_balance_dkk` to `/accounts/overview` snapshots.

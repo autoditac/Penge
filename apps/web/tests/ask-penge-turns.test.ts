@@ -1,0 +1,162 @@
+/** Reducer tests for the Ask Penge turn state. */
+import { describe, expect, it } from "vitest";
+
+import { ASK_STREAM_PROTOCOL_VERSION } from "../src/ask-penge/contract";
+import {
+  answerText,
+  createTurn,
+  isToolUnfinished,
+  toolLabel,
+  turnsReducer,
+} from "../src/ask-penge/turns";
+import type { StructuredStreamEvent, Turn, TurnAction } from "../src/ask-penge/turns";
+
+function tool(
+  sequence: number,
+  name: string,
+  status: "started" | "running" | "complete" | "failed",
+  detail = `Synthetic ${status}.`,
+): StructuredStreamEvent {
+  return {
+    version: ASK_STREAM_PROTOCOL_VERSION,
+    sessionId: "synthetic-session",
+    sequence,
+    type: "tool",
+    id: `tool-${sequence}`,
+    name,
+    status,
+    detail,
+  };
+}
+
+function run(actions: readonly TurnAction[], initial: readonly Turn[] = []): readonly Turn[] {
+  return actions.reduce(turnsReducer, initial);
+}
+
+const start = (id: number, question = "Synthetic question"): TurnAction => ({
+  type: "start",
+  turn: createTurn(id, question),
+  replaceLast: false,
+});
+const text = (turnId: number, value: string): TurnAction => ({ type: "text", turnId, text: value });
+const event = (turnId: number, value: StructuredStreamEvent): TurnAction => ({
+  type: "event",
+  turnId,
+  event: value,
+});
+
+describe("turnsReducer", () => {
+  it("appends deltas to one open segment", () => {
+    const [turn] = run([start(1), text(1, "Hel"), text(1, "lo")]);
+
+    expect(turn?.parts).toEqual([{ kind: "text", id: "text-0", text: "Hello" }]);
+  });
+
+  it("closes the segment at a tool call so surrounding text stays separate", () => {
+    const [turn] = run([
+      start(1),
+      text(1, "Before."),
+      event(1, tool(1, "query_net_worth", "started")),
+      text(1, "After."),
+    ]);
+
+    expect(turn?.parts.map((part) => part.kind)).toEqual(["text", "tool", "text"]);
+    expect(answerText(turn as Turn)).toBe("Before.\n\nAfter.");
+  });
+
+  it("pairs progress and results with the oldest unfinished call of the same tool", () => {
+    const [turn] = run([
+      start(1),
+      event(1, tool(1, "query_cashflow", "started")),
+      event(1, tool(2, "query_cashflow", "started")),
+      event(1, tool(3, "query_cashflow", "complete", "First result.")),
+      event(1, tool(4, "query_cashflow", "failed", "Second failed.")),
+    ]);
+
+    expect(turn?.parts).toMatchObject([
+      { name: "query_cashflow", status: "complete", detail: "First result." },
+      { name: "query_cashflow", status: "failed", detail: "Second failed." },
+    ]);
+  });
+
+  it("does not merge a result into a different tool", () => {
+    const [turn] = run([
+      start(1),
+      event(1, tool(1, "query_cashflow", "started")),
+      event(1, tool(2, "query_net_worth", "complete")),
+    ]);
+
+    expect(turn?.parts).toHaveLength(2);
+    expect(turn?.parts[0]).toMatchObject({ name: "query_cashflow", status: "started" });
+  });
+
+  it("adds a step for a result that has no earlier call", () => {
+    const [turn] = run([start(1), event(1, tool(1, "run_scenario", "complete"))]);
+
+    expect(turn?.parts).toHaveLength(1);
+  });
+
+  it("replaces the last turn on retry and resets on a new chat", () => {
+    const retried = run([
+      start(1, "First"),
+      text(1, "Answer"),
+      start(2, "Second"),
+      { type: "start", turn: createTurn(3, "Second"), replaceLast: true },
+    ]);
+
+    expect(retried.map((turn) => turn.id)).toEqual([1, 3]);
+    expect(turnsReducer(retried, { type: "reset" })).toEqual([]);
+  });
+
+  it("only touches the addressed turn", () => {
+    const turns = run([
+      start(1),
+      start(2),
+      text(2, "Second"),
+      { type: "state", turnId: 1, state: "error" },
+    ]);
+
+    expect(turns[0]?.state).toBe("error");
+    expect(turns[1]?.state).toBe("streaming");
+    expect(answerText(turns[0] as Turn)).toBe("");
+  });
+
+  it("records localError as a separate field from the stream error", () => {
+    const [turn] = run([
+      start(1),
+      { type: "localError", turnId: 1, error: { title: "Unsupported", message: "Bad stream." } },
+    ]);
+
+    expect(turn?.localError).toEqual({ title: "Unsupported", message: "Bad stream." });
+    expect(turn?.streamError).toBeNull();
+  });
+});
+
+describe("answer helpers", () => {
+  it("answerText skips tool steps and blank segments", () => {
+    const [turn] = run([
+      start(1),
+      text(1, "  One  "),
+      event(1, tool(1, "run_scenario", "complete")),
+      text(1, "   "),
+      event(1, tool(2, "query_cashflow", "complete")),
+      text(1, "Two"),
+    ]);
+
+    expect(answerText(turn as Turn)).toBe("One\n\nTwo");
+  });
+
+  it("toolLabel humanizes identifiers and leaves other names alone", () => {
+    expect(toolLabel("query_household_report")).toBe("Query household report");
+    expect(toolLabel("lookup")).toBe("lookup");
+    expect(toolLabel("Synthetic Penge report lookup")).toBe("Synthetic Penge report lookup");
+  });
+
+  it("isToolUnfinished is true only for started and running", () => {
+    expect(
+      (["started", "running", "complete", "failed"] as const).map((status) =>
+        isToolUnfinished(status),
+      ),
+    ).toEqual([true, true, false, false]);
+  });
+});

@@ -1,9 +1,9 @@
-/** Component tests for the Ask Penge workbench.
+/** Component tests for the Ask Penge chat surface.
  * @vitest-environment jsdom
  */
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { AskPengePage } from "../src/ask-penge/AskPengePage";
 import { AskPengeLivePage } from "../src/ask-penge/AskPengeLivePage";
@@ -15,12 +15,6 @@ import {
 import type { AskRequest, AskStreamEvent, AskTransport } from "../src/ask-penge/contract";
 import type { FetchLike } from "../src/ask-penge/liveClient";
 
-const useMediaQueryMock = vi.fn();
-
-vi.mock("@mui/material/useMediaQuery", () => ({
-  default: () => useMediaQueryMock(),
-}));
-
 function envelope(sequence: number): {
   version: typeof ASK_STREAM_PROTOCOL_VERSION;
   sessionId: string;
@@ -30,6 +24,49 @@ function envelope(sequence: number): {
     version: ASK_STREAM_PROTOCOL_VERSION,
     sessionId: "synthetic-test-session",
     sequence,
+  };
+}
+
+function textEvent(sequence: number, delta: string): AskStreamEvent {
+  return {
+    ...envelope(sequence),
+    type: "text",
+    id: `text-${sequence}`,
+    stream: "answer",
+    delta,
+    source: "assistant",
+  };
+}
+
+function toolEvent(
+  sequence: number,
+  name: string,
+  status: "started" | "running" | "complete" | "failed",
+): Extract<AskStreamEvent, { type: "tool" }> {
+  return {
+    ...envelope(sequence),
+    type: "tool",
+    id: `tool-${sequence}`,
+    name,
+    status,
+    detail: `Synthetic ${status} detail.`,
+  };
+}
+
+function completionEvent(
+  sequence: number,
+  overrides: Partial<Extract<AskStreamEvent, { type: "completion" }>> = {},
+): AskStreamEvent {
+  return {
+    ...envelope(sequence),
+    type: "completion",
+    id: `completion-${sequence}`,
+    summary: "Synthetic answer complete.",
+    coverage: "full",
+    freshness: "fresh",
+    finishReason: "completed",
+    assumptions: [],
+    ...overrides,
   };
 }
 
@@ -102,16 +139,44 @@ function createImmediateTransport(events: ReadonlyArray<AskStreamEvent>): AskTra
   };
 }
 
+/** A transport that never emits, so the session stays streaming until stopped. */
+function createIdleTransport(onStart?: (request: AskRequest) => void): AskTransport {
+  return {
+    start(request) {
+      onStart?.(request);
+      return {
+        stop: async () => undefined,
+        close: () => undefined,
+        subscribe: () => () => undefined,
+      };
+    },
+  };
+}
+
+const QUESTION = "Synthetic question";
+
+function composer(): HTMLElement {
+  return screen.getByRole("textbox", { name: "Ask Penge" });
+}
+
+async function askQuestion(
+  user: ReturnType<typeof userEvent.setup>,
+  question = QUESTION,
+): Promise<void> {
+  await user.type(composer(), question);
+  await user.click(screen.getByRole("button", { name: "Send" }));
+}
+
+function askQuestionSync(question = QUESTION): void {
+  fireEvent.change(composer(), { target: { value: question } });
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+}
+
 async function startInjectedStream(): Promise<void> {
-  const user = userEvent.setup();
-  await user.click(screen.getByRole("button", { name: "Ask" }));
+  await askQuestion(userEvent.setup());
 }
 
 describe("AskPengePage", () => {
-  beforeEach(() => {
-    useMediaQueryMock.mockReturnValue(true);
-  });
-
   it.each([true, false])(
     "labels the exact model as experimental when availability is %s",
     (modelAvailable) => {
@@ -178,8 +243,8 @@ describe("AskPengePage", () => {
     });
 
     render(<AskPengeLivePage configuredBaseUrl="/chat" fetchFn={fetchFn} />);
-    await screen.findByRole("button", { name: "Ask" });
-    await userEvent.setup().click(screen.getByRole("button", { name: "Ask" }));
+    await screen.findByText(/linked as @synthetic-user/i);
+    await askQuestion(userEvent.setup());
     await screen.findByText("GitHub session expired");
     await waitFor(() => expect(statusCalls).toBe(2));
 
@@ -194,74 +259,142 @@ describe("AskPengePage", () => {
     expect(screen.getByRole("button", { name: "Link GitHub account" })).toBeInTheDocument();
   });
 
-  it("renders an injected stream and allows cancelling the bounded session", () => {
+  it("shows the question as its own turn, clears the composer and streams the answer", () => {
     vi.useFakeTimers();
     try {
-      renderCancellableInjectedStream();
+      render(
+        <AskPengePage
+          authState="linked"
+          modelAvailable
+          transport={createImmediateTransport([
+            {
+              ...toolEvent(0, "Synthetic Penge report lookup", "started"),
+              startedAt: "2026-10-04T08:00:00.000Z",
+            },
+            textEvent(1, "The synthetic household balance looks stable."),
+            {
+              ...envelope(2),
+              type: "evidence",
+              id: "evidence-1",
+              title: "Net worth snapshot",
+              source: "Synthetic Penge net-worth report",
+              coverage: "full",
+              freshness: "fresh",
+              currency: "mixed",
+              summary: "Synthetic DKK 1.42M and EUR 194k, refreshed 18 minutes ago.",
+            },
+          ])}
+        />,
+      );
+
+      askQuestionSync("How stable is the synthetic balance?");
+      const transcript = screen.getByRole("list", { name: "Conversation transcript" });
+      expect(composer()).toHaveValue("");
+      expect(within(transcript).getByText("How stable is the synthetic balance?")).toBeVisible();
+      expect(screen.getByText("Penge is working…")).toBeVisible();
+      expect(screen.getByText("Synthetic Penge report lookup")).toBeVisible();
+      expect(screen.getByRole("log", { name: "Answer updates" })).toHaveTextContent(/^$/);
+
+      act(() => vi.advanceTimersByTime(120));
+      expect(screen.getByRole("log", { name: "Answer updates" })).toHaveTextContent(
+        "synthetic household balance",
+      );
+      expect(within(transcript).getByText(/looks stable/)).toBeVisible();
+
+      expect(screen.queryByText(/Synthetic DKK 1\.42M/)).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: /1 source/ }));
+      expect(screen.getByText(/Synthetic DKK 1\.42M and EUR 194k/i)).toBeInTheDocument();
+      expect(screen.getByText("full")).toBeInTheDocument();
+      expect(screen.getByText("fresh")).toBeInTheDocument();
+      expect(screen.getByText("mixed")).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+      expect(screen.getByText(/Answer cancelled/i)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }
   });
 
-  function renderCancellableInjectedStream(): void {
+  it("keeps text before and after a tool call in separate blocks and merges tool progress", async () => {
     render(
       <AskPengePage
         authState="linked"
         modelAvailable
         transport={createImmediateTransport([
-          {
-            ...envelope(0),
-            type: "tool",
-            id: "tool-1",
-            name: "Synthetic Penge report lookup",
-            status: "started",
-            detail: "Reading synthetic report metadata.",
-            startedAt: "2026-10-04T08:00:00.000Z",
-          },
-          {
-            ...envelope(1),
-            type: "text",
-            id: "text-1",
-            stream: "answer",
-            delta: "The synthetic household balance looks stable.",
-            source: "assistant",
-          },
-          {
-            ...envelope(2),
-            type: "evidence",
-            id: "evidence-1",
-            title: "Net worth snapshot",
-            source: "Synthetic Penge net-worth report",
-            coverage: "full",
-            freshness: "fresh",
-            currency: "mixed",
-            summary: "Synthetic DKK 1.42M and EUR 194k, refreshed 18 minutes ago.",
-          },
+          textEvent(0, "First part."),
+          toolEvent(1, "get_source_coverage", "started"),
+          toolEvent(2, "get_source_coverage", "complete"),
+          textEvent(3, "Second part."),
+          completionEvent(4),
         ])}
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
-    expect(screen.getByRole("log", { name: "Answer updates" })).toHaveTextContent(/^$/);
-    act(() => vi.advanceTimersByTime(120));
-    expect(screen.getByRole("log", { name: "Answer updates" })).toHaveTextContent(
-      "synthetic household balance",
+    await startInjectedStream();
+    const transcript = within(screen.getByRole("list", { name: "Conversation transcript" }));
+    const first = await transcript.findByText("First part.");
+    const second = await transcript.findByText("Second part.");
+    expect(first).not.toBe(second);
+    expect(first.closest("li")).toBe(second.closest("li"));
+    expect(first.parentElement).not.toBe(second.parentElement);
+
+    // The started and complete events are one step, shown under a readable label.
+    const toolToggle = screen.getByRole("button", { name: "Used 1 evidence tool" });
+    expect(
+      first.compareDocumentPosition(toolToggle) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      toolToggle.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    await userEvent.click(toolToggle);
+    expect(screen.getByText("Get source coverage")).toBeVisible();
+    expect(screen.getByText("complete")).toBeVisible();
+    expect(screen.queryByText("started")).not.toBeInTheDocument();
+  });
+
+  it("copies the answer without the question or tool steps", async () => {
+    render(
+      <AskPengePage
+        authState="linked"
+        modelAvailable
+        transport={createImmediateTransport([
+          textEvent(0, "First part."),
+          toolEvent(1, "query_net_worth", "complete"),
+          textEvent(2, "Second part."),
+          completionEvent(3),
+        ])}
+      />,
     );
+    const user = userEvent.setup();
 
-    fireEvent.click(screen.getByRole("button", { name: /Open evidence sheet/i }));
-    expect(screen.getByText("Synthetic Penge report lookup")).toBeInTheDocument();
-    expect(screen.getByText(/Synthetic DKK 1\.42M and EUR 194k/i)).toBeInTheDocument();
-    expect(screen.getByText("full")).toBeInTheDocument();
-    expect(screen.getByText("fresh")).toBeInTheDocument();
-    expect(screen.getByText("mixed")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Close evidence sheet" }));
-    act(() => vi.runOnlyPendingTimers());
-    expect(screen.queryByRole("region", { name: "Answer evidence sheet" })).not.toBeInTheDocument();
+    await askQuestion(user);
+    await user.click(await screen.findByRole("button", { name: "Copy answer" }));
 
-    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
-    expect(screen.getByText(/Answer cancelled/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
-  }
+    expect(await navigator.clipboard.readText()).toBe("First part.\n\nSecond part.");
+    expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
+  });
+
+  it("sends with Enter, keeps Shift+Enter as a newline and ignores IME composition", async () => {
+    const requests: string[] = [];
+    render(
+      <AskPengePage
+        authState="linked"
+        modelAvailable
+        transport={createIdleTransport((request) => requests.push(request.question))}
+      />,
+    );
+    const user = userEvent.setup();
+
+    await user.type(composer(), "Line one");
+    fireEvent.keyDown(composer(), { key: "Enter", shiftKey: true });
+    fireEvent.keyDown(composer(), { key: "Enter", isComposing: true });
+    expect(requests).toEqual([]);
+
+    fireEvent.keyDown(composer(), { key: "Enter" });
+    expect(requests).toEqual(["Line one"]);
+    expect(composer()).toHaveValue("");
+  });
 
   it("does not let a completed stop clean up a retried session", async () => {
     let resolveFirstStop: (() => void) | undefined;
@@ -289,7 +422,7 @@ describe("AskPengePage", () => {
     render(<AskPengePage authState="linked" modelAvailable transport={transport} />);
     const user = userEvent.setup();
 
-    await user.click(screen.getByRole("button", { name: "Ask" }));
+    await askQuestion(user);
     await user.click(screen.getByRole("button", { name: "Stop" }));
     await user.click(screen.getByRole("button", { name: "Retry" }));
     expect(starts).toBe(2);
@@ -304,6 +437,7 @@ describe("AskPengePage", () => {
     expect(secondClose).not.toHaveBeenCalled();
     expect(secondUnsubscribe).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
+    expect(screen.getAllByText(QUESTION)).toHaveLength(1);
   });
 
   it("ignores a stale stop failure after a newer attempt starts", async () => {
@@ -328,7 +462,7 @@ describe("AskPengePage", () => {
     render(<AskPengePage authState="linked" modelAvailable transport={transport} />);
     const user = userEvent.setup();
 
-    await user.click(screen.getByRole("button", { name: "Ask" }));
+    await askQuestion(user);
     await user.click(screen.getByRole("button", { name: "Stop" }));
     await user.click(screen.getByRole("button", { name: "Retry" }));
     await act(async () => {
@@ -356,7 +490,7 @@ describe("AskPengePage", () => {
     render(<AskPengePage authState="linked" modelAvailable transport={transport} />);
     const user = userEvent.setup();
 
-    await user.click(screen.getByRole("button", { name: "Ask" }));
+    await askQuestion(user);
     await user.click(screen.getByRole("button", { name: "Stop" }));
 
     expect(await screen.findByText("Cancellation could not be confirmed")).toBeInTheDocument();
@@ -398,41 +532,94 @@ describe("AskPengePage", () => {
     };
     render(<AskPengePage authState="linked" modelAvailable transport={transport} />);
     const user = userEvent.setup();
-    const input = screen.getByRole("textbox", { name: "Ask Penge" });
 
-    await user.clear(input);
-    await user.type(input, "Synthetic submitted question");
-    await user.click(screen.getByRole("button", { name: "Ask" }));
-    await user.clear(input);
+    await askQuestion(user, "Synthetic submitted question");
+    await user.type(composer(), "A different draft");
     await user.click(screen.getByRole("button", { name: recoveryAction }));
 
     expect(requests).toEqual(["Synthetic submitted question", "Synthetic submitted question"]);
+    expect(composer()).toHaveValue("A different draft");
+    expect(screen.getAllByText("Synthetic submitted question")).toHaveLength(1);
   });
 
   it("blocks keyboard submissions while a session is streaming", async () => {
-    useMediaQueryMock.mockReturnValue(false);
+    const requests: string[] = [];
+    render(
+      <AskPengePage
+        authState="linked"
+        modelAvailable
+        transport={createIdleTransport((request) => requests.push(request.question))}
+      />,
+    );
+    const user = userEvent.setup();
+
+    await askQuestion(user);
+    await user.type(composer(), "Second question");
+    fireEvent.keyDown(composer(), { key: "Enter", ctrlKey: true });
+    fireEvent.keyDown(composer(), { key: "Enter", metaKey: true });
+    fireEvent.keyDown(composer(), { key: "Enter" });
+
+    expect(requests).toEqual([QUESTION]);
+    expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Send" })).not.toBeInTheDocument();
+    expect(screen.getByText("Penge is working…")).toBeInTheDocument();
+  });
+
+  it("starts a fresh transcript with New chat and stops the active session", async () => {
+    const stop = vi.fn(async () => undefined);
     let starts = 0;
     const transport: AskTransport = {
       start() {
         starts += 1;
-        return {
-          stop: async () => undefined,
-          close: () => undefined,
-          subscribe: () => () => undefined,
-        };
+        return { stop, close: () => undefined, subscribe: () => () => undefined };
       },
     };
     render(<AskPengePage authState="linked" modelAvailable transport={transport} />);
     const user = userEvent.setup();
 
-    await user.click(screen.getByRole("button", { name: "Ask" }));
-    const input = screen.getByRole("textbox", { name: "Ask Penge" });
-    fireEvent.keyDown(input, { key: "Enter", ctrlKey: true });
-    fireEvent.keyDown(input, { key: "Enter", metaKey: true });
+    expect(screen.queryByRole("button", { name: "New chat" })).not.toBeInTheDocument();
+    await askQuestion(user);
+    await user.click(screen.getByRole("button", { name: "New chat" }));
 
-    expect(starts).toBe(1);
-    expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
-    expect(screen.getByText("Answer streaming")).toBeInTheDocument();
+    expect(stop).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("list", { name: "Conversation transcript" })).not.toBeInTheDocument();
+    expect(screen.queryByText(QUESTION)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "New chat" })).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Ask about your household finances" }),
+    ).toBeVisible();
+
+    await askQuestion(user, "Another question");
+    expect(starts).toBe(2);
+  });
+
+  it("keeps earlier turns above a new question", async () => {
+    render(
+      <AskPengePage
+        authState="linked"
+        modelAvailable
+        transport={createImmediateTransport([
+          textEvent(0, "Synthetic answer."),
+          completionEvent(1),
+        ])}
+      />,
+    );
+    const user = userEvent.setup();
+
+    await askQuestion(user, "First question");
+    await within(screen.getByRole("list", { name: "Conversation transcript" })).findByText(
+      "Synthetic answer.",
+    );
+    await askQuestion(user, "Second question");
+
+    const transcript = screen.getByRole("list", { name: "Conversation transcript" });
+    expect(
+      within(transcript)
+        .getAllByText(/question$/)
+        .map((node) => node.textContent),
+    ).toEqual(["First question", "Second question"]);
+    // Only the latest answer can be retried.
+    expect(screen.getAllByRole("button", { name: "Retry" })).toHaveLength(1);
   });
 
   it("latches protocol failure so later events cannot modify the answer", async () => {
@@ -442,32 +629,9 @@ describe("AskPengePage", () => {
           stop: async () => undefined,
           close: () => undefined,
           subscribe: (callback) => {
-            callback({
-              ...envelope(1),
-              type: "text",
-              id: "out-of-order",
-              stream: "answer",
-              delta: "Out of order.",
-              source: "assistant",
-            });
-            callback({
-              ...envelope(0),
-              type: "text",
-              id: "after-failure",
-              stream: "answer",
-              delta: "Must not render.",
-              source: "assistant",
-            });
-            callback({
-              ...envelope(1),
-              type: "completion",
-              id: "after-failure-completion",
-              summary: "Synthetic completion after failure.",
-              coverage: "full",
-              freshness: "fresh",
-              finishReason: "completed",
-              assumptions: [],
-            });
+            callback(textEvent(1, "Out of order."));
+            callback(textEvent(0, "Must not render."));
+            callback(completionEvent(1, { summary: "Synthetic completion after failure." }));
             return () => undefined;
           },
         };
@@ -482,71 +646,39 @@ describe("AskPengePage", () => {
     expect(screen.queryByText("Synthetic completion after failure.")).not.toBeInTheDocument();
   });
 
-  it.each([
-    ["desktop", false],
-    ["mobile", true],
-  ] as const)(
-    "does not present a rejected completion as successful on %s",
-    async (_viewport, isMobile) => {
-      useMediaQueryMock.mockReturnValue(isMobile);
-      const transport: AskTransport = {
-        start() {
-          return {
-            stop: async () => undefined,
-            close: () => undefined,
-            subscribe: (callback) => {
-              callback({
-                ...envelope(0),
-                type: "text",
-                id: "partial-before-completion",
-                stream: "answer",
-                delta: "Validated partial answer.",
-                source: "assistant",
-              });
-              callback({
-                ...envelope(1),
-                type: "completion",
-                id: "rejected-completion",
+  it("does not present a rejected completion as successful", async () => {
+    const transport: AskTransport = {
+      start() {
+        return {
+          stop: async () => undefined,
+          close: () => undefined,
+          subscribe: (callback) => {
+            callback(textEvent(0, "Validated partial answer."));
+            callback(
+              completionEvent(1, {
                 summary: "Synthetic answer complete.",
-                coverage: "full",
-                freshness: "fresh",
-                finishReason: "completed",
                 assumptions: ["Synthetic completion assumption."],
-              });
-              callback({
-                ...envelope(2),
-                type: "text",
-                id: "after-terminal",
-                stream: "answer",
-                delta: "Invalid extra text.",
-                source: "assistant",
-              });
-              return () => undefined;
-            },
-          };
-        },
-      };
-      render(<AskPengePage authState="linked" modelAvailable transport={transport} />);
+              }),
+            );
+            callback(textEvent(2, "Invalid extra text."));
+            return () => undefined;
+          },
+        };
+      },
+    };
+    render(<AskPengePage authState="linked" modelAvailable transport={transport} />);
 
-      await startInjectedStream();
-      expect(screen.getByText("Unsupported answer stream")).toBeInTheDocument();
-      expect(screen.getByRole("list", { name: "Conversation transcript" })).toHaveTextContent(
-        "Validated partial answer.",
-      );
-      if (isMobile) {
-        await userEvent.click(screen.getByRole("button", { name: /Open evidence sheet/i }));
-      } else {
-        expect(
-          screen.queryByRole("button", { name: /Open evidence sheet/i }),
-        ).not.toBeInTheDocument();
-        expect(screen.getByText("Answer incomplete")).toBeInTheDocument();
-      }
-      expect(screen.queryByText("Synthetic answer complete.")).not.toBeInTheDocument();
-      expect(screen.queryByText("Synthetic completion assumption.")).not.toBeInTheDocument();
-      expect(screen.queryByText("Answer ready")).not.toBeInTheDocument();
-      expect(screen.queryByText("Invalid extra text.")).not.toBeInTheDocument();
-    },
-  );
+    await startInjectedStream();
+    expect(screen.getByText("Unsupported answer stream")).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Conversation transcript" })).toHaveTextContent(
+      "Validated partial answer.",
+    );
+    expect(screen.getByText("Answer incomplete")).toBeInTheDocument();
+    expect(screen.queryByText("Synthetic answer complete.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Synthetic completion assumption.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Answer ready")).not.toBeInTheDocument();
+    expect(screen.queryByText("Invalid extra text.")).not.toBeInTheDocument();
+  });
 
   it("requests an authoritative status refresh when authorization expires", async () => {
     const onAuthExpired = vi.fn();
@@ -573,8 +705,7 @@ describe("AskPengePage", () => {
     expect(onAuthExpired).toHaveBeenCalledOnce();
   });
 
-  it("exposes pressed evidence filters and preserves empty filtered results", async () => {
-    useMediaQueryMock.mockReturnValue(false);
+  it("summarises sources and flags the ones that need attention", async () => {
     render(
       <AskPengePage
         authState="linked"
@@ -602,39 +733,27 @@ describe("AskPengePage", () => {
             currency: "DKK",
             summary: "Synthetic stale evidence.",
           },
-          {
-            ...envelope(2),
-            type: "completion",
-            id: "complete",
-            summary: "Synthetic answer complete.",
-            coverage: "full",
-            freshness: "fresh",
-            finishReason: "completed",
-            assumptions: [],
-          },
+          completionEvent(2),
         ])}
       />,
     );
     const user = userEvent.setup();
 
-    await user.click(screen.getByRole("button", { name: "Ask" }));
-    const allFilter = screen.getByRole("button", { name: "All" });
-    const attentionFilter = screen.getByRole("button", { name: "Needs attention" });
-    expect(allFilter).toHaveAttribute("aria-pressed", "true");
-    expect(attentionFilter).toHaveAttribute("aria-pressed", "false");
-
-    await user.click(attentionFilter);
-    expect(attentionFilter).toHaveAttribute("aria-pressed", "true");
+    await askQuestion(user);
+    const toggle = screen.getByRole("button", { name: /2 sources/ });
+    expect(toggle).toHaveAccessibleName(/1 needs attention/);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByText("Fresh full source")).not.toBeInTheDocument();
-    expect(screen.getByText("Stale full source")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Fresh" }));
-    expect(screen.getByText("Fresh full source")).toBeInTheDocument();
-    expect(screen.queryByText("Stale full source")).not.toBeInTheDocument();
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const sources = screen.getByRole("list", { name: "Answer sources" });
+    expect(within(sources).getByText("Fresh full source")).toBeInTheDocument();
+    expect(within(sources).getByText("Stale full source")).toBeInTheDocument();
+    expect(within(sources).getByText("stale")).toBeInTheDocument();
   });
 
-  it("shows an empty result instead of falling back to all evidence", async () => {
-    useMediaQueryMock.mockReturnValue(false);
+  it("reports sources that are all fresh with full coverage", async () => {
     render(
       <AskPengePage
         authState="linked"
@@ -643,24 +762,24 @@ describe("AskPengePage", () => {
           {
             ...envelope(0),
             type: "evidence",
-            id: "fresh-full",
-            title: "Only fresh full source",
+            id: "only-source",
+            title: "Only source",
             source: "Synthetic Penge source",
             coverage: "full",
             freshness: "fresh",
             currency: "EUR",
             summary: "Synthetic fresh evidence.",
           },
+          completionEvent(1),
         ])}
       />,
     );
-    const user = userEvent.setup();
 
-    await user.click(screen.getByRole("button", { name: "Ask" }));
-    await user.click(screen.getByRole("button", { name: "Needs attention" }));
-
-    expect(screen.getByText("No evidence records yet.")).toBeInTheDocument();
-    expect(screen.queryByText("Only fresh full source")).not.toBeInTheDocument();
+    await startInjectedStream();
+    expect(screen.getByRole("button", { name: /1 source/ })).toHaveAccessibleName(
+      /all fresh, full coverage/,
+    );
+    expect(screen.queryByText(/needs? attention/)).not.toBeInTheDocument();
   });
 
   it("surfaces exact-model failures without inventing a complete answer", async () => {
@@ -690,7 +809,6 @@ describe("AskPengePage", () => {
   });
 
   it("labels EUR and DKK as supported currencies, not as evidence", async () => {
-    useMediaQueryMock.mockReturnValue(false);
     render(
       <AskPengePage
         authState="linked"
@@ -771,58 +889,59 @@ describe("AskPengePage", () => {
     expect(stopped).toBe(true);
   });
 
-  it("collapses desktop evidence without removing the transcript", async () => {
-    useMediaQueryMock.mockReturnValue(false);
-    render(<AskPengePage />);
-
-    const user = userEvent.setup();
-    expect(screen.getByRole("complementary", { name: "Answer evidence" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Collapse evidence" }));
-    expect(screen.getByRole("button", { name: "Expand evidence" })).toHaveAttribute(
-      "aria-expanded",
-      "false",
+  it("offers suggested questions that send immediately when asking is available", async () => {
+    const requests: string[] = [];
+    render(
+      <AskPengePage
+        authState="linked"
+        modelAvailable
+        transport={createIdleTransport((request) => requests.push(request.question))}
+      />,
     );
-    expect(screen.getByLabelText("Conversation transcript")).toBeInTheDocument();
+    const suggestions = within(screen.getByRole("list", { name: "Suggested questions" }));
+    const [first] = suggestions.getAllByRole("button");
+
+    await userEvent.click(first as HTMLElement);
+
+    expect(requests).toEqual([first?.textContent]);
+    expect(screen.queryByRole("list", { name: "Suggested questions" })).not.toBeInTheDocument();
+    expect(screen.getAllByText(first?.textContent ?? "")).toHaveLength(1);
   });
 
-  it("hides assumptions when desktop evidence is collapsed", async () => {
-    useMediaQueryMock.mockReturnValue(false);
+  it("keeps suggestions disabled and explains why when asking is unavailable", () => {
+    render(<AskPengePage />);
+
+    const suggestions = within(screen.getByRole("list", { name: "Suggested questions" }));
+    for (const button of suggestions.getAllByRole("button")) {
+      expect(button).toBeDisabled();
+    }
+    expect(screen.getByText(/No request has been sent/i)).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Conversation transcript" })).not.toBeInTheDocument();
+  });
+
+  it("renders typed assumptions and limits next to a finished answer", async () => {
     render(
       <AskPengePage
         authState="linked"
         modelAvailable
         transport={createImmediateTransport([
-          {
-            ...envelope(0),
-            type: "text",
-            id: "desktop-answer",
-            stream: "answer",
-            delta: "Synthetic answer.",
-            source: "assistant",
-          },
-          {
-            ...envelope(1),
-            type: "completion",
-            id: "desktop-completion",
-            summary: "Synthetic answer complete.",
+          textEvent(0, "Synthetic answer."),
+          completionEvent(1, {
             coverage: "partial",
-            freshness: "fresh",
-            finishReason: "completed",
             assumptions: ["Synthetic timestamps are treated as current."],
-          },
+          }),
         ])}
       />,
     );
 
     await startInjectedStream();
     const assumptions = await screen.findByRole("region", { name: "Assumptions and limits" });
-    await userEvent.click(screen.getByRole("button", { name: "Collapse evidence" }));
-
-    expect(window.getComputedStyle(assumptions).display).toBe("none");
+    expect(
+      within(assumptions).getByText(/Synthetic timestamps are treated as current/),
+    ).toBeVisible();
   });
 
   it("offers reconnect after an interrupted injected session", async () => {
-    useMediaQueryMock.mockReturnValue(false);
     render(
       <AskPengePage
         authState="linked"
@@ -920,14 +1039,7 @@ describe("AskPengePage", () => {
             stop: async () => undefined,
             close: () => undefined,
             subscribe: (callback) => {
-              callback({
-                ...envelope(0),
-                type: "text",
-                id: "partial-before-error",
-                stream: "answer",
-                delta: "Validated partial.",
-                source: "assistant",
-              });
+              callback(textEvent(0, "Validated partial."));
               callback({ type: "text", version: "2.0" });
               return () => undefined;
             },
@@ -935,7 +1047,7 @@ describe("AskPengePage", () => {
         },
       };
       render(<AskPengePage authState="linked" modelAvailable transport={transport} />);
-      fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+      askQuestionSync();
       expect(screen.getByText("Unsupported answer stream")).toBeInTheDocument();
       expect(screen.getByRole("list", { name: "Conversation transcript" })).toHaveTextContent(
         "Validated partial.",
@@ -953,68 +1065,49 @@ describe("AskPengePage", () => {
   });
 
   it("presents cancelled completions with non-success severity", async () => {
-    useMediaQueryMock.mockReturnValue(false);
     render(
       <AskPengePage
         authState="linked"
         modelAvailable
         transport={createImmediateTransport([
-          {
-            ...envelope(0),
-            type: "completion",
-            id: "cancelled-completion",
+          completionEvent(0, {
             summary: "Synthetic answer stopped early.",
             coverage: "partial",
-            freshness: "fresh",
             finishReason: "cancelled",
-            assumptions: [],
-          },
+          }),
         ])}
       />,
     );
 
     await startInjectedStream();
-    const alert = (await screen.findByText("Synthetic answer stopped early.")).closest(
-      ".MuiAlert-root",
-    );
-    expect(alert).toHaveClass("MuiAlert-colorWarning");
-    expect(alert).not.toHaveClass("MuiAlert-colorSuccess");
+    const summary = await screen.findByText("Synthetic answer stopped early.");
+    expect(summary).toHaveAttribute("data-severity", "warning");
     expect(screen.getByText("Answer stopped")).toBeInTheDocument();
     expect(screen.queryByText("Answer ready")).not.toBeInTheDocument();
   });
 
   it.each([
-    ["partial", "fresh", "MuiAlert-colorWarning", "Answer needs review"],
-    ["full", "stale", "MuiAlert-colorWarning", "Answer needs review"],
-    ["full", "fresh", "MuiAlert-colorSuccess", "Answer ready"],
+    ["partial", "fresh", "warning", "Answer needs review"],
+    ["full", "stale", "warning", "Answer needs review"],
+    ["full", "fresh", "success", "Answer ready"],
   ] as const)(
     "styles a %s/%s completed answer according to its evidence quality",
-    async (coverage, freshness, severityClass, statusLabel) => {
-      useMediaQueryMock.mockReturnValue(false);
+    async (coverage, freshness, severity, statusLabel) => {
       render(
         <AskPengePage
           authState="linked"
           modelAvailable
           transport={createImmediateTransport([
-            {
-              ...envelope(0),
-              type: "completion",
-              id: `completed-${coverage}-${freshness}`,
-              summary: "Synthetic completed answer.",
-              coverage,
-              freshness,
-              finishReason: "completed",
-              assumptions: [],
-            },
+            completionEvent(0, { summary: "Synthetic completed answer.", coverage, freshness }),
           ])}
         />,
       );
 
       await startInjectedStream();
-      const alert = (await screen.findByText("Synthetic completed answer.")).closest(
-        ".MuiAlert-root",
+      expect(await screen.findByText("Synthetic completed answer.")).toHaveAttribute(
+        "data-severity",
+        severity,
       );
-      expect(alert).toHaveClass(severityClass);
       expect(screen.getByText(statusLabel)).toBeInTheDocument();
     },
   );
@@ -1028,27 +1121,10 @@ describe("AskPengePage", () => {
         <AskPengePage
           authState="linked"
           modelAvailable
-          transport={createImmediateTransport([
-            {
-              ...envelope(0),
-              type: "text",
-              id: "buffered-1",
-              stream: "answer",
-              delta: "Buffered ",
-              source: "assistant",
-            },
-            {
-              ...envelope(1),
-              type: "text",
-              id: "buffered-2",
-              stream: "answer",
-              delta: "answer.",
-              source: "assistant",
-            },
-          ])}
+          transport={createImmediateTransport([textEvent(0, "Buffered "), textEvent(1, "answer.")])}
         />,
       );
-      fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+      askQuestionSync();
       const bufferTimerIndex = setTimeoutSpy.mock.calls.findIndex(([, delay]) => delay === 120);
       expect(bufferTimerIndex).toBeGreaterThanOrEqual(0);
       const bufferTimer = setTimeoutSpy.mock.results[bufferTimerIndex]?.value;
@@ -1068,21 +1144,12 @@ describe("AskPengePage", () => {
         <AskPengePage
           authState="linked"
           modelAvailable
-          transport={createImmediateTransport([
-            {
-              ...envelope(0),
-              type: "text",
-              id: "unmount-buffer",
-              stream: "answer",
-              delta: "Unmount flush.",
-              source: "assistant",
-            },
-          ])}
+          transport={createImmediateTransport([textEvent(0, "Unmount flush.")])}
         />,
       );
       setTimeoutSpy.mockClear();
       clearTimeoutSpy.mockClear();
-      fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+      askQuestionSync();
       const pendingTimerIndex = setTimeoutSpy.mock.calls.findIndex(([, delay]) => delay === 120);
       expect(pendingTimerIndex).toBeGreaterThanOrEqual(0);
       const pendingTimer = setTimeoutSpy.mock.results[pendingTimerIndex]?.value;
@@ -1112,23 +1179,16 @@ describe("AskPengePage", () => {
       };
       render(<AskPengePage authState="linked" modelAvailable transport={transport} />);
       const log = screen.getByRole("log", { name: "Answer updates" });
-      const transcript = screen.getByRole("list", { name: "Conversation transcript" });
       expect(log).toHaveTextContent(/^$/);
       expect(log).toHaveAttribute("aria-live", "polite");
       expect(log).toHaveAttribute("aria-relevant", "additions");
+      askQuestionSync();
+      const transcript = screen.getByRole("list", { name: "Conversation transcript" });
       expect(transcript).not.toHaveAttribute("aria-live");
-      fireEvent.click(screen.getByRole("button", { name: "Ask" }));
 
       const flush = (sequence: number, delta: string): void => {
         act(() => {
-          emit({
-            ...envelope(sequence),
-            type: "text",
-            id: `announcement-${sequence}`,
-            stream: "answer",
-            delta,
-            source: "assistant",
-          });
+          emit(textEvent(sequence, delta));
           vi.advanceTimersByTime(120);
         });
       };
@@ -1151,31 +1211,12 @@ describe("AskPengePage", () => {
     }
   });
 
-  it("flushes buffered text and renders typed assumptions on completion", async () => {
+  it("flushes buffered text before terminal completion", async () => {
     render(
       <AskPengePage
         authState="linked"
         modelAvailable
-        transport={createImmediateTransport([
-          {
-            ...envelope(0),
-            type: "text",
-            id: "terminal-text",
-            stream: "answer",
-            delta: "Terminal answer.",
-            source: "assistant",
-          },
-          {
-            ...envelope(1),
-            type: "completion",
-            id: "terminal-completion",
-            summary: "Synthetic answer complete.",
-            coverage: "partial",
-            freshness: "fresh",
-            finishReason: "completed",
-            assumptions: ["Synthetic timestamps are treated as current."],
-          },
-        ])}
+        transport={createImmediateTransport([textEvent(0, "Terminal answer."), completionEvent(1)])}
       />,
     );
 
@@ -1183,26 +1224,40 @@ describe("AskPengePage", () => {
     expect(screen.getByRole("log", { name: "Answer updates" })).toHaveTextContent(
       "Terminal answer.",
     );
-    await userEvent.click(screen.getByRole("button", { name: /Open evidence sheet/i }));
-    expect(screen.getByText("Assumptions and limits")).toBeInTheDocument();
-    expect(screen.getByText(/Synthetic timestamps are treated as current/)).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Conversation transcript" })).toHaveTextContent(
+      "Terminal answer.",
+    );
   });
 
   it("fails closed without starting transport or simulating GitHub linkage", () => {
-    useMediaQueryMock.mockReturnValue(false);
-    const start = vi.fn((_request: AskRequest) =>
-      createTransport([]).start({ question: "unused" }),
-    );
+    const start = vi.fn((_request: AskRequest) => createIdleTransport().start({ question: "x" }));
     const transport: AskTransport = { start };
 
     render(<AskPengePage transport={transport} />);
 
     expect(start).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "Ask" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "GitHub linking unavailable" })).toBeDisabled();
     expect(screen.getByText("EUR + DKK supported")).toBeInTheDocument();
     expect(screen.queryByText("EUR + DKK evidence")).not.toBeInTheDocument();
     expect(screen.queryByText(/DKK 1\.42M/)).not.toBeInTheDocument();
+  });
+
+  it("keeps Send disabled for an empty draft and while asking is unavailable", async () => {
+    const { rerender } = render(
+      <AskPengePage authState="linked" modelAvailable transport={createIdleTransport()} />,
+    );
+    const user = userEvent.setup();
+
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    await user.type(composer(), "   ");
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    await user.type(composer(), "Synthetic question");
+    expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+
+    rerender(<AskPengePage authState="linked" transport={createIdleTransport()} />);
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    expect(composer()).toHaveValue("   Synthetic question");
   });
 
   it("never sends a browser-selected member identity", async () => {
@@ -1215,11 +1270,9 @@ describe("AskPengePage", () => {
     };
     render(<AskPengePage authState="linked" modelAvailable transport={transport} />);
 
-    await startInjectedStream();
+    await askQuestion(userEvent.setup(), "  Which balances need review?  ");
 
-    expect(request).toEqual({
-      question: "Which balances and tax-check items need a fresh review before the next quarter?",
-    });
+    expect(request).toEqual({ question: "Which balances need review?" });
     expect(request).not.toHaveProperty("memberId");
   });
 

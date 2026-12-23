@@ -63,6 +63,11 @@ function statusResponse(
   });
 }
 
+async function askQuestion(question = "Synthetic question"): Promise<void> {
+  await userEvent.type(screen.getByRole("textbox", { name: "Ask Penge" }), question);
+  await userEvent.click(screen.getByRole("button", { name: "Send" }));
+}
+
 function asFetch(mock: ReturnType<typeof vi.fn>): FetchLike {
   return mock as unknown as FetchLike;
 }
@@ -206,12 +211,10 @@ describe("Ask Penge live client", () => {
 
     expect(await screen.findByText("GitHub Copilot SDK (local · claude-sonnet-4.6)")).toBeTruthy();
     expect(screen.getByText("Copilot SDK ready (claude-sonnet-4.6)")).toBeTruthy();
-    expect(
-      screen.getByText(/Authenticated locally as @autoditac via GitHub Copilot SDK/i),
-    ).toBeTruthy();
+    expect(screen.getByText(/Signed in locally as @autoditac/i)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /unlink github account/i })).toBeNull();
-    const askButton = screen.getByRole("button", { name: "Ask" }) as HTMLButtonElement;
-    expect(askButton.disabled).toBe(false);
+    await userEvent.type(screen.getByRole("textbox", { name: "Ask Penge" }), "Synthetic question");
+    expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
   });
 
   it("parses split CRLF and multiline data without accepting an unfinished event", () => {
@@ -1086,7 +1089,8 @@ describe("Ask Penge live page", () => {
     fireEvent.click(unlink);
     fireEvent.click(unlink);
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(screen.getByRole("button", { name: "Ask" })).toBeDisabled();
+    await userEvent.type(screen.getByRole("textbox", { name: "Ask Penge" }), "Synthetic question");
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
 
     resolveUnlink(jsonResponse({ status: "unlinked" }));
     expect(await screen.findByRole("button", { name: "Link GitHub account" })).toBeInTheDocument();
@@ -1131,7 +1135,7 @@ describe("Ask Penge live page", () => {
     render(<AskPengeLivePage configuredBaseUrl="/chat" fetchFn={asFetch(fetchMock)} />);
 
     await screen.findByText(/linked as @synthetic-user/i);
-    await userEvent.click(screen.getByRole("button", { name: "Ask" }));
+    await askQuestion();
     await userEvent.click(screen.getByRole("button", { name: "Unlink GitHub account" }));
     const expired = {
       version: "1.0",
@@ -1148,7 +1152,8 @@ describe("Ask Penge live page", () => {
 
     expect(await screen.findByText("GitHub session expired")).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(3);
-    expect(screen.getByRole("button", { name: "Ask" })).toBeDisabled();
+    await userEvent.type(screen.getByRole("textbox", { name: "Ask Penge" }), "Another question");
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
 
     resolveUnlink(jsonResponse({ status: "unlinked" }));
     expect(await screen.findByRole("button", { name: "Link GitHub account" })).toBeInTheDocument();
@@ -1174,7 +1179,7 @@ describe("Ask Penge live page", () => {
     render(<AskPengeLivePage configuredBaseUrl="/chat" fetchFn={asFetch(fetchMock)} />);
 
     await screen.findByText(/linked as @synthetic-user/i);
-    await userEvent.click(screen.getByRole("button", { name: "Ask" }));
+    await askQuestion();
 
     expect(await screen.findByText("GitHub session expired")).toBeInTheDocument();
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
@@ -1207,18 +1212,19 @@ describe("Ask Penge live page", () => {
     render(<AskPengeLivePage configuredBaseUrl="/chat" fetchFn={asFetch(fetchMock)} />);
 
     await screen.findByText(/linked as @synthetic-user/i);
-    await userEvent.click(screen.getByRole("button", { name: "Ask" }));
+    await askQuestion();
 
     expect(
       await screen.findByText("Exact Copilot Fusion model is unavailable"),
     ).toBeInTheDocument();
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
     expect(screen.getByText("Checking Ask Penge status")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Ask unavailable" })).toBeDisabled();
+    await userEvent.type(screen.getByRole("textbox", { name: "Ask Penge" }), "Another question");
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
 
     resolveRefresh?.(statusResponse({ available: false }));
     expect(await screen.findByText("Exact Copilot Fusion unavailable")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Ask unavailable" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
   });
 
   it.each([true, false])(
@@ -1243,18 +1249,17 @@ describe("Ask Penge live page", () => {
       render(<AskPengeLivePage configuredBaseUrl="/chat" fetchFn={asFetch(fetchMock)} />);
 
       await screen.findByText(/linked as @synthetic-user/i);
-      await userEvent.click(screen.getByRole("button", { name: "Ask" }));
+      await askQuestion();
       expect(await screen.findByText("Ask Penge status is unavailable")).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Ask unavailable" })).toBeDisabled();
-      expect(screen.getByRole("button", { name: "Ask" })).toBeDisabled();
+      await userEvent.type(screen.getByRole("textbox", { name: "Ask Penge" }), "Another question");
+      expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
 
       await userEvent.click(screen.getByRole("button", { name: "Retry status" }));
       if (available) {
-        await waitFor(() => expect(screen.getByRole("button", { name: "Ask" })).toBeEnabled());
+        await waitFor(() => expect(screen.getByRole("button", { name: "Send" })).toBeEnabled());
       } else {
         expect(await screen.findByText("Exact Copilot Fusion unavailable")).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Ask unavailable" })).toBeDisabled();
-        expect(screen.getByRole("button", { name: "Ask" })).toBeDisabled();
+        expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
       }
       expect(fetchMock).toHaveBeenCalledTimes(4);
     },
@@ -1298,7 +1303,7 @@ describe("Ask Penge live page", () => {
       render(<AskPengeLivePage configuredBaseUrl="/chat" fetchFn={asFetch(fetchMock)} />);
 
       await screen.findByText(/linked as @synthetic-user/i);
-      await userEvent.click(screen.getByRole("button", { name: "Ask" }));
+      await askQuestion();
 
       expect(await screen.findByText("Unsupported answer stream")).toBeInTheDocument();
       expect(screen.queryByText("Must not render")).not.toBeInTheDocument();

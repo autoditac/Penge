@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 test.beforeEach(async ({ page }) => {
   const apiPort = process.env.PENGE_E2E_API_PORT ?? "8000";
@@ -11,9 +12,21 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-test("fails closed without overflow and preserves the responsive workbench", async ({
-  page,
-}, testInfo) => {
+const QUESTION = "What is my latest household balance?";
+
+async function ask(page: Page, question = QUESTION): Promise<void> {
+  await page.getByRole("textbox", { name: "Ask Penge" }).fill(question);
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+}
+
+async function expectNoHorizontalOverflow(page: Page): Promise<void> {
+  const hasHorizontalOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth + 1,
+  );
+  expect(hasHorizontalOverflow).toBe(false);
+}
+
+test("fails closed without overflow and keeps the composer reachable", async ({ page }) => {
   const chatRequests: string[] = [];
   page.on("request", (request) => {
     if (new URL(request.url()).pathname.includes("/v1/auth/status")) {
@@ -22,37 +35,31 @@ test("fails closed without overflow and preserves the responsive workbench", asy
   });
   await page.goto("/ask");
 
-  await expect(page.getByRole("heading", { name: "Ask Penge" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Ask Penge", level: 1 })).toBeVisible();
   await expect(page.getByText("Copilot Fusion (experimental · hydrafusion)")).toBeVisible();
   await expect(page.getByText("Exact Copilot Fusion is unavailable")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Ask", exact: true })).toBeDisabled();
   await expect(page.getByText(/No request has been sent/i)).toBeVisible();
   await expect(page.getByRole("log", { name: "Answer updates" })).toHaveText("");
+  await expect(page.getByRole("list", { name: "Conversation transcript" })).toHaveCount(0);
 
-  if (testInfo.project.name === "mobile") {
-    await page.getByRole("button", { name: /Open evidence sheet/i }).click();
-    await expect(page.getByRole("region", { name: "Answer evidence sheet" })).toBeVisible();
-    await expect(page.getByText("No evidence items yet.")).toBeVisible();
-    await page.getByRole("button", { name: "Close evidence sheet" }).click();
-  } else {
-    const evidence = page.getByRole("complementary", { name: "Answer evidence" });
-    await expect(evidence).toBeVisible();
-    const formBottom = await page
-      .locator("form")
-      .evaluate((el) => el.getBoundingClientRect().bottom);
-    expect(await evidence.evaluate((el) => el.getBoundingClientRect().top)).toBeGreaterThan(
-      formBottom,
+  const composer = page.getByRole("textbox", { name: "Ask Penge" });
+  await composer.fill("Draft that must not be sent");
+  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
+  await composer.press("Enter");
+  await expect(page.getByRole("list", { name: "Conversation transcript" })).toHaveCount(0);
+
+  // The composer must not sit underneath the mobile navigation.
+  const reachable = await composer.evaluate((element) => {
+    const bounds = element.getBoundingClientRect();
+    const hit = document.elementFromPoint(
+      bounds.left + bounds.width / 2,
+      bounds.top + bounds.height / 2,
     );
-    await expect(page.getByText("EUR + DKK supported")).toBeVisible();
-    await page.getByRole("button", { name: "Collapse evidence" }).click();
-    await expect(page.getByRole("button", { name: "Expand evidence" })).toBeVisible();
-  }
-  await expect(page.getByText("EUR + DKK evidence")).toHaveCount(0);
+    return hit !== null && element.contains(hit);
+  });
+  expect(reachable).toBe(true);
 
-  const hasHorizontalOverflow = await page.evaluate(
-    () => document.documentElement.scrollWidth > window.innerWidth + 1,
-  );
-  expect(hasHorizontalOverflow).toBe(false);
+  await expectNoHorizontalOverflow(page);
   expect(chatRequests).toEqual([]);
 });
 
@@ -65,55 +72,54 @@ test("does not simulate GitHub linkage or a synthetic financial answer", async (
   await expect(page.getByText(/DKK 1\.42M/)).toHaveCount(0);
 });
 
-test("exercises the isolated synthetic stream, cancellation, evidence, and assumptions", async ({
+test("exercises the isolated synthetic stream, cancellation, tools, sources, and assumptions", async ({
   page,
-}, testInfo) => {
+}) => {
   await page.goto("/ask/e2e");
 
   await expect(page.getByText("Copilot Fusion (experimental · hydrafusion)")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Ask", exact: true })).toBeEnabled();
-  await page.getByRole("button", { name: "Ask", exact: true }).click();
-  if (testInfo.project.name === "desktop") {
-    await expect(page.getByText("Synthetic Penge report lookup")).toBeVisible();
-  }
-  await page.getByRole("button", { name: "Stop" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Ask about your household finances" }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
+
+  await ask(page);
+  const transcript = page.getByRole("list", { name: "Conversation transcript" });
+  await expect(transcript.getByText(QUESTION)).toBeVisible();
+  await expect(page.getByText("Penge is working…")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Ask Penge" })).toHaveValue("");
+
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
   await expect(page.getByText(/Answer cancelled/i)).toBeVisible();
 
-  await page.getByRole("button", { name: "Retry" }).click();
-  await expect(page.getByRole("list", { name: "Conversation transcript" })).toContainText(
-    "latest household balances",
-  );
+  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(
+    page.getByText("Answer ready with fresh evidence and bounded sources."),
+  ).toBeVisible();
+  await expect(transcript.getByText(QUESTION)).toHaveCount(1);
 
-  if (testInfo.project.name === "mobile") {
-    const openEvidence = page.getByRole("button", { name: /Open evidence sheet/i });
-    await openEvidence.focus();
-    await page.keyboard.press("Enter");
-    await expect(page.getByRole("region", { name: "Answer evidence sheet" })).toBeVisible();
-    await expect(
-      page.getByText("Answer ready with fresh evidence and bounded sources."),
-    ).toBeVisible();
-    await expect(page.getByText("Synthetic Penge report lookup")).toBeVisible();
-    await expect(page.getByText("Assumptions and limits")).toBeVisible();
-    await expect(page.getByText("Synthetic Penge net-worth report")).toBeVisible();
-    await page.getByRole("button", { name: "Close evidence sheet" }).click();
-    await expect(openEvidence).toBeFocused();
-  } else {
-    await expect(
-      page.getByText("Answer ready with fresh evidence and bounded sources."),
-    ).toBeVisible();
-    const collapse = page.getByRole("button", { name: "Collapse evidence" });
-    await collapse.focus();
-    await page.keyboard.press("Enter");
-    await expect(page.getByRole("button", { name: "Expand evidence" })).toBeFocused();
-    await page.getByRole("button", { name: "Expand evidence" }).click();
-    await expect(page.getByText("Assumptions and limits")).toBeVisible();
-    await expect(page.getByText("Synthetic Penge net-worth report")).toBeVisible();
-  }
-
-  const hasHorizontalOverflow = await page.evaluate(
-    () => document.documentElement.scrollWidth > window.innerWidth + 1,
+  // Tool calls between text segments form separate groups; they collapse once the
+  // answer is done and open from the keyboard.
+  await expect(page.getByRole("button", { name: /Used 1 evidence tool$/ })).toHaveAttribute(
+    "aria-expanded",
+    "false",
   );
-  expect(hasHorizontalOverflow).toBe(false);
+  const tools = page.getByRole("button", { name: /Used 2 evidence tools/ });
+  await expect(tools).toHaveAttribute("aria-expanded", "false");
+  await tools.focus();
+  await page.keyboard.press("Enter");
+  await expect(tools).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByText("Synthetic Penge report lookup")).toBeVisible();
+
+  const sources = page.getByRole("button", { name: /2 sources/ });
+  await expect(sources).toContainText("1 needs attention");
+  await sources.focus();
+  await page.keyboard.press("Enter");
+  await expect(sources).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByText("Synthetic Penge net-worth report")).toBeVisible();
+
+  await expect(page.getByRole("region", { name: "Assumptions and limits" })).toBeVisible();
+  await expectNoHorizontalOverflow(page);
 });
 
 test("keeps long synthetic evidence labels and status pills within their cards", async ({
@@ -123,24 +129,26 @@ test("keeps long synthetic evidence labels and status pills within their cards",
     await page.setViewportSize({ width: 960, height: 900 });
   }
   await page.goto("/ask/e2e");
-  await page.getByRole("button", { name: "Ask", exact: true }).click();
+  await ask(page);
+  await expect(
+    page.getByText("Answer ready with fresh evidence and bounded sources."),
+  ).toBeVisible();
 
-  if (testInfo.project.name === "mobile") {
-    await page.getByRole("button", { name: /Open evidence sheet/i }).click();
-  }
-  const evidence =
-    testInfo.project.name === "mobile"
-      ? page.getByRole("region", { name: "Answer evidence sheet" })
-      : page.getByRole("complementary", { name: "Answer evidence" });
-  const tool = evidence.getByText(
-    "synthetic_get_household_transaction_detail_with_long_source_identifier",
-    { exact: true },
+  await page.getByRole("button", { name: /Used 2 evidence tools/ }).click();
+  await page.getByRole("button", { name: /2 sources/ }).click();
+
+  const sources = page.getByRole("list", { name: "Answer sources" });
+  const tool = page.getByText(
+    "Synthetic get household transaction detail with long source identifier",
+    {
+      exact: true,
+    },
   );
-  const title = evidence.getByText(
+  const title = sources.getByText(
     "synthetic_get_household_transaction_detail_with_long_evidence_identifier",
     { exact: true },
   );
-  const source = evidence.getByText(
+  const source = sources.getByText(
     "synthetic_reporting_source_with_a_very_long_unbroken_identifier",
     { exact: true },
   );
@@ -152,25 +160,57 @@ test("keeps long synthetic evidence labels and status pills within their cards",
     );
   }
 
-  const cardHeaders = testInfo.project.name === "mobile" ? [tool] : [tool, title];
-  for (const text of cardHeaders) {
-    const fits = await text.evaluate((element) => {
-      const row = element.parentElement;
-      const card = row?.parentElement;
-      const pill = row?.querySelector(".MuiChip-root");
-      if (card === null || card === undefined || pill === null || pill === undefined) {
-        throw new Error("Synthetic evidence card is missing its status pill.");
-      }
-      const cardBounds = card.getBoundingClientRect();
-      const textBounds = element.getBoundingClientRect();
-      const pillBounds = pill.getBoundingClientRect();
-      return textBounds.right <= cardBounds.right && pillBounds.right <= cardBounds.right;
-    });
-    expect(fits).toBe(true);
-  }
-  expect(await evidence.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(
-    true,
+  const fits = await title.evaluate((element) => {
+    const row = element.parentElement;
+    const card = row?.parentElement;
+    const pill = row?.querySelector(".MuiChip-root");
+    if (card === null || card === undefined || pill === null || pill === undefined) {
+      throw new Error("Synthetic source card is missing its status pill.");
+    }
+    const cardBounds = card.getBoundingClientRect();
+    const textBounds = element.getBoundingClientRect();
+    const pillBounds = pill.getBoundingClientRect();
+    return textBounds.right <= cardBounds.right && pillBounds.right <= cardBounds.right;
+  });
+  expect(fits).toBe(true);
+  await expectNoHorizontalOverflow(page);
+});
+
+test("renders answer markdown safely and keeps text around a tool call apart", async ({ page }) => {
+  await page.goto("/ask/e2e?stream=markdown");
+  await ask(page, "Should I pay in cash or finance it?");
+  await expect(page.getByText("Synthetic Markdown stream finished.")).toBeVisible();
+
+  const answer = page.locator(".answerMarkdown");
+  await expect(answer).toHaveCount(2);
+  await expect(answer.first()).toHaveText("I'll check the source coverage first.");
+
+  const second = answer.nth(1);
+  await expect(second.locator("strong", { hasText: "Current liquidity" })).toBeVisible();
+  await expect(second.locator("table")).toBeVisible();
+  await expect(second.locator("tbody tr")).toHaveCount(3);
+  await expect(second.locator("th[data-align='right']")).toHaveCount(2);
+  await expect(second.locator("td[data-align='right']").first()).toHaveCSS("text-align", "right");
+  await expect(second.locator("ul > li")).toHaveCount(2);
+  await expect(second.locator("code", { hasText: "run_scenario" })).toBeVisible();
+  await expect(second).toContainText("(~5% here)");
+  await expect(second.locator("del")).toHaveCount(0);
+
+  // Hostile content is inert text, never elements.
+  await expect(second.locator("script, img, b")).toHaveCount(0);
+  await expect(second.locator("a[href^='javascript:']")).toHaveCount(0);
+  await expect(second.locator("a[href='https://example.test/docs']")).toHaveAttribute(
+    "rel",
+    "noopener noreferrer nofollow",
   );
+  await expect(second).toContainText("tracking pixel");
+  await expect(second).toContainText("<b>raw html</b>");
+  await expect(second).toContainText("Unsafe");
+  expect(
+    await page.evaluate(() => (window as unknown as { __askInjected?: boolean }).__askInjected),
+  ).toBeUndefined();
+
+  await expectNoHorizontalOverflow(page);
 });
 
 test("announces rapid synthetic chunks once each through replaced live-log nodes", async ({
@@ -196,9 +236,9 @@ test("announces rapid synthetic chunks once each through replaced live-log nodes
   const announcements = (): Promise<string[]> =>
     page.evaluate(() => (window as unknown as { askAnnouncements: string[] }).askAnnouncements);
 
-  await page.getByRole("button", { name: "Ask", exact: true }).click();
+  await ask(page, "Synthetic rapid question");
   await expect.poll(async () => (await announcements()).join("")).toBe(expected);
-  await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
 
   expect((await announcements()).length).toBeGreaterThanOrEqual(3);
   await expect(log.locator(":scope > *")).toHaveCount(1);

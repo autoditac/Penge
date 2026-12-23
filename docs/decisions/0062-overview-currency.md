@@ -1,6 +1,6 @@
 # 0062 — Focus Overview on EUR without changing the base currency model
 
-- **Status:** Proposed
+- **Status:** Superseded by [ADR-0065](0065-global-display-currency.md)
 - **Date:** 2026-12-22
 - **Deciders:** @autoditac
 - **Tags:** web

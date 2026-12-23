@@ -93,9 +93,11 @@ class AccountOverviewSnapshot(_FrozenModel):
     as_of: date
     balance_acct_ccy: Decimal
     balance_eur: Decimal | None
+    balance_dkk: Decimal | None
     comparison_as_of: date | None
     comparison_balance_acct_ccy: Decimal | None
     comparison_balance_eur: Decimal | None
+    comparison_balance_dkk: Decimal | None
 
 
 class CashflowPoint(_FrozenModel):
@@ -132,14 +134,15 @@ class CashflowSeriesResponse(_FrozenModel):
 class AllocationSlice(_FrozenModel):
     """One slice of the latest-day allocation, grouped by a dimension.
 
-    ``weight_eur`` is this slice's share of the EUR total (0..1);
-    ``None`` when the EUR total is zero or missing.
+    ``weight_eur`` and ``weight_dkk`` are this slice's share of the total in
+    that currency (0..1); ``None`` when that total is zero or missing.
     """
 
     label: str
     balance_eur: Decimal | None
     balance_dkk: Decimal | None
     weight_eur: Decimal | None
+    weight_dkk: Decimal | None
 
 
 class AllocationResponse(_FrozenModel):

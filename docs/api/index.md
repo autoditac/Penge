@@ -53,10 +53,14 @@ Database resolution follows the same rules as every other component:
 
 All series endpoints accept `since`, `until`, `account_id`, `entity_id`,
 `limit`, and `offset`; the default window is one year.
-`/net-worth/daily?group=total` preserves the legacy partial EUR sum by
-default; Overview opts into `require_complete_eur=true` so incomplete days
-are gaps. `/accounts/overview` accepts `since` and `until` and returns
+`/net-worth/daily?group=total` preserves the legacy partial EUR and DKK sums by
+default; Overview opts into `require_complete_eur=true` or
+`require_complete_dkk=true` for the selected display currency, so incomplete
+days are gaps ([ADR-0065](../decisions/0065-global-display-currency.md)).
+`/allocation/current` returns `weight_eur` and `weight_dkk`, each a share of
+the total converted to that currency. `/accounts/overview` accepts `since` and `until` and returns
 account metadata with each account's latest balance and one-month comparison
+(`balance_*` and `comparison_balance_*` in account currency, EUR and DKK)
 from the same repeatable-read database snapshot.
 
 Household income and expense reports use the isolated projection described in

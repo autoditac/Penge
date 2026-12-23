@@ -10,11 +10,13 @@ import { CategoryPicker } from "../src/components/household/CategoryPicker";
 import { CategoryManagementPanel } from "../src/components/household/CategoryManagementPanel";
 import { MerchantManagementPanel } from "../src/components/household/MerchantManagementPanel";
 import { HouseholdFilters } from "../src/components/household/HouseholdFilters";
-import { ReportingMoneyPair } from "../src/components/household/ReportingMoneyPair";
+import { ReportingAmount } from "../src/components/household/ReportingAmount";
 import { RuleManagementPanel } from "../src/components/household/RuleManagementPanel";
 import { SplitEditor } from "../src/components/household/SplitEditor";
 import { TransactionDetailPanel } from "../src/components/household/TransactionDetailPanel";
 import { TransactionReviewList } from "../src/components/household/TransactionReviewList";
+import { DisplayCurrencyProvider } from "../src/displayCurrency";
+import type { TimeframeChoice } from "../src/timeframe";
 import type {
   HouseholdCategory,
   HouseholdFilters as HouseholdFilterValues,
@@ -137,32 +139,66 @@ const syntheticMerchants: readonly HouseholdMerchant[] = [
 ];
 
 describe("HouseholdFilters", () => {
+  const filters: HouseholdFilterValues = {
+    since: "2026-04-01",
+    until: "2026-04-29",
+    granularity: "day",
+    accountIds: ["account-1"],
+    entityIds: ["member-1"],
+    categoryId: "housing",
+  };
+  const options = {
+    accounts: [{ id: "account-1", label: "Daily account" }],
+    householdMembers: [{ id: "member-1", label: "Member one" }],
+    categories: [{ id: "housing", label: "Housing" }],
+  };
+
   it("updates one filter while retaining all other selected filters", async () => {
     const user = userEvent.setup();
-    const onChange = vi.fn<(next: HouseholdFilterValues) => void>();
-    const filters: HouseholdFilterValues = {
-      since: "2026-04-01",
-      until: "2026-04-30",
-      granularity: "month",
-      accountIds: ["account-1"],
-      entityIds: ["member-1"],
-      categoryId: "housing",
-    };
+    const onChange = vi.fn<(next: HouseholdFilterValues, preset: TimeframeChoice) => void>();
 
     renderWithTheme(
       <HouseholdFilters
         value={filters}
-        options={{
-          accounts: [{ id: "account-1", label: "Daily account" }],
-          householdMembers: [{ id: "member-1", label: "Member one" }],
-          categories: [{ id: "housing", label: "Housing" }],
-        }}
+        timeframePreset="this-month"
+        options={options}
         onChange={onChange}
       />,
     );
 
     await user.click(screen.getByRole("button", { name: "Yearly" }));
-    expect(onChange).toHaveBeenCalledWith({ ...filters, granularity: "year" });
+    expect(onChange).toHaveBeenCalledWith({ ...filters, granularity: "year" }, "this-month");
+  });
+
+  it("sets the range and a matching granularity from timeframe presets", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn<(next: HouseholdFilterValues, preset: TimeframeChoice) => void>();
+
+    renderWithTheme(
+      <HouseholdFilters
+        value={filters}
+        timeframePreset="this-month"
+        options={options}
+        onChange={onChange}
+        today="2026-04-29"
+      />,
+    );
+    expect(screen.getByRole("button", { name: "This month", pressed: true })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "This year" }));
+    expect(onChange).toHaveBeenLastCalledWith(
+      { ...filters, since: "2026-01-01", until: "2026-04-29", granularity: "month" },
+      "this-year",
+    );
+
+    await user.click(screen.getByRole("button", { name: "Last month" }));
+    expect(onChange).toHaveBeenLastCalledWith(
+      { ...filters, since: "2026-03-01", until: "2026-03-31", granularity: "day" },
+      "last-month",
+    );
+
+    await user.click(screen.getByRole("button", { name: "Custom" }));
+    expect(onChange).toHaveBeenLastCalledWith(filters, "custom");
   });
 });
 
@@ -400,19 +436,35 @@ describe("SplitEditor", () => {
   });
 });
 
-describe("ReportingMoneyPair", () => {
+describe("ReportingAmount", () => {
+  const amounts = {
+    dkk: { complete: false, amount: null, knownSubtotal: "850.00" },
+    eur: { complete: true, amount: "100.00", knownSubtotal: "100.00" },
+  } as const;
+
+  it("shows only the display-currency amount", () => {
+    renderWithTheme(<ReportingAmount {...amounts} />);
+
+    expect(screen.getByText(/€100/)).toBeInTheDocument();
+    expect(screen.queryByText(/850/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/incomplete/)).not.toBeInTheDocument();
+  });
+
   it("labels incomplete FX as a known subtotal instead of showing it as a complete total", () => {
-    renderWithTheme(
-      <ReportingMoneyPair
-        dkk={{ complete: false, amount: null, knownSubtotal: "850.00" }}
-        eur={{ complete: true, amount: "100.00", knownSubtotal: "100.00" }}
-      />,
-    );
+    window.localStorage.setItem("penge-webui-display-currency", "DKK");
+    try {
+      renderWithTheme(
+        <DisplayCurrencyProvider>
+          <ReportingAmount {...amounts} />
+        </DisplayCurrencyProvider>,
+      );
+    } finally {
+      window.localStorage.clear();
+    }
 
     expect(screen.getByText("Known subtotal · DKK total incomplete")).toBeInTheDocument();
-    expect(screen.getByText(/€100/)).toBeInTheDocument();
     expect(screen.getByText(/850/)).toBeInTheDocument();
-    expect(screen.queryByText(/DKK\s+0/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/€/)).not.toBeInTheDocument();
   });
 });
 

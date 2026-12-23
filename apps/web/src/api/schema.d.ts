@@ -1013,12 +1013,16 @@ export interface components {
       as_of: string;
       /** Balance Acct Ccy */
       balance_acct_ccy: string;
+      /** Balance Dkk */
+      balance_dkk: string | null;
       /** Balance Eur */
       balance_eur: string | null;
       /** Comparison As Of */
       comparison_as_of: string | null;
       /** Comparison Balance Acct Ccy */
       comparison_balance_acct_ccy: string | null;
+      /** Comparison Balance Dkk */
+      comparison_balance_dkk: string | null;
       /** Comparison Balance Eur */
       comparison_balance_eur: string | null;
     };
@@ -1121,8 +1125,8 @@ export interface components {
      * AllocationSlice
      * @description One slice of the latest-day allocation, grouped by a dimension.
      *
-     *     ``weight_eur`` is this slice's share of the EUR total (0..1);
-     *     ``None`` when the EUR total is zero or missing.
+     *     ``weight_eur`` and ``weight_dkk`` are this slice's share of the total in
+     *     that currency (0..1); ``None`` when that total is zero or missing.
      */
     AllocationSlice: {
       /** Balance Dkk */
@@ -1131,6 +1135,8 @@ export interface components {
       balance_eur: string | null;
       /** Label */
       label: string;
+      /** Weight Dkk */
+      weight_dkk: string | null;
       /** Weight Eur */
       weight_eur: string | null;
     };
@@ -4535,6 +4541,8 @@ export interface operations {
         group?: components["schemas"]["GroupBy"];
         /** @description Require every non-zero account balance to have an EUR conversion. */
         require_complete_eur?: boolean;
+        /** @description Require every non-zero account balance to have a DKK conversion. */
+        require_complete_dkk?: boolean;
         /** @description Page size. */
         limit?: number;
         /** @description Page start offset. */

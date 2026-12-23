@@ -3,8 +3,10 @@
 import { useMemo, useState } from "react";
 import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
+import { alpha } from "@mui/material/styles";
 import Typography from "@mui/material/Typography";
 
+import { requireCompleteTotals } from "../api/client";
 import { useAccountOverview, useAllocation, useNetWorthTotal } from "../api/queries";
 import type {
   AccountOverviewSnapshot,
@@ -15,6 +17,8 @@ import type {
 import { EChart } from "../components/EChart";
 import type { EChartOption } from "../components/EChart";
 import { LineIcon } from "../components/LineIcon";
+import { TimeframeSelector } from "../components/TimeframeSelector";
+import { useDisplayCurrency } from "../displayCurrency";
 import {
   EmptyState,
   ErrorState,
@@ -35,21 +39,30 @@ import {
   parseDecimal,
 } from "../money";
 import type { Currency } from "../money";
+import {
+  kindGroupAllocationSlices,
+  overviewKindGroup,
+  overviewKindGroupColor,
+  overviewKindGroupLabel,
+  sortAccountsByKindGroup,
+} from "../overviewGroups";
+import type { OverviewKindGroup } from "../overviewGroups";
 import { useThemeMode } from "../theme";
 import { paletteTokens } from "../theme/tokens";
 import type { ColorTokens } from "../theme/tokens";
+import { describeTimeframe, presetTimeframe, timeframeToday } from "../timeframe";
+import type { Timeframe, TimeframePreset } from "../timeframe";
 import {
   accountBalanceSnapshots,
   allocationData,
   allocationSlices,
-  calendarMonthsAgo,
   latestNetWorth,
   netWorthSeries,
   periodChange,
 } from "../transforms";
 import type {
   AccountBalanceSnapshot,
-  AccountDisplayCurrency,
+  AccountDisplayMode,
   ColoredAllocationDatum,
 } from "../transforms";
 
@@ -81,13 +94,26 @@ const calendarDateFormat = new Intl.DateTimeFormat("en-DK", {
   dateStyle: "medium",
   timeZone: "UTC",
 });
-const netWorthAxisFormat = new Intl.NumberFormat("en-DK", {
-  style: "currency",
-  currency: "EUR",
-  notation: "compact",
-  minimumFractionDigits: 0,
-  maximumFractionDigits: 2,
-});
+const netWorthAxisFormats: Record<Currency, Intl.NumberFormat> = {
+  EUR: new Intl.NumberFormat("en-DK", {
+    style: "currency",
+    currency: "EUR",
+    notation: "compact",
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  }),
+  DKK: new Intl.NumberFormat("en-DK", {
+    style: "currency",
+    currency: "DKK",
+    notation: "compact",
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  }),
+};
+
+function convertedBalance(point: NetWorthTotalPoint, currency: Currency): number | null {
+  return parseDecimal(currency === "EUR" ? point.balance_eur : point.balance_dkk);
+}
 
 function formatCalendarDate(value: string): string {
   return calendarDateFormat.format(new Date(`${value}T00:00:00Z`));
@@ -104,14 +130,47 @@ export function OverviewPage(): React.JSX.Element {
   );
 }
 
-const NET_WORTH_WINDOW_MONTHS = 3;
+const netWorthPresets: readonly TimeframePreset[] = [
+  "last-3-months",
+  "this-month",
+  "last-month",
+  "this-year",
+];
 
 function NetWorthSection(): React.JSX.Element {
-  const today = isoDate(new Date());
+  const currency = useDisplayCurrency();
+  const [timeframe, setTimeframe] = useState<Timeframe>(() =>
+    presetTimeframe("last-3-months", timeframeToday()),
+  );
+
+  return (
+    <Panel
+      title="Household net worth"
+      actions={
+        <TimeframeSelector
+          value={timeframe}
+          presets={netWorthPresets}
+          onChange={setTimeframe}
+          ariaLabel="Net worth timeframe"
+        />
+      }
+    >
+      <NetWorthBody timeframe={timeframe} currency={currency} />
+    </Panel>
+  );
+}
+
+function NetWorthBody({
+  timeframe,
+  currency,
+}: {
+  readonly timeframe: Timeframe;
+  readonly currency: Currency;
+}): React.JSX.Element {
   const netWorth = useNetWorthTotal({
-    since: calendarMonthsAgo(today, NET_WORTH_WINDOW_MONTHS),
-    until: today,
-    require_complete_eur: true,
+    since: timeframe.since,
+    until: timeframe.until,
+    ...requireCompleteTotals(currency),
   });
   const { theme } = useThemeMode();
 
@@ -129,40 +188,31 @@ function NetWorthSection(): React.JSX.Element {
       />
     );
   }
-  const latest = latestNetWorth(netWorth.data.points);
-  if (latest === null) {
+  // Demo data is a fixed history that ignores the query's date filters.
+  const points = netWorth.data.points.filter(
+    (point) => point.as_of >= timeframe.since && point.as_of <= timeframe.until,
+  );
+  if (latestNetWorth(points) === null) {
     return <EmptyState label="net-worth history" />;
   }
-
-  // Demo data is a fixed history, independent of the live query's date filters.
-  const since = calendarMonthsAgo(latest.as_of, NET_WORTH_WINDOW_MONTHS);
-  const points = netWorth.data.points.filter((point) => point.as_of >= since);
-  const option = buildNetWorthOption(points, paletteTokens[theme]);
+  const option = buildNetWorthOption(points, paletteTokens[theme], currency);
 
   return (
-    <Panel
-      title="Household net worth"
-      actions={
-        <Typography variant="body2" color="text.secondary">
-          Last {NET_WORTH_WINDOW_MONTHS} months
-        </Typography>
-      }
-    >
-      <Stack spacing={2}>
-        <NetWorthSummary points={points} />
-        <EChart
-          option={option}
-          height={200}
-          ariaLabel={`Household net worth in EUR over the last ${NET_WORTH_WINDOW_MONTHS} months`}
-        />
-      </Stack>
-    </Panel>
+    <Stack spacing={2}>
+      <NetWorthSummary points={points} currency={currency} />
+      <EChart
+        option={option}
+        height={200}
+        ariaLabel={`Household net worth in ${currency}, ${describeTimeframe(timeframe)}`}
+      />
+    </Stack>
   );
 }
 
 export function buildNetWorthOption(
   points: readonly NetWorthTotalPoint[],
   tokens: ColorTokens,
+  currency: Currency,
 ): EChartOption {
   return {
     color: [tokens.chart[0]],
@@ -179,13 +229,13 @@ export function buildNetWorthOption(
       scale: true,
       axisLabel: {
         color: tokens.textMuted,
-        formatter: (value: number) => netWorthAxisFormat.format(value),
+        formatter: (value: number) => netWorthAxisFormats[currency].format(value),
       },
       splitLine: { lineStyle: { color: tokens.border, opacity: 0.55 } },
     },
     series: [
       {
-        name: "Net worth (EUR)",
+        name: `Net worth (${currency})`,
         type: "line",
         showSymbol: false,
         connectNulls: false,
@@ -194,19 +244,21 @@ export function buildNetWorthOption(
           symbolSize: 8,
           label: { show: false },
           data: points.flatMap((point, index) => {
-            const value = parseDecimal(point.balance_eur);
+            const value = convertedBalance(point, currency);
             const previous = points[index - 1];
             const next = points[index + 1];
             return value !== null &&
-              (previous === undefined || parseDecimal(previous.balance_eur) === null) &&
-              (next === undefined || parseDecimal(next.balance_eur) === null)
+              (previous === undefined || convertedBalance(previous, currency) === null) &&
+              (next === undefined || convertedBalance(next, currency) === null)
               ? [{ name: point.as_of, coord: [point.as_of, value] }]
               : [];
           }),
         },
         lineStyle: { width: 2 },
-        data: points.map((point) => [point.as_of, parseDecimal(point.balance_eur)]),
-        tooltip: { valueFormatter: (value) => formatMoney(parseDecimal(String(value)), "EUR") },
+        data: points.map((point) => [point.as_of, convertedBalance(point, currency)]),
+        tooltip: {
+          valueFormatter: (value) => formatMoney(parseDecimal(String(value)), currency),
+        },
       },
     ],
   };
@@ -214,12 +266,17 @@ export function buildNetWorthOption(
 
 export function NetWorthSummary({
   points,
+  currency,
 }: {
   readonly points: readonly NetWorthTotalPoint[];
+  readonly currency: Currency;
 }): React.JSX.Element {
-  const balance = parseDecimal(latestNetWorth(points)?.balance_eur ?? null);
-  const lastIncomplete = points.findLastIndex((point) => parseDecimal(point.balance_eur) === null);
-  const series = netWorthSeries(points.slice(lastIncomplete + 1), "EUR");
+  const latest = latestNetWorth(points);
+  const balance = latest === null ? null : convertedBalance(latest, currency);
+  const lastIncomplete = points.findLastIndex(
+    (point) => convertedBalance(point, currency) === null,
+  );
+  const series = netWorthSeries(points.slice(lastIncomplete + 1), currency);
   const change = balance === null || series.length < 2 ? null : periodChange(series);
   const since = series[0]?.[0] ?? null;
 
@@ -227,7 +284,7 @@ export function NetWorthSummary({
     <Box>
       <Box component="dl" sx={{ m: 0 }}>
         <Box component="dt" sx={visuallyHidden}>
-          Net worth in EUR
+          Net worth in {currency}
         </Box>
         <Box
           component="dd"
@@ -240,7 +297,7 @@ export function NetWorthSummary({
             fontVariantNumeric: "tabular-nums",
           }}
         >
-          {formatMoney(balance, "EUR")}
+          {formatMoney(balance, currency)}
         </Box>
       </Box>
       <Box component="p" sx={{ m: 0, mt: 0.75, color: "text.secondary" }}>
@@ -268,6 +325,7 @@ export function NetWorthSummary({
 }
 
 export function AllocationSection(): React.JSX.Element {
+  const currency = useDisplayCurrency();
   const [dimension, setDimension] = useState<AllocationDimension>("kind");
   const allocation = useAllocation(dimension);
 
@@ -283,7 +341,7 @@ export function AllocationSection(): React.JSX.Element {
         />
       }
     >
-      <AllocationBody dimension={dimension} state={allocation} />
+      <AllocationBody dimension={dimension} state={allocation} currency={currency} />
     </Panel>
   );
 }
@@ -291,9 +349,11 @@ export function AllocationSection(): React.JSX.Element {
 function AllocationBody({
   dimension,
   state,
+  currency,
 }: {
   readonly dimension: AllocationDimension;
   readonly state: ReturnType<typeof useAllocation>;
+  readonly currency: Currency;
 }): React.JSX.Element {
   // Subscribing to the theme mode re-renders swatches and slices on toggle;
   // reading CSS variables during render would leave them one toggle behind.
@@ -313,24 +373,32 @@ function AllocationBody({
     );
   }
 
-  const data = allocationData(state.data.slices);
+  const data = allocationData(state.data.slices, currency);
   if (data.length === 0) {
     return <EmptyState label="allocation" />;
   }
 
+  const palette = paletteTokens[theme].chart;
   return (
     <AllocationDonut
       dimension={dimension}
-      slices={allocationSlices(data, paletteTokens[theme].chart)}
+      currency={currency}
+      slices={
+        dimension === "kind"
+          ? kindGroupAllocationSlices(data, palette)
+          : allocationSlices(data, palette)
+      }
     />
   );
 }
 
 export function AllocationDonut({
   dimension,
+  currency,
   slices,
 }: {
   readonly dimension: AllocationDimension;
+  readonly currency: Currency;
   readonly slices: readonly ColoredAllocationDatum[];
 }): React.JSX.Element {
   const total = slices.reduce((sum, slice) => sum + slice.value, 0);
@@ -365,7 +433,7 @@ export function AllocationDonut({
         <EChart
           option={option}
           height={156}
-          ariaLabel={`Allocation by ${dimensionLabels[dimension]} (EUR leg)`}
+          ariaLabel={`Allocation by ${dimensionLabels[dimension]} (${currency})`}
         />
         <Box
           aria-hidden="true"
@@ -382,11 +450,13 @@ export function AllocationDonut({
           <Typography sx={{ fontWeight: 600, fontSize: "1.125rem", lineHeight: 1.1 }}>
             {formatCompact(total)}
           </Typography>
-          <Typography sx={{ color: "text.secondary", fontSize: "0.75rem" }}>EUR TOTAL</Typography>
+          <Typography sx={{ color: "text.secondary", fontSize: "0.75rem" }}>
+            {currency} TOTAL
+          </Typography>
         </Box>
       </Box>
       <Typography variant="caption" color="text.secondary">
-        Total and shares include only balances with an EUR conversion.
+        Total and shares include only balances converted to {currency}.
       </Typography>
       <TableScroll>
         <table className="dataTable" style={{ marginTop: 0 }}>
@@ -394,7 +464,7 @@ export function AllocationDonut({
             <tr>
               <th scope="col">{dimensionLabels[dimension]}</th>
               <th scope="col" className="num">
-                Balance (EUR)
+                Balance ({currency})
               </th>
               <th scope="col" className="num">
                 Share
@@ -461,18 +531,16 @@ function AccountsSection(): React.JSX.Element {
   return <AccountOverview accounts={overview.data.accounts} snapshots={overview.data.snapshots} />;
 }
 
-const accountCurrencyKey = "penge-webui-overview-account-currency";
-const accountCurrencyOptions: readonly SegmentedOption<AccountDisplayCurrency>[] = [
-  { value: "EUR", label: "EUR" },
-  { value: "account", label: "Account currency" },
-];
+// Older builds stored "EUR" for converted balances; anything but "account"
+// now means the global display currency.
+const accountDisplayModeKey = "penge-webui-overview-account-currency";
 
-function readAccountCurrency(): AccountDisplayCurrency {
+function readAccountDisplayMode(): AccountDisplayMode {
   try {
-    return window.localStorage.getItem(accountCurrencyKey) === "account" ? "account" : "EUR";
+    return window.localStorage.getItem(accountDisplayModeKey) === "account" ? "account" : "display";
   } catch (error) {
     if (!(error instanceof DOMException)) throw error;
-    return "EUR";
+    return "display";
   }
 }
 
@@ -594,17 +662,26 @@ export function AccountOverview({
   accounts,
   snapshots: accountSnapshots,
 }: AccountOverviewProps): React.JSX.Element {
-  const [currency, setCurrency] = useState(readAccountCurrency);
+  const displayCurrency = useDisplayCurrency();
+  const { theme } = useThemeMode();
+  const [mode, setMode] = useState(readAccountDisplayMode);
   const [saveFailed, setSaveFailed] = useState(false);
   const snapshots = useMemo(
-    () => accountBalanceSnapshots(accountSnapshots, currency),
-    [accountSnapshots, currency],
+    () => accountBalanceSnapshots(accountSnapshots, mode, displayCurrency),
+    [accountSnapshots, mode, displayCurrency],
   );
+  const orderedAccounts = useMemo(() => sortAccountsByKindGroup(accounts), [accounts]);
+  // A faint wash of the group's donut colour; dark mode needs a touch more to register.
+  const tintOpacity = theme === "dark" ? 0.08 : 0.07;
+  const modeOptions: readonly SegmentedOption<AccountDisplayMode>[] = [
+    { value: "display", label: displayCurrency },
+    { value: "account", label: "Account currency" },
+  ];
 
-  function changeCurrency(next: AccountDisplayCurrency): void {
-    setCurrency(next);
+  function changeMode(next: AccountDisplayMode): void {
+    setMode(next);
     try {
-      window.localStorage.setItem(accountCurrencyKey, next);
+      window.localStorage.setItem(accountDisplayModeKey, next);
       setSaveFailed(false);
     } catch (error) {
       if (!(error instanceof DOMException)) throw error;
@@ -618,9 +695,9 @@ export function AccountOverview({
       actions={
         <SegmentedControl
           ariaLabel="Account balance display"
-          options={accountCurrencyOptions}
-          value={currency}
-          onChange={changeCurrency}
+          options={modeOptions}
+          value={mode}
+          onChange={changeMode}
         />
       }
     >
@@ -658,14 +735,19 @@ export function AccountOverview({
         aria-label="Tracked accounts"
         sx={{ listStyle: "none", m: 0, p: 0 }}
       >
-        {accounts.map((account) => (
-          <AccountRow
-            key={account.account_id}
-            account={account}
-            currencyCode={currency === "account" ? account.currency : "EUR"}
-            snapshot={snapshots.get(account.account_id)}
-          />
-        ))}
+        {orderedAccounts.map((account) => {
+          const group = overviewKindGroup(account.reporting_kind);
+          return (
+            <AccountRow
+              key={account.account_id}
+              account={account}
+              group={group}
+              tint={alpha(overviewKindGroupColor(group, paletteTokens[theme].chart), tintOpacity)}
+              currencyCode={mode === "account" ? account.currency : displayCurrency}
+              snapshot={snapshots.get(account.account_id)}
+            />
+          );
+        })}
       </Box>
     </Panel>
   );
@@ -675,10 +757,14 @@ export function AccountOverview({
  * disclosure so the list scans as names and balances first. */
 function AccountRow({
   account,
+  group,
+  tint,
   currencyCode,
   snapshot,
 }: {
   readonly account: AccountSummary;
+  readonly group: OverviewKindGroup;
+  readonly tint: string;
   readonly currencyCode: string;
   readonly snapshot: AccountBalanceSnapshot | undefined;
 }): React.JSX.Element {
@@ -689,7 +775,13 @@ function AccountRow({
   return (
     <Box
       component="li"
-      sx={{ borderBottom: "1px solid", borderColor: "divider", "&:last-of-type": { border: 0 } }}
+      data-kind-group={group}
+      sx={{
+        bgcolor: tint,
+        borderBottom: "1px solid",
+        borderColor: "divider",
+        "&:last-of-type": { border: 0 },
+      }}
     >
       <Box component="details" sx={{ "&[open] .accountChevron": { transform: "rotate(90deg)" } }}>
         {/* <summary> only permits phrasing content, so every inner box is a span. */}
@@ -716,6 +808,9 @@ function AccountRow({
           }}
         >
           <Box component="span" sx={{ minWidth: 0 }}>
+            <Box component="span" sx={visuallyHidden}>
+              {overviewKindGroupLabel(group)}:{" "}
+            </Box>
             <Box component="span" title={account.name} sx={{ ...ellipsis, fontWeight: 600 }}>
               {account.name}
             </Box>

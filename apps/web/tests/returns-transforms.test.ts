@@ -46,7 +46,13 @@ describe("twrIndexSeries", () => {
     const series = twrIndexSeries(
       [
         point({ as_of: "2026-01-01", return_factor_eur: "1.1000000000" }),
-        point({ as_of: "2026-01-02", return_factor_eur: null }),
+        point({
+          as_of: "2026-01-02",
+          begin_mv_eur: "0.0000",
+          end_mv_eur: "0.0000",
+          net_flow_eur: "0.0000",
+          return_factor_eur: null,
+        }),
         point({ as_of: "2026-01-03", return_factor_eur: "1.1000000000" }),
       ],
       "EUR",
@@ -82,6 +88,28 @@ describe("twrIndexSeries", () => {
       ["2026-01-02", null],
       ["2026-01-03", null],
     ]);
+  });
+
+  it("marks the index unavailable when the selected valuations lack conversion", () => {
+    const known = {
+      begin_mv_eur: "1000.0000",
+      end_mv_eur: "1010.0000",
+      net_flow_eur: "0.0000",
+      return_factor_eur: "1.0100000000",
+    };
+    const points = [
+      point({ ...known, as_of: "2026-01-01", return_factor_dkk: "1.0100000000" }),
+      // EUR is known; the DKK valuations of this and later days are missing.
+      point({ ...known, as_of: "2026-01-02" }),
+      point({ ...known, as_of: "2026-01-03" }),
+    ];
+
+    expect(twrIndexSeries(points, "DKK")).toEqual([
+      ["2026-01-01", 101],
+      ["2026-01-02", null],
+      ["2026-01-03", null],
+    ]);
+    expect(twrIndexSeries(points, "EUR").every(([, value]) => value !== null)).toBe(true);
   });
 
   it("reads the DKK leg when asked", () => {
@@ -232,21 +260,40 @@ describe("feeDragByYear", () => {
       { account_id: "a1", year: 2025, fees_eur: "30.0000", fees_dkk: "223.8000" },
       { account_id: "a2", year: 2025, fees_eur: "25.0000", fees_dkk: "186.5000" },
     ];
-    const result = feeDragByYear(rows, netWorth);
+    const result = feeDragByYear(rows, netWorth, "EUR");
     expect(result).toHaveLength(1);
     expect(result[0]?.year).toBe(2025);
-    expect(result[0]?.feesEur).toBeCloseTo(55, 8);
-    expect(result[0]?.feesDkk).toBeCloseTo(410.3, 8);
+    expect(result[0]?.fees).toBeCloseTo(55, 8);
     // average net worth = 11000 EUR → 55 / 11000 = 0.5%
     expect(result[0]?.dragShare).toBeCloseTo(0.005, 8);
+
+    const dkk = feeDragByYear(rows, netWorth, "DKK");
+    expect(dkk[0]?.fees).toBeCloseTo(410.3, 8);
+    // average net worth = 82060 DKK → 410.3 / 82060 = 0.5%
+    expect(dkk[0]?.dragShare).toBeCloseTo(0.005, 8);
   });
 
   it("returns null drag when the year has no net-worth observations", () => {
     const rows: FeeYearRow[] = [
       { account_id: "a1", year: 2020, fees_eur: "10.0000", fees_dkk: "74.6000" },
     ];
-    const result = feeDragByYear(rows, netWorth);
+    const result = feeDragByYear(rows, netWorth, "EUR");
     expect(result[0]?.dragShare).toBeNull();
+  });
+
+  it("leaves a year's fees and drag unknown when any fee lacks the selected conversion", () => {
+    const rows: FeeYearRow[] = [
+      { account_id: "a1", year: 2025, fees_eur: "30.0000", fees_dkk: "223.8000" },
+      { account_id: "a2", year: 2025, fees_eur: "25.0000", fees_dkk: null },
+    ];
+    expect(feeDragByYear(rows, netWorth, "DKK")).toEqual([
+      { year: 2025, fees: null, dragShare: null },
+    ]);
+    // A later converted row must not turn an unknown sum back into a number.
+    expect(feeDragByYear([...rows].reverse(), netWorth, "DKK")).toEqual([
+      { year: 2025, fees: null, dragShare: null },
+    ]);
+    expect(feeDragByYear(rows, netWorth, "EUR")[0]?.fees).toBeCloseTo(55, 8);
   });
 
   it("sorts rows by year ascending", () => {
@@ -254,6 +301,6 @@ describe("feeDragByYear", () => {
       { account_id: "a1", year: 2026, fees_eur: "1.0000", fees_dkk: null },
       { account_id: "a1", year: 2024, fees_eur: "2.0000", fees_dkk: null },
     ];
-    expect(feeDragByYear(rows, netWorth).map((row) => row.year)).toEqual([2024, 2026]);
+    expect(feeDragByYear(rows, netWorth, "EUR").map((row) => row.year)).toEqual([2024, 2026]);
   });
 });

@@ -85,6 +85,7 @@ export const apiBaseUrl: string = resolveApiBaseUrl(import.meta.env.VITE_PENGE_A
 export const demoMode: boolean = import.meta.env.VITE_PENGE_DEMO === "true";
 
 export type SeriesParams = {
+  readonly require_complete_dkk?: boolean;
   readonly require_complete_eur?: boolean;
   readonly since?: string;
   readonly until?: string;
@@ -92,6 +93,48 @@ export type SeriesParams = {
 };
 
 export type QueryValue = boolean | string | number | readonly string[] | undefined;
+
+/** Request complete daily totals in the given currency: days where any
+ * non-zero balance lacks that conversion come back as gaps (ADR-0065). */
+export function requireCompleteTotals(
+  currency: "EUR" | "DKK",
+): Pick<SeriesParams, "require_complete_eur" | "require_complete_dkk"> {
+  return currency === "EUR" ? { require_complete_eur: true } : { require_complete_dkk: true };
+}
+
+// Mirrors the API's MAX_LIMIT; used as the page size when callers set none.
+const maxPageSize = 10_000;
+
+type PagedSeries = {
+  readonly points: readonly unknown[];
+  readonly limit: number;
+  readonly offset: number;
+  readonly total: number;
+};
+
+/** Fetch every page of an offset-paginated series, so a long window is never
+ * silently cut at the first page. */
+async function getAllPages<T extends PagedSeries>(
+  path: string,
+  params: Readonly<Record<string, QueryValue>>,
+  schema: ZodType<T>,
+  label: string,
+): Promise<T> {
+  const limit = typeof params.limit === "number" ? params.limit : maxPageSize;
+  let page = await getJson(path, { ...params, limit, offset: 0 }, schema);
+  const points: T["points"][number][] = [...page.points];
+  while (points.length < page.total) {
+    page = await getJson(path, { ...params, limit, offset: points.length }, schema);
+    if (page.points.length === 0) {
+      throw new PengeApiError(
+        "api_invalid_pagination",
+        `Penge API returned an empty ${label} page at offset ${points.length} of ${page.total}.`,
+      );
+    }
+    points.push(...page.points);
+  }
+  return { ...page, limit, offset: 0, points, total: points.length };
+}
 
 export async function getJson<T>(
   path: string,
@@ -205,46 +248,26 @@ export function fetchAllocation(by: AllocationDimension): Promise<AllocationResp
 }
 
 export function fetchNetWorthTotal(params: SeriesParams): Promise<NetWorthTotalSeriesResponse> {
-  return getJson(
+  return getAllPages(
     "/net-worth/daily",
     { group: "total", ...params },
     netWorthTotalSeriesResponseSchema,
+    "net-worth total",
   );
 }
 
-export function fetchNetWorthByAccount(params: SeriesParams): Promise<NetWorthSeriesResponse> {
-  return getJson("/net-worth/daily", { group: "account", ...params }, netWorthSeriesResponseSchema);
-}
-
 /** Fetch every account-level point, following the API's offset pagination. */
-export async function fetchAllNetWorthByAccount(
-  params: SeriesParams,
-): Promise<NetWorthSeriesResponse> {
-  const limit = params.limit ?? 10_000;
-  const points: NetWorthSeriesResponse["points"] = [];
-  let total = 0;
-
-  do {
-    const page = await getJson(
-      "/net-worth/daily",
-      { group: "account", ...params, limit, offset: points.length },
-      netWorthSeriesResponseSchema,
-    );
-    total = page.total;
-    if (page.points.length === 0 && points.length < total) {
-      throw new PengeApiError(
-        "api_invalid_pagination",
-        `Penge API returned an empty account-history page at offset ${points.length} of ${total}.`,
-      );
-    }
-    points.push(...page.points);
-  } while (points.length < total);
-
-  return { limit, offset: 0, points, total };
+export function fetchAllNetWorthByAccount(params: SeriesParams): Promise<NetWorthSeriesResponse> {
+  return getAllPages(
+    "/net-worth/daily",
+    { group: "account", ...params },
+    netWorthSeriesResponseSchema,
+    "account-history",
+  );
 }
 
 export function fetchCashflowDaily(params: SeriesParams): Promise<CashflowSeriesResponse> {
-  return getJson("/cashflow/daily", { ...params }, cashflowSeriesResponseSchema);
+  return getAllPages("/cashflow/daily", { ...params }, cashflowSeriesResponseSchema, "cashflow");
 }
 
 export function fetchFreshness(): Promise<FreshnessResponse> {
@@ -267,11 +290,10 @@ export function triggerMetaRefresh(): Promise<MetaRefreshResponse> {
 export type ReturnsParams = SeriesParams & {
   readonly scope?: ReturnsScope;
   readonly scopeKey?: string;
-  readonly offset?: number;
 };
 
 export function fetchReturnsDaily(params: ReturnsParams): Promise<ReturnsSeriesResponse> {
-  return getJson(
+  return getAllPages(
     "/returns/daily",
     {
       scope: params.scope,
@@ -279,9 +301,9 @@ export function fetchReturnsDaily(params: ReturnsParams): Promise<ReturnsSeriesR
       since: params.since,
       until: params.until,
       limit: params.limit,
-      offset: params.offset,
     },
     returnsSeriesResponseSchema,
+    "returns",
   );
 }
 
@@ -301,10 +323,11 @@ export function fetchBenchmarkDaily(
   instrumentId: string,
   params: SeriesParams,
 ): Promise<BenchmarkSeriesResponse> {
-  return getJson(
+  return getAllPages(
     "/benchmarks/daily",
     { instrument_id: instrumentId, ...params },
     benchmarkSeriesResponseSchema,
+    "benchmark",
   );
 }
 

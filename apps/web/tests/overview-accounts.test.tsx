@@ -1,12 +1,16 @@
 /** Responsive tracked-account balance presentation.
  * @vitest-environment jsdom
  */
+import { alpha } from "@mui/material/styles";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { AccountSummary, NetWorthPoint } from "../src/api/schemas";
+import { DisplayCurrencyProvider } from "../src/displayCurrency";
 import { formatMoney, formatSignedMoney } from "../src/money";
+import { overviewKindGroupColor } from "../src/overviewGroups";
+import { paletteTokens } from "../src/theme/tokens";
 import { accountOverviewSnapshots } from "../src/transforms";
 import { renderWithTheme } from "./test-utils";
 
@@ -116,6 +120,99 @@ describe("AccountOverview", () => {
     await user.click(screen.getByRole("button", { name: "Account currency" }));
     expect(screen.getByRole("status")).toHaveTextContent("could not save");
     expect(screen.getAllByRole("listitem")[1]?.textContent).toContain(formatMoney(50000, "DKK"));
+  });
+
+  it("shows converted balances and changes in DKK when DKK is the display currency", () => {
+    window.localStorage.setItem("penge-webui-display-currency", "DKK");
+    const history = [
+      { ...point("cash", "2026-02-28", "1000", "1000"), balance_dkk: "7460" },
+      { ...point("cash", "2026-03-31", "1250", "1250"), balance_dkk: "9325" },
+      point("depot", "2026-03-31", "50000", "6700"),
+    ];
+    renderWithTheme(
+      <DisplayCurrencyProvider>
+        <AccountOverview accounts={accounts} snapshots={accountOverviewSnapshots(history)} />
+      </DisplayCurrencyProvider>,
+    );
+
+    expect(screen.getByRole("button", { name: "DKK", pressed: true })).toBeInTheDocument();
+    const [cash, depot] = screen.getAllByRole("listitem");
+    expect(cash?.textContent).toContain(formatMoney(9325, "DKK"));
+    expect(cash?.textContent).toContain(formatSignedMoney(1865, "DKK"));
+    expect(cash?.textContent).not.toContain(formatMoney(1250, "EUR"));
+    // No DKK conversion: the native DKK balance is not substituted.
+    expect(depot?.textContent).toContain("—");
+  });
+
+  it("sorts rows by Overview kind group and tints each group in its donut colour", () => {
+    const grouped: readonly AccountSummary[] = [
+      {
+        ...accounts[1]!,
+        account_id: "livrente",
+        name: "Livrente",
+        kind: "livrente",
+        reporting_kind: "livrente",
+      },
+      {
+        ...accounts[1]!,
+        account_id: "house",
+        name: "House",
+        kind: "real_estate",
+        reporting_kind: "real_estate",
+      },
+      {
+        ...accounts[1]!,
+        account_id: "ask",
+        name: "ASK",
+        kind: "aktiesparekonto",
+        reporting_kind: "aktiesparekonto",
+      },
+      {
+        ...accounts[0]!,
+        account_id: "giro",
+        name: "Giro",
+        kind: "checking",
+        reporting_kind: "checking",
+      },
+      {
+        ...accounts[1]!,
+        account_id: "rate",
+        name: "Rate",
+        kind: "ratepension",
+        reporting_kind: "ratepension",
+      },
+      {
+        ...accounts[0]!,
+        account_id: "save",
+        name: "Save",
+        kind: "opsparingskonto",
+        reporting_kind: "savings",
+      },
+    ];
+    renderWithTheme(<AccountOverview accounts={grouped} snapshots={[]} />);
+
+    const rows = screen.getAllByRole("listitem");
+    expect(rows.map((row) => row.querySelector("summary span span[title]")?.textContent)).toEqual([
+      "Giro",
+      "Save",
+      "ASK",
+      "Livrente",
+      "Rate",
+      "House",
+    ]);
+    expect(rows.map((row) => row.dataset.kindGroup)).toEqual([
+      "cash",
+      "cash",
+      "investment-funds",
+      "private-pension",
+      "private-pension",
+      "real-estate",
+    ]);
+    const tint = alpha(overviewKindGroupColor("private-pension", paletteTokens.dark.chart), 0.08);
+    expect(rows[3]).toHaveStyle({ backgroundColor: tint });
+    expect(rows[4]).toHaveStyle({ backgroundColor: tint });
+    expect(rows[0]).not.toHaveStyle({ backgroundColor: tint });
+    expect(within(rows[3]!).getByText(/^Private pension:/)).toBeInTheDocument();
   });
 
   it("shows the original source kind on account-specific rows", () => {

@@ -51,12 +51,13 @@ class TestNetWorth:
             limit: int,
             offset: int,
             require_complete_eur: bool = False,
+            require_complete_dkk: bool = False,
         ) -> tuple[list[dict[str, object]], int]:
             return [
                 {
                     "as_of": date(2026, 6, 1),
                     "balance_eur": (None if require_complete_eur else Decimal("100.0000")),
-                    "balance_dkk": Decimal("746.0000"),
+                    "balance_dkk": (None if require_complete_dkk else Decimal("746.0000")),
                 }
             ], 1
 
@@ -73,6 +74,20 @@ class TestNetWorth:
 
         assert body["points"] == [
             {"as_of": "2026-06-01", "balance_eur": None, "balance_dkk": "746.0000"}
+        ]
+
+        dkk_body = client.get(
+            "/net-worth/daily",
+            params={
+                "since": "2026-06-01",
+                "until": "2026-06-01",
+                "group": "total",
+                "require_complete_dkk": "true",
+            },
+        ).json()
+
+        assert dkk_body["points"] == [
+            {"as_of": "2026-06-01", "balance_eur": "100.0000", "balance_dkk": None}
         ]
 
     def test_complete_eur_coverage_is_opt_in(self, client: TestClient) -> None:
@@ -189,6 +204,14 @@ class TestAllocation:
         total_weight = sum(float(entry["weight_eur"]) for entry in body["slices"])
         assert abs(total_weight - 1.0) < 1e-9
 
+    def test_dkk_weights_use_the_dkk_total(self, client: TestClient) -> None:
+        body = client.get("/allocation/current").json()
+        dkk_total = sum(Decimal(entry["balance_dkk"]) for entry in body["slices"])
+        by_label = {entry["label"]: entry for entry in body["slices"]}
+
+        assert by_label["savings"]["weight_dkk"] == str(Decimal("2424.5000") / dkk_total)
+        assert abs(sum(float(entry["weight_dkk"]) for entry in body["slices"]) - 1.0) < 1e-9
+
     def test_group_by_entity(self, client: TestClient) -> None:
         body = client.get("/allocation/current", params={"by": "entity"}).json()
         labels = {entry["label"] for entry in body["slices"]}
@@ -271,7 +294,9 @@ class TestAccounts:
         assert depot["iban_masked"].endswith("6243")
         assert snapshot["as_of"] == "2026-06-02"
         assert snapshot["balance_acct_ccy"] == "1010.0000"
+        assert snapshot["balance_dkk"] == "7534.6000"
         assert snapshot["comparison_as_of"] == "2026-05-02"
+        assert snapshot["comparison_balance_dkk"] == "7460.0000"
         assert "DK5000400440116243" not in response.text
 
 

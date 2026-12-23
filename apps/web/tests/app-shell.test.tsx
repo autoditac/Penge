@@ -2,11 +2,12 @@
  * @vitest-environment jsdom
  */
 import { ThemeProvider } from "@mui/material/styles";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { DisplayCurrencyProvider, useDisplayCurrency } from "../src/displayCurrency";
 import { ThemeModeContext } from "../src/theme";
 import { buildMuiTheme } from "../src/theme/muiTheme";
 
@@ -32,6 +33,10 @@ vi.mock("@mui/material/useMediaQuery", () => ({
 // Imported after the mocks above so AppShell picks up the mocked modules.
 const { AppShell } = await import("../src/shell/AppShell");
 
+function CurrencyProbe(): React.JSX.Element {
+  return <p>amounts in {useDisplayCurrency()}</p>;
+}
+
 function renderShell(initialEntry = "/"): ReturnType<typeof render> {
   const router = createMemoryRouter(
     [
@@ -39,8 +44,25 @@ function renderShell(initialEntry = "/"): ReturnType<typeof render> {
         path: "/",
         Component: AppShell,
         children: [
-          { index: true, element: <p>page body</p> },
+          {
+            index: true,
+            element: (
+              <>
+                <p>page body</p>
+                <CurrencyProbe />
+              </>
+            ),
+          },
           { path: "performance", element: <p>performance body</p> },
+          {
+            path: "imports",
+            element: (
+              <>
+                <p>imports body</p>
+                <CurrencyProbe />
+              </>
+            ),
+          },
         ],
       },
     ],
@@ -49,7 +71,9 @@ function renderShell(initialEntry = "/"): ReturnType<typeof render> {
   return render(
     <ThemeModeContext.Provider value={{ theme: "dark", toggleTheme: vi.fn() }}>
       <ThemeProvider theme={buildMuiTheme("dark")}>
-        <RouterProvider router={router} />
+        <DisplayCurrencyProvider>
+          <RouterProvider router={router} />
+        </DisplayCurrencyProvider>
       </ThemeProvider>
     </ThemeModeContext.Provider>,
   );
@@ -71,6 +95,7 @@ describe("AppShell", () => {
   });
 
   afterEach(() => {
+    window.localStorage.clear();
     useFreshnessMock.mockReset();
     useTriggerMetaRefreshMock.mockReset();
     notifyMock.mockReset();
@@ -100,10 +125,59 @@ describe("AppShell", () => {
     await user.click(screen.getByRole("button", { name: "More" }));
     expect(screen.getByRole("menu", { name: "More pages" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Planning" })).toBeInTheDocument();
-    expect(screen.getByRole("menuitem", { name: "Imports" })).toBeInTheDocument();
-    expect(screen.getByRole("menuitem", { name: "Connections" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Ask Penge" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Imports" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Connections" })).not.toBeInTheDocument();
     expect(screen.getByText("page body")).toBeInTheDocument();
+  });
+
+  it("keeps Imports and Connections out of the primary navigation", () => {
+    useMediaQueryMock.mockReturnValue(true);
+    renderShell();
+    const nav = screen.getByRole("navigation", { name: "Primary" });
+    expect(within(nav).queryByRole("link", { name: "Imports" })).not.toBeInTheDocument();
+    expect(within(nav).queryByRole("link", { name: "Connections" })).not.toBeInTheDocument();
+  });
+
+  it.each([true, false])(
+    "switches the display currency from the settings menu (desktop: %s)",
+    async (desktop) => {
+      useMediaQueryMock.mockReturnValue(desktop);
+      const user = userEvent.setup();
+      renderShell();
+      expect(screen.getByText("amounts in EUR")).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "Settings" }));
+      const menu = screen.getByRole("menu", { name: "Settings" });
+      expect(within(menu).getByRole("menuitemradio", { name: "EUR" })).toHaveAttribute(
+        "aria-checked",
+        "true",
+      );
+      expect(within(menu).getByRole("menuitem", { name: "Imports" })).toHaveAttribute(
+        "href",
+        "/imports",
+      );
+      expect(within(menu).getByRole("menuitem", { name: "Connections" })).toHaveAttribute(
+        "href",
+        "/connections",
+      );
+
+      await user.click(within(menu).getByRole("menuitemradio", { name: "DKK" }));
+      expect(screen.getByText("amounts in DKK")).toBeInTheDocument();
+      expect(window.localStorage.getItem("penge-webui-display-currency")).toBe("DKK");
+    },
+  );
+
+  it("restores the saved display currency and marks settings pages", () => {
+    useMediaQueryMock.mockReturnValue(true);
+    window.localStorage.setItem("penge-webui-display-currency", "DKK");
+    renderShell("/imports");
+    expect(screen.getByText("imports body")).toBeInTheDocument();
+    expect(screen.getByText("amounts in DKK")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Settings, Imports" })).toHaveAttribute(
+      "data-active",
+      "true",
+    );
   });
 
   it("marks the active route link for accessibility and styling", () => {

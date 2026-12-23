@@ -17,6 +17,8 @@ type ComposerProps = {
   readonly streaming: boolean;
   readonly canAsk: boolean;
   readonly inputRef: React.RefObject<HTMLTextAreaElement | null>;
+  /** The Send or Stop button, whichever is shown. */
+  readonly actionRef: React.RefObject<HTMLButtonElement | null>;
   readonly note: string;
 };
 
@@ -28,7 +30,7 @@ function enterSubmits(): boolean {
 }
 
 /** Keyboard focus as opposed to a mouse or touch press; `:focus-visible` tracks the modality. */
-function isKeyboardFocus(element: Element): boolean {
+export function isKeyboardFocus(element: Element): boolean {
   try {
     return element.matches(":focus-visible");
   } catch {
@@ -44,10 +46,10 @@ export function Composer({
   streaming,
   canAsk,
   inputRef,
+  actionRef,
   note,
 }: ComposerProps): React.JSX.Element {
   const canSend = canAsk && !streaming && value.trim().length > 0;
-  const actionRef = useRef<HTMLButtonElement | null>(null);
   const restoreFocusRef = useRef(false);
 
   // Send and Stop are different buttons, so swapping them removes the focused
@@ -69,7 +71,7 @@ export function Composer({
     } else {
       inputRef.current?.focus();
     }
-  }, [streaming, inputRef]);
+  }, [streaming, inputRef, actionRef]);
 
   const actionFocusProps = {
     onFocus: (event: React.FocusEvent<HTMLButtonElement>) => {

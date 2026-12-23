@@ -103,7 +103,10 @@ figures unless the model chose an alignment.
   break on touch devices.
 - The send button becomes a stop button while an answer streams. A keyboard
   user on either button stays in the composer: focus moves to the replacement
-  button, or to the message box when Send is disabled. Retry and copy
+  button, or to the message box when Send is disabled. The same applies after a
+  suggested question, Retry or Reconnect starts a new answer. Pointer and touch
+  presses leave focus alone so a touch keyboard does not open mid-answer.
+  Retry and copy
   live in the turn footer, reconnect appears on an interrupted last turn.
 - The transcript follows the stream only while the reader is at the bottom;
   scrolling up pauses following.

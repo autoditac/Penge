@@ -139,6 +139,29 @@ test("keeps keyboard focus in the composer when Send turns into Stop and back", 
   await expect(composer).toBeFocused();
 });
 
+test("keeps keyboard focus in the composer after a suggestion or Retry", async ({ page }) => {
+  await page.goto("/ask/e2e");
+  const suggestions = page.getByRole("list", { name: "Suggested questions" }).getByRole("button");
+  await suggestions.first().focus();
+  await page.keyboard.press("Enter");
+  const stop = page.getByRole("button", { name: "Stop", exact: true });
+  await expect(stop).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText(/Answer cancelled/i)).toBeVisible();
+
+  await page.getByRole("button", { name: "Retry", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await expect(stop).toBeFocused();
+});
+
+test("leaves focus alone when a suggestion is chosen with the pointer", async ({ page }) => {
+  await page.goto("/ask/e2e");
+  await page.getByRole("list", { name: "Suggested questions" }).getByRole("button").first().click();
+  await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop", exact: true })).not.toBeFocused();
+  await expect(page.getByRole("textbox", { name: "Ask Penge" })).not.toBeFocused();
+});
+
 test("keeps long synthetic evidence labels and status pills within their cards", async ({
   page,
 }, testInfo) => {

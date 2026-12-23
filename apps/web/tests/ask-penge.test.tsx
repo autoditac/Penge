@@ -465,6 +465,35 @@ describe("AskPengePage", () => {
     expect(composer()).toHaveFocus();
   });
 
+  it("moves keyboard focus to the composer after a suggestion or Retry starts a new turn", async () => {
+    const { unmount } = render(
+      <AskPengePage authState="linked" modelAvailable transport={createIdleTransport()} />,
+    );
+    const user = userEvent.setup();
+    const [suggestion] = within(
+      screen.getByRole("list", { name: "Suggested questions" }),
+    ).getAllByRole("button");
+    act(() => suggestion?.focus());
+    await user.keyboard("{Enter}");
+    expect(await screen.findByRole("button", { name: "Stop" })).toHaveFocus();
+    unmount();
+
+    render(
+      <AskPengePage
+        authState="linked"
+        modelAvailable
+        transport={createImmediateTransport([textEvent(0, "Done."), completionEvent(1)])}
+      />,
+    );
+    await askQuestion(user);
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    act(() => retry.focus());
+    await user.keyboard("{Enter}");
+    // The retried answer completes at once, so Send is disabled and the message box takes focus.
+    await screen.findByRole("button", { name: "Retry" });
+    expect(composer()).toHaveFocus();
+  });
+
   it("does not let a completed stop clean up a retried session", async () => {
     let resolveFirstStop: (() => void) | undefined;
     const firstUnsubscribe = vi.fn();

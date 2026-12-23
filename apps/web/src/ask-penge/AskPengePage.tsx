@@ -8,7 +8,7 @@ import Typography from "@mui/material/Typography";
 
 import { LineIcon } from "../components/LineIcon";
 import type { Tone } from "../components/primitives";
-import { Composer } from "./Composer";
+import { Composer, isKeyboardFocus } from "./Composer";
 import { AssistantTurn, UserMessage, turnStatusAnnouncement } from "./TurnView";
 import type { AskStreamEvent, AskTransport, AskTransportSession } from "./contract";
 import { createAskStreamValidator } from "./contract";
@@ -94,6 +94,10 @@ export function AskPengePage({
   // events); replacing the live-log node per flush would drop all but the last.
   const pendingAnnouncementRef = useRef("");
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
+  const composerActionRef = useRef<HTMLButtonElement | null>(null);
+  // Suggestions, Retry and Reconnect disappear once a new turn starts; a keyboard
+  // user who pressed one is taken to the composer instead of the page body.
+  const refocusComposerRef = useRef(false);
   const composerBoxRef = useRef<HTMLDivElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
   const followRef = useRef(true);
@@ -107,6 +111,23 @@ export function AskPengePage({
   const isStreaming = lastTurn?.state === "streaming";
   const isLocalAuth = authMode === "local";
   const lastStatus = lastTurn === undefined ? null : turnStatusAnnouncement(lastTurn, isLocalAuth);
+
+  useLayoutEffect(() => {
+    if (!refocusComposerRef.current) {
+      return;
+    }
+    refocusComposerRef.current = false;
+    const active = document.activeElement;
+    if (active !== null && active !== document.body) {
+      return;
+    }
+    const action = composerActionRef.current;
+    if (action !== null && !action.disabled) {
+      action.focus();
+    } else {
+      composerRef.current?.focus();
+    }
+  }, [lastTurn?.id]);
 
   // A layout effect, so no flush can slip in between the commit and the reset.
   useLayoutEffect(() => {
@@ -325,6 +346,21 @@ export function AskPengePage({
     startSession(question);
   };
 
+  const rememberKeyboardFocus = (): void => {
+    const active = document.activeElement;
+    refocusComposerRef.current = active !== null && isKeyboardFocus(active);
+  };
+
+  const askSuggestion = (question: string): void => {
+    rememberKeyboardFocus();
+    ask(question);
+  };
+
+  const retry = (question: string): void => {
+    rememberKeyboardFocus();
+    startSession(question, true);
+  };
+
   const startNewChat = (): void => {
     if (sessionRef.current !== null) {
       void stopSession();
@@ -513,7 +549,7 @@ export function AskPengePage({
 
       <Box sx={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
         {turns.length === 0 ? (
-          <EmptyConversation canAsk={canAsk} onSuggest={ask} />
+          <EmptyConversation canAsk={canAsk} onSuggest={askSuggestion} />
         ) : (
           <Stack
             component="ol"
@@ -528,7 +564,7 @@ export function AskPengePage({
                 isLast={turn.id === lastTurn?.id}
                 canAsk={canAsk}
                 isLocalAuth={isLocalAuth}
-                onRetry={(question) => startSession(question, true)}
+                onRetry={retry}
               />,
             ])}
           </Stack>
@@ -573,6 +609,7 @@ export function AskPengePage({
           streaming={isStreaming}
           canAsk={canAsk}
           inputRef={composerRef}
+          actionRef={composerActionRef}
           note={
             canAsk
               ? "Each question is answered on its own; the conversation is not saved."

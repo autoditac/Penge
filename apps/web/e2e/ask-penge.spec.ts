@@ -122,6 +122,23 @@ test("exercises the isolated synthetic stream, cancellation, tools, sources, and
   await expectNoHorizontalOverflow(page);
 });
 
+test("keeps keyboard focus in the composer when Send turns into Stop and back", async ({
+  page,
+}) => {
+  await page.goto("/ask/e2e");
+  const composer = page.getByRole("textbox", { name: "Ask Penge" });
+  await composer.fill(QUESTION);
+  await composer.focus();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeFocused();
+
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText(/Answer cancelled/i)).toBeVisible();
+  await expect(composer).toBeFocused();
+});
+
 test("keeps long synthetic evidence labels and status pills within their cards", async ({
   page,
 }, testInfo) => {

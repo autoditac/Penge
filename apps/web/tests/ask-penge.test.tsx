@@ -447,6 +447,24 @@ describe("AskPengePage", () => {
     expect(composer()).toHaveValue("");
   });
 
+  it("keeps keyboard focus in the composer when Send and Stop swap", async () => {
+    render(<AskPengePage authState="linked" modelAvailable transport={createIdleTransport()} />);
+    const user = userEvent.setup();
+
+    await user.type(composer(), QUESTION);
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Send" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+
+    const stop = await screen.findByRole("button", { name: "Stop" });
+    expect(stop).toHaveFocus();
+    await user.keyboard("{Enter}");
+
+    expect(await screen.findByText(/Answer cancelled/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    expect(composer()).toHaveFocus();
+  });
+
   it("does not let a completed stop clean up a retried session", async () => {
     let resolveFirstStop: (() => void) | undefined;
     const firstUnsubscribe = vi.fn();

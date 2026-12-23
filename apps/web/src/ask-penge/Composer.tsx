@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "react";
 import Box from "@mui/material/Box";
 import IconButton from "@mui/material/IconButton";
 import InputBase from "@mui/material/InputBase";
@@ -15,7 +16,7 @@ type ComposerProps = {
   readonly onStop: () => void;
   readonly streaming: boolean;
   readonly canAsk: boolean;
-  readonly inputRef: React.Ref<HTMLTextAreaElement>;
+  readonly inputRef: React.RefObject<HTMLTextAreaElement | null>;
   readonly note: string;
 };
 
@@ -24,6 +25,15 @@ function enterSubmits(): boolean {
   return !(
     typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches
   );
+}
+
+/** Keyboard focus as opposed to a mouse or touch press; `:focus-visible` tracks the modality. */
+function isKeyboardFocus(element: Element): boolean {
+  try {
+    return element.matches(":focus-visible");
+  } catch {
+    return true;
+  }
 }
 
 export function Composer({
@@ -37,6 +47,41 @@ export function Composer({
   note,
 }: ComposerProps): React.JSX.Element {
   const canSend = canAsk && !streaming && value.trim().length > 0;
+  const actionRef = useRef<HTMLButtonElement | null>(null);
+  const restoreFocusRef = useRef(false);
+
+  // Send and Stop are different buttons, so swapping them removes the focused
+  // element. Keyboard users keep their place: focus moves to the replacement
+  // button, or to the message box when Send is disabled. Pointer users are left
+  // alone so a touch keyboard does not pop up mid-answer.
+  useLayoutEffect(() => {
+    if (!restoreFocusRef.current) {
+      return;
+    }
+    restoreFocusRef.current = false;
+    const active = document.activeElement;
+    if (active !== null && active !== document.body) {
+      return;
+    }
+    const action = actionRef.current;
+    if (action !== null && !action.disabled) {
+      action.focus();
+    } else {
+      inputRef.current?.focus();
+    }
+  }, [streaming, inputRef]);
+
+  const actionFocusProps = {
+    onFocus: (event: React.FocusEvent<HTMLButtonElement>) => {
+      restoreFocusRef.current = isKeyboardFocus(event.currentTarget);
+    },
+    onBlur: (event: React.FocusEvent<HTMLButtonElement>) => {
+      // A removed element blurs without a related target; moving elsewhere has one.
+      if (event.relatedTarget !== null) {
+        restoreFocusRef.current = false;
+      }
+    },
+  };
 
   return (
     <Box
@@ -91,6 +136,8 @@ export function Composer({
         {streaming ? (
           <Tooltip title="Stop" disableTouchListener>
             <IconButton
+              ref={actionRef}
+              {...actionFocusProps}
               aria-label="Stop"
               onClick={onStop}
               sx={{
@@ -108,6 +155,8 @@ export function Composer({
           <Tooltip title="Send (Enter)" disableTouchListener>
             <span>
               <IconButton
+                ref={actionRef}
+                {...actionFocusProps}
                 type="submit"
                 aria-label="Send"
                 disabled={!canSend}

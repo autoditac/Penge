@@ -101,7 +101,9 @@ figures unless the model chose an alignment.
 - Enter sends, Shift+Enter inserts a line break, and Ctrl/Cmd+Enter also sends.
   Enter is ignored while an input method editor is composing and inserts a line
   break on touch devices.
-- The send button becomes a stop button while an answer streams. Retry and copy
+- The send button becomes a stop button while an answer streams. A keyboard
+  user on either button stays in the composer: focus moves to the replacement
+  button, or to the message box when Send is disabled. Retry and copy
   live in the turn footer, reconnect appears on an interrupted last turn.
 - The transcript follows the stream only while the reader is at the bottom;
   scrolling up pauses following.

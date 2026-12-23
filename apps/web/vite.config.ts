@@ -35,11 +35,12 @@ export default defineConfig(({ mode }) => ({
           if (id.includes("node_modules/echarts")) {
             return "echarts";
           }
+          // Exact package names: a prefix match would also pull react-markdown, which
+          // belongs to the lazily loaded Ask Penge route, into this eagerly loaded chunk.
           if (
-            id.includes("node_modules/react") ||
-            id.includes("node_modules/react-dom") ||
-            id.includes("node_modules/react-router") ||
-            id.includes("node_modules/@tanstack/react-query")
+            /node_modules\/(?:react|react-dom|react-is|react-router|react-transition-group|@tanstack\/react-query)\//.test(
+              id,
+            )
           ) {
             return "react";
           }

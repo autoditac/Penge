@@ -81,7 +81,9 @@ part of the main bundle.
 - A new dependency tree (about 90 transitive packages, all from the `unified`
   ecosystem; both direct dependencies are MIT licensed) to keep up to date
   through Dependabot.
-- About 25 kB gzip in the Ask Penge chunk, loaded only on `/ask`.
+- About 35 kB gzip in the Ask Penge chunk, loaded only on `/ask`. The shared
+  React vendor chunk matches exact package names so `react-markdown` cannot be
+  pulled into the eagerly loaded bundle by a prefix match.
 
 ### Neutral
 

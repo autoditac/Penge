@@ -67,7 +67,7 @@ CASH_TICKER_PREFIX = "CASH:"
 REBIND_DOMINANCE = 3
 
 # A candidate must also hold no more than twice as many stored bookings in
-# the fetched date range as the new consent matched, so a single colliding
+# the requested date range as the new consent matched, so a single colliding
 # booking never makes a new bank account inherit an existing account.
 REBIND_MIN_COVERAGE_DIVISOR = 2
 
@@ -157,6 +157,8 @@ def load_account(
         account_uid=account_uid,
         stable_key=stable_key,
         session_uids=session_uids,
+        requested_from=date_from,
+        requested_to=date_to,
         account_name=account_name,
         currency=currency,
         iban=iban,
@@ -178,6 +180,8 @@ def _persist(
     iban: str | None,
     dk_tax_treatment: str | None,
     session_uids: frozenset[str] = frozenset(),
+    requested_from: date | None = None,
+    requested_to: date | None = None,
 ) -> LoadResult:
     tables = _reflect(engine)
     with engine.begin() as conn:
@@ -196,6 +200,8 @@ def _persist(
             account_uid=account_uid,
             stable_key=stable_key,
             session_uids=session_uids,
+            requested_from=requested_from,
+            requested_to=requested_to,
             currency=currency,
             transactions=transactions,
         )
@@ -317,6 +323,8 @@ def _resolve_account_external_id(
     account_uid: str,
     stable_key: str | None,
     session_uids: frozenset[str],
+    requested_from: date | None,
+    requested_to: date | None,
     currency: str,
     transactions: list[Transaction],
 ) -> tuple[str, int]:
@@ -342,12 +350,18 @@ def _resolve_account_external_id(
         currency=currency,
         transactions=transactions,
         session_uids=session_uids | {account_uid},
+        requested_from=requested_from,
+        requested_to=requested_to,
     )
     if legacy is None:
         return key, 0
     _rekey_account(conn, account, legacy, key)
     log.info("re-keyed %s account %s after a new consent", provider, legacy)
     return key, 1
+
+
+def _utc_midnight(day: date) -> datetime:
+    return datetime.combine(day, datetime.min.time(), tzinfo=UTC)
 
 
 def _match_legacy_account(
@@ -359,6 +373,8 @@ def _match_legacy_account(
     currency: str,
     transactions: list[Transaction],
     session_uids: frozenset[str],
+    requested_from: date | None,
+    requested_to: date | None,
 ) -> uuid.UUID | None:
     """Find the one session-UID-keyed account that already holds these bookings.
 
@@ -368,7 +384,10 @@ def _match_legacy_account(
     current session are excluded too: without an identification hash they
     are stored under their UID and would otherwise look like legacy rows.
     A candidate counts only when the new consent matches at least half of
-    its stored bookings in the fetched date range.
+    its stored bookings in the requested date range (widened to the
+    returned bookings). ASPSPs reject a window they cannot serve rather
+    than truncating it, so missing bookings in that range are evidence
+    against the candidate.
     """
     fingerprints: set[tuple[object, object, object]] = set()
     timestamps: list[datetime] = []
@@ -410,13 +429,19 @@ def _match_legacy_account(
     )
     if not matches:
         return None
+    range_start = min(timestamps)
+    range_end = max(timestamps)
+    if requested_from is not None:
+        range_start = min(range_start, _utc_midnight(requested_from))
+    if requested_to is not None:
+        range_end = max(range_end, _utc_midnight(requested_to))
     stored_in_range: dict[uuid.UUID, int] = {
         account_id: count
         for account_id, count in conn.execute(
             select(transaction.c.account_id, func.count())
             .where(
                 transaction.c.account_id.in_(list(matches)),
-                transaction.c.ts.between(min(timestamps), max(timestamps)),
+                transaction.c.ts.between(range_start, range_end),
             )
             .group_by(transaction.c.account_id)
         ).tuples()

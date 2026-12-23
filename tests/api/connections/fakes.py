@@ -65,6 +65,8 @@ class FakeClient:
         self.entry_references: list[str] = []
         # Per-account override of entry_references, keyed by account UID.
         self.entry_references_by_uid: dict[str, list[str]] = {}
+        # Booking date per entry reference; others book on 2026-01-02.
+        self.entry_booking_dates: dict[str, date] = {}
         # When set, get_account_transactions returns two booked entries that
         # share the same entry_reference, to exercise the upsert dedup path.
         self.duplicate_entry_reference: bool = False
@@ -187,8 +189,8 @@ class FakeClient:
                 transaction_amount=Amount(amount=Decimal("12.34"), currency="EUR"),
                 credit_debit_indicator="DBIT",
                 status="BOOK",
-                booking_date=date(2026, 1, 2),
-                value_date=date(2026, 1, 2),
+                booking_date=self.entry_booking_dates.get(reference, date(2026, 1, 2)),
+                value_date=self.entry_booking_dates.get(reference, date(2026, 1, 2)),
                 remittance_information=["synthetic"],
             )
             for reference in references

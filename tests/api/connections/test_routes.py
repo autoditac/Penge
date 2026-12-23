@@ -8,7 +8,7 @@ guard the loader write path the CLI sync shares.
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
@@ -742,6 +742,11 @@ def test_sync_failure_during_renewal_keeps_the_renewal_redeemable(
 def test_added_account_sharing_one_booking_does_not_take_over_an_existing_account(
     client: TestClient, engine: Engine, fake_client: FakeClient, added_first: bool
 ) -> None:
+    today = datetime.now(UTC).date()
+    fake_client.entry_booking_dates = {
+        reference: today - timedelta(days=offset)
+        for reference, offset in (("r1", 3), ("r2", 2), ("r3", 1))
+    }
     base = fake_client.session_accounts[0]
     fake_client.session_accounts = [base.model_copy(update={"uid": "existing-1"})]
     fake_client.entry_references_by_uid = {"existing-1": ["r1", "r2", "r3"]}
@@ -750,12 +755,12 @@ def test_added_account_sharing_one_booking_does_not_take_over_an_existing_accoun
     [(legacy_id, _)] = _bank_accounts(engine)
 
     # The renewed consent adds a bank account whose only booking collides
-    # with one of the existing account's bookings.
+    # with the existing account's booking of one day in the middle.
     renewal = client.post(f"/connections/{linked['connection_id']}/renew").json()
     existing = base.model_copy(update={"uid": "existing-2", "identification_hash": "hash-existing"})
     added = base.model_copy(update={"uid": "added-2", "identification_hash": "hash-added"})
     fake_client.session_accounts = [added, existing] if added_first else [existing, added]
-    fake_client.entry_references_by_uid = {"existing-2": ["r1", "r2", "r3"], "added-2": ["r1"]}
+    fake_client.entry_references_by_uid = {"existing-2": ["r1", "r2", "r3"], "added-2": ["r2"]}
     _authorize_and_sync(client, renewal["state"], linked["connection_id"])
 
     keys = dict(_bank_accounts(engine))

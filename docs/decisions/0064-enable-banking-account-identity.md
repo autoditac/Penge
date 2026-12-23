@@ -51,7 +51,8 @@ When no account has that key yet, the loader resolves the account in order:
    transaction fingerprints
    `(entry reference, booking date, signed amount)`. A candidate counts only
    when the new consent matches at least half of its stored bookings in the
-   fetched date range, so one colliding booking never lets a newly added bank
+   requested date range (ASPSPs reject a window they cannot serve rather than
+   truncating it), so one colliding booking never lets a newly added bank
    account inherit an existing one. The best candidate must have at least
    three times the matches of the runner-up. Entry references
    alone are not enough because some ASPSPs reuse them across accounts.

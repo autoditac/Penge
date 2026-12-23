@@ -110,7 +110,14 @@ _NET_WORTH_TOTAL_SQL = f"""
             when :require_complete_eur then null
             else sum(balance_eur)
         end as balance_eur,
-        sum(balance_dkk) as balance_dkk
+        case
+            when :require_complete_dkk and count(*) filter (
+                where balance_acct_ccy <> 0 and balance_dkk is null
+            ) = 0
+                then coalesce(sum(balance_dkk), 0::numeric)
+            when :require_complete_dkk then null
+            else sum(balance_dkk)
+        end as balance_dkk
     from analytics_marts.mart_net_worth_daily
     {_SERIES_FILTER}
     group by as_of
@@ -167,10 +174,12 @@ def fetch_net_worth_total(
     limit: int,
     offset: int,
     require_complete_eur: bool = False,
+    require_complete_dkk: bool = False,
 ) -> tuple[list[dict[str, object]], int]:
     """Return one page of daily-total net-worth rows plus the total count."""
     params = _series_params(since, until, account_id, entity_id, limit, offset)
     params["require_complete_eur"] = require_complete_eur
+    params["require_complete_dkk"] = require_complete_dkk
     rows = _rows(_NET_WORTH_TOTAL_SQL, params)
     return rows, _count(_NET_WORTH_TOTAL_COUNT_SQL, params)
 
@@ -747,7 +756,8 @@ _ACCOUNT_OVERVIEW_SNAPSHOTS_SQL = """
             account_id::text as account_id,
             as_of,
             balance_acct_ccy,
-            balance_eur
+            balance_eur,
+            balance_dkk
         from analytics_marts.mart_net_worth_daily
         where
             account_id::text = any(cast(:account_ids as text[]))
@@ -761,15 +771,18 @@ _ACCOUNT_OVERVIEW_SNAPSHOTS_SQL = """
         latest.as_of,
         latest.balance_acct_ccy,
         latest.balance_eur,
+        latest.balance_dkk,
         comparison.as_of as comparison_as_of,
         comparison.balance_acct_ccy as comparison_balance_acct_ccy,
-        comparison.balance_eur as comparison_balance_eur
+        comparison.balance_eur as comparison_balance_eur,
+        comparison.balance_dkk as comparison_balance_dkk
     from latest
     left join lateral (
         select
             n.as_of,
             n.balance_acct_ccy,
-            n.balance_eur
+            n.balance_eur,
+            n.balance_dkk
         from analytics_marts.mart_net_worth_daily as n
         where
             n.account_id::text = latest.account_id

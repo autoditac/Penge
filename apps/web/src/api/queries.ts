@@ -130,6 +130,7 @@ export function useNetWorthTotal(
       params.until ?? null,
       params.limit ?? null,
       params.require_complete_eur ?? false,
+      params.require_complete_dkk ?? false,
     ],
     staleTime: staleTimeMs,
     queryFn: async () => {

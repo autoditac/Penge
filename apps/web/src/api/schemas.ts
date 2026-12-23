@@ -47,6 +47,7 @@ export const allocationSliceSchema = z.object({
   balance_dkk: decimalString.nullable(),
   balance_eur: decimalString.nullable(),
   label: z.string(),
+  weight_dkk: decimalString.nullable(),
   weight_eur: decimalString.nullable(),
 });
 export type AllocationSlice = z.infer<typeof allocationSliceSchema>;
@@ -96,9 +97,11 @@ export const accountOverviewSnapshotSchema = z.object({
   account_id: z.string(),
   as_of: isoDateString,
   balance_acct_ccy: decimalString,
+  balance_dkk: decimalString.nullable(),
   balance_eur: decimalString.nullable(),
   comparison_as_of: isoDateString.nullable(),
   comparison_balance_acct_ccy: decimalString.nullable(),
+  comparison_balance_dkk: decimalString.nullable(),
   comparison_balance_eur: decimalString.nullable(),
 });
 export type AccountOverviewSnapshot = z.infer<typeof accountOverviewSnapshotSchema>;

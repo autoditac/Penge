@@ -4,6 +4,7 @@
 import { screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { overviewKindGroupColor } from "../src/overviewGroups";
 import { ThemeModeContext } from "../src/theme";
 import { paletteTokens } from "../src/theme/tokens";
 import type { ThemeMode } from "../src/theme/tokens";
@@ -19,8 +20,20 @@ vi.mock("../src/api/queries", () => ({
       as_of: "2026-09-28",
       by: "kind",
       slices: [
-        { label: "real_estate", balance_eur: "448200", balance_dkk: null, weight_eur: "0.8" },
-        { label: "checking", balance_eur: "112050", balance_dkk: null, weight_eur: "0.2" },
+        {
+          label: "real_estate",
+          balance_eur: "448200",
+          balance_dkk: null,
+          weight_dkk: null,
+          weight_eur: "0.8",
+        },
+        {
+          label: "checking",
+          balance_eur: "112050",
+          balance_dkk: null,
+          weight_dkk: null,
+          weight_eur: "0.2",
+        },
       ],
     },
   }),
@@ -49,7 +62,7 @@ describe("AllocationDonut", () => {
       kinds.map(([name, value, share]) => ({ name, value, share })),
       paletteTokens.dark.chart,
     );
-    renderWithTheme(<AllocationDonut dimension="kind" slices={slices} />);
+    renderWithTheme(<AllocationDonut dimension="kind" slices={slices} currency="EUR" />);
 
     const colors = screen
       .getAllByTestId("allocation-swatch")
@@ -64,16 +77,28 @@ describe("AllocationDonut", () => {
       kinds.map(([name, value, share]) => ({ name, value, share })),
       paletteTokens.dark.chart,
     );
-    renderWithTheme(<AllocationDonut dimension="kind" slices={slices} />);
+    renderWithTheme(<AllocationDonut dimension="kind" slices={slices} currency="EUR" />);
 
-    expect(
-      screen.getByRole("img", { name: "Allocation by Asset kind (EUR leg)" }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Allocation by Asset kind (EUR)" })).toBeInTheDocument();
     expect(screen.getAllByRole("row")).toHaveLength(8);
     expect(screen.getByRole("cell", { name: "savings" })).toBeInTheDocument();
     expect(screen.getByText("EUR TOTAL")).toBeInTheDocument();
     expect(
-      screen.getByText("Total and shares include only balances with an EUR conversion."),
+      screen.getByText("Total and shares include only balances converted to EUR."),
+    ).toBeInTheDocument();
+  });
+
+  it("labels the total and caption in the selected display currency", () => {
+    const slices = allocationSlices(
+      kinds.map(([name, value, share]) => ({ name, value, share })),
+      paletteTokens.dark.chart,
+    );
+    renderWithTheme(<AllocationDonut dimension="kind" slices={slices} currency="DKK" />);
+
+    expect(screen.getByRole("img", { name: "Allocation by Asset kind (DKK)" })).toBeInTheDocument();
+    expect(screen.getByText("DKK TOTAL")).toBeInTheDocument();
+    expect(
+      screen.getByText("Total and shares include only balances converted to DKK."),
     ).toBeInTheDocument();
   });
 
@@ -98,7 +123,12 @@ describe("AllocationDonut", () => {
       unmount();
       return colors;
     };
-    expect(swatches("dark")).toEqual(paletteTokens.dark.chart.slice(0, 2));
-    expect(swatches("light")).toEqual(paletteTokens.light.chart.slice(0, 2));
+    for (const mode of ["dark", "light"] as const) {
+      const palette = paletteTokens[mode].chart;
+      expect(swatches(mode)).toEqual([
+        overviewKindGroupColor("real-estate", palette),
+        overviewKindGroupColor("cash", palette),
+      ]);
+    }
   });
 });

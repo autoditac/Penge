@@ -1,11 +1,12 @@
-/** Overview net worth: a single EUR amount, change and timeline.
+/** Overview net worth: one display-currency amount, change and timeline.
  * @vitest-environment jsdom
  */
-import { screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { NetWorthTotalPoint } from "../src/api/schemas";
 import type { EChartOption } from "../src/components/EChart";
+import { DisplayCurrencyProvider } from "../src/displayCurrency";
 import { formatMoney } from "../src/money";
 import { renderWithTheme } from "./test-utils";
 
@@ -33,6 +34,9 @@ function point(asOf: string, dkk: string | null, eur: string | null): NetWorthTo
 describe("Overview history", () => {
   afterEach(() => {
     vi.useRealTimers();
+    window.localStorage.clear();
+    query.mockClear();
+    chart.mockClear();
   });
 
   it("bounds the chart and change to the same three calendar months, clamped to month end", () => {
@@ -64,7 +68,56 @@ describe("Overview history", () => {
     ]);
     expect(screen.getByText(/^\+10\s?%$/)).toBeInTheDocument();
     expect(screen.getByText("29 Feb 2024")).toBeInTheDocument();
-    expect(screen.getByText("Last 3 months")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Last 3 months" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
+  it("re-queries a preset range and plots the DKK leg when DKK is selected", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-04-29T12:00:00Z"));
+    window.localStorage.setItem("penge-webui-display-currency", "DKK");
+    query.mockReturnValue({
+      data: {
+        points: [
+          point("2026-01-31", "700", "94"),
+          point("2026-04-01", "750", "100"),
+          point("2026-04-29", "825", "110"),
+        ],
+      },
+    });
+    renderWithTheme(
+      <DisplayCurrencyProvider>
+        <OverviewPage />
+      </DisplayCurrencyProvider>,
+    );
+
+    expect(query).toHaveBeenLastCalledWith({
+      since: "2026-01-29",
+      until: "2026-04-29",
+      require_complete_dkk: true,
+    });
+    expect(screen.getByText(money(825, "DKK"))).toBeInTheDocument();
+    expect(screen.queryByText(money(110, "EUR"))).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "This month" }));
+
+    expect(query).toHaveBeenLastCalledWith({
+      since: "2026-04-01",
+      until: "2026-04-29",
+      require_complete_dkk: true,
+    });
+    expect(chart.mock.lastCall?.[0].option.series).toMatchObject([
+      {
+        name: "Net worth (DKK)",
+        data: [
+          ["2026-04-01", 750],
+          ["2026-04-29", 825],
+        ],
+      },
+    ]);
+    expect(screen.getByText(/^\+10\s?%$/)).toBeInTheDocument();
   });
 
   it("keeps API-marked incomplete EUR totals as gaps and calculates change after recovery", () => {
@@ -104,6 +157,7 @@ describe("NetWorthSummary", () => {
           point("2025-11-03", null, "1000000"),
           point("2026-04-29", "8800000", "1180000"),
         ]}
+        currency="EUR"
       />,
     );
 
@@ -115,10 +169,24 @@ describe("NetWorthSummary", () => {
     expect(document.querySelector('time[datetime="2025-11-03"]')).toHaveTextContent("3 Nov 2025");
   });
 
+  it("shows only the DKK total when DKK is the display currency", () => {
+    renderWithTheme(
+      <NetWorthSummary
+        points={[point("2025-11-03", "7500", "1000"), point("2026-04-29", "8250", "1100")]}
+        currency="DKK"
+      />,
+    );
+
+    expect(screen.getByText("Net worth in DKK")).toBeInTheDocument();
+    expect(screen.getByText(money(8250, "DKK"))).toBeInTheDocument();
+    expect(screen.queryByText(/€/)).not.toBeInTheDocument();
+  });
+
   it("omits the plus sign on declines", () => {
     renderWithTheme(
       <NetWorthSummary
         points={[point("2025-11-03", null, "100"), point("2026-04-29", null, "95")]}
+        currency="EUR"
       />,
     );
     expect(screen.getByText(/^-5\s?%$/)).toBeInTheDocument();
@@ -132,6 +200,7 @@ describe("NetWorthSummary", () => {
           point("2026-04-28", null, "125"),
           point("2026-04-29", "950", null),
         ]}
+        currency="EUR"
       />,
     );
     expect(screen.getByText(money(null, "EUR"))).toBeInTheDocument();
@@ -139,7 +208,9 @@ describe("NetWorthSummary", () => {
   });
 
   it("does not report zero change for a single observation", () => {
-    renderWithTheme(<NetWorthSummary points={[point("2026-04-29", null, "1180000")]} />);
+    renderWithTheme(
+      <NetWorthSummary points={[point("2026-04-29", null, "1180000")]} currency="EUR" />,
+    );
     expect(screen.getByText("Change over this window unavailable")).toBeInTheDocument();
   });
 });

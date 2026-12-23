@@ -232,20 +232,24 @@ describe("feeDragByYear", () => {
       { account_id: "a1", year: 2025, fees_eur: "30.0000", fees_dkk: "223.8000" },
       { account_id: "a2", year: 2025, fees_eur: "25.0000", fees_dkk: "186.5000" },
     ];
-    const result = feeDragByYear(rows, netWorth);
+    const result = feeDragByYear(rows, netWorth, "EUR");
     expect(result).toHaveLength(1);
     expect(result[0]?.year).toBe(2025);
-    expect(result[0]?.feesEur).toBeCloseTo(55, 8);
-    expect(result[0]?.feesDkk).toBeCloseTo(410.3, 8);
+    expect(result[0]?.fees).toBeCloseTo(55, 8);
     // average net worth = 11000 EUR → 55 / 11000 = 0.5%
     expect(result[0]?.dragShare).toBeCloseTo(0.005, 8);
+
+    const dkk = feeDragByYear(rows, netWorth, "DKK");
+    expect(dkk[0]?.fees).toBeCloseTo(410.3, 8);
+    // average net worth = 82060 DKK → 410.3 / 82060 = 0.5%
+    expect(dkk[0]?.dragShare).toBeCloseTo(0.005, 8);
   });
 
   it("returns null drag when the year has no net-worth observations", () => {
     const rows: FeeYearRow[] = [
       { account_id: "a1", year: 2020, fees_eur: "10.0000", fees_dkk: "74.6000" },
     ];
-    const result = feeDragByYear(rows, netWorth);
+    const result = feeDragByYear(rows, netWorth, "EUR");
     expect(result[0]?.dragShare).toBeNull();
   });
 
@@ -254,6 +258,6 @@ describe("feeDragByYear", () => {
       { account_id: "a1", year: 2026, fees_eur: "1.0000", fees_dkk: null },
       { account_id: "a1", year: 2024, fees_eur: "2.0000", fees_dkk: null },
     ];
-    expect(feeDragByYear(rows, netWorth).map((row) => row.year)).toEqual([2024, 2026]);
+    expect(feeDragByYear(rows, netWorth, "EUR").map((row) => row.year)).toEqual([2024, 2026]);
   });
 });

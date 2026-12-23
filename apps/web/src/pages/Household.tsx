@@ -62,6 +62,8 @@ import {
 import { flattenHouseholdCategories } from "../household/categories";
 import { isHouseholdClassificationCurrency } from "../household/money";
 import { householdReportViewData } from "../household/reporting";
+import { timeframeRange, timeframeToday } from "../timeframe";
+import type { TimeframeChoice } from "../timeframe";
 import { EmptyState, ErrorState, LoadingState, PageHeader, Panel } from "../components/primitives";
 import type {
   HouseholdCategory,
@@ -125,6 +127,7 @@ function HouseholdDashboardPage(): React.JSX.Element {
   const accounts = useAccounts();
   const categoriesQuery = useHouseholdCategories();
   const [filters, setFilters] = useState<HouseholdFilters>(() => initialHouseholdFilters());
+  const [timeframePreset, setTimeframePreset] = useState<TimeframeChoice>("this-month");
   const [drilldownFilters, setDrilldownFilters] = useState<HouseholdFilters | null>(null);
   const transactionLimit = 100;
   const report = useHouseholdReportSummary(filters);
@@ -201,16 +204,21 @@ function HouseholdDashboardPage(): React.JSX.Element {
   };
   const viewData = householdReportViewData(report.data, categoryReport.data);
   const onDrilldown = (next: HouseholdFilters): void => {
+    if (next.since !== filters.since || next.until !== filters.until) {
+      setTimeframePreset("custom");
+    }
     setFilters(next);
     setDrilldownFilters(next);
   };
   return (
     <HouseholdDashboardView
       filters={filters}
+      timeframePreset={timeframePreset}
       filterOptions={filterOptions}
       report={viewData}
-      onFiltersChange={(next) => {
+      onFiltersChange={(next, preset) => {
         setFilters(next);
+        setTimeframePreset(preset);
         setDrilldownFilters(null);
       }}
       onDrilldown={onDrilldown}
@@ -233,22 +241,13 @@ function HouseholdDashboardPage(): React.JSX.Element {
 }
 
 function initialHouseholdFilters(): HouseholdFilters {
-  const today = localDateInputValue(new Date());
   return {
-    since: `${today.slice(0, 7)}-01`,
-    until: today,
-    granularity: "month",
+    ...timeframeRange("this-month", timeframeToday()),
+    granularity: "day",
     accountIds: [],
     entityIds: [],
     categoryId: null,
   };
-}
-
-function localDateInputValue(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
 }
 
 function HouseholdCategoriesPage(): React.JSX.Element {

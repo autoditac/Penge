@@ -109,6 +109,10 @@ _RequireCompleteEurParam = Annotated[
     bool,
     Query(description="Require every non-zero account balance to have an EUR conversion."),
 ]
+_RequireCompleteDkkParam = Annotated[
+    bool,
+    Query(description="Require every non-zero account balance to have a DKK conversion."),
+]
 
 
 def _window(since: date | None, until: date | None) -> tuple[date, date]:
@@ -126,6 +130,7 @@ def net_worth_daily(
     entity_id: _EntityParam = None,
     group: GroupBy = GroupBy.ACCOUNT,
     require_complete_eur: _RequireCompleteEurParam = False,
+    require_complete_dkk: _RequireCompleteDkkParam = False,
     limit: _LimitParam = DEFAULT_LIMIT,
     offset: _OffsetParam = 0,
 ) -> NetWorthSeriesResponse | NetWorthTotalSeriesResponse:
@@ -140,6 +145,7 @@ def net_worth_daily(
             limit=limit,
             offset=offset,
             require_complete_eur=require_complete_eur,
+            require_complete_dkk=require_complete_dkk,
         )
         return NetWorthTotalSeriesResponse(
             points=[NetWorthTotalPoint.model_validate(row) for row in total_rows],
@@ -222,6 +228,7 @@ def allocation_current(by: AllocationDimension = AllocationDimension.KIND) -> Al
             dkk_by_label[label] = dkk_by_label.get(label, Decimal(0)) + dkk
 
     eur_total = sum(eur_by_label.values(), Decimal(0))
+    dkk_total = sum(dkk_by_label.values(), Decimal(0))
     slices = [
         AllocationSlice(
             label=label,
@@ -229,6 +236,9 @@ def allocation_current(by: AllocationDimension = AllocationDimension.KIND) -> Al
             balance_dkk=dkk_by_label.get(label),
             weight_eur=(eur_by_label[label] / eur_total)
             if label in eur_by_label and eur_total
+            else None,
+            weight_dkk=(dkk_by_label[label] / dkk_total)
+            if label in dkk_by_label and dkk_total
             else None,
         )
         for label in sorted(set(eur_by_label) | set(dkk_by_label))

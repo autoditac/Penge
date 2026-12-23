@@ -182,18 +182,22 @@ def synthetic_account_overview_snapshots() -> list[dict[str, object]]:
             "as_of": date(2026, 6, 2),
             "balance_acct_ccy": Decimal("1010.0000"),
             "balance_eur": Decimal("1010.0000"),
+            "balance_dkk": Decimal("7534.6000"),
             "comparison_as_of": date(2026, 5, 2),
             "comparison_balance_acct_ccy": Decimal("1000.0000"),
             "comparison_balance_eur": Decimal("1000.0000"),
+            "comparison_balance_dkk": Decimal("7460.0000"),
         },
         {
             "account_id": "a2",
             "as_of": date(2026, 6, 2),
             "balance_acct_ccy": Decimal("3730.0000"),
             "balance_eur": None,
+            "balance_dkk": Decimal("3730.0000"),
             "comparison_as_of": date(2026, 5, 2),
             "comparison_balance_acct_ccy": Decimal("3655.4000"),
             "comparison_balance_eur": None,
+            "comparison_balance_dkk": Decimal("3655.4000"),
         },
     ]
 
@@ -286,6 +290,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
         limit: int,
         offset: int,
         require_complete_eur: bool = False,
+        require_complete_dkk: bool = False,
     ) -> tuple[list[dict[str, object]], int]:
         rows, _ = fake_net_worth(
             since=since,
@@ -305,13 +310,13 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
                     "balance_eur": Decimal(0),
                     "balance_dkk": Decimal(0),
                     "has_missing_eur": False,
+                    "has_missing_dkk": False,
                 },
             )
             balance_acct_ccy = row["balance_acct_ccy"]
             balance_eur = row["balance_eur"]
             balance_dkk = row["balance_dkk"]
             assert isinstance(balance_acct_ccy, Decimal)
-            assert isinstance(balance_dkk, Decimal)
             assert isinstance(bucket["balance_eur"], Decimal)
             assert isinstance(bucket["balance_dkk"], Decimal)
             if balance_eur is None:
@@ -319,7 +324,11 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
             else:
                 assert isinstance(balance_eur, Decimal)
                 bucket["balance_eur"] += balance_eur
-            bucket["balance_dkk"] += balance_dkk
+            if balance_dkk is None:
+                bucket["has_missing_dkk"] = bucket["has_missing_dkk"] or balance_acct_ccy != 0
+            else:
+                assert isinstance(balance_dkk, Decimal)
+                bucket["balance_dkk"] += balance_dkk
         totals: list[dict[str, object]] = [
             {
                 "as_of": day,
@@ -328,7 +337,11 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
                     if require_complete_eur and values["has_missing_eur"]
                     else values["balance_eur"]
                 ),
-                "balance_dkk": values["balance_dkk"],
+                "balance_dkk": (
+                    None
+                    if require_complete_dkk and values["has_missing_dkk"]
+                    else values["balance_dkk"]
+                ),
             }
             for day, values in sorted(by_day.items())
         ]

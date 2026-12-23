@@ -449,6 +449,57 @@ describe("household live API wiring", () => {
     }
   });
 
+  it("defaults to this month by day and switches to Custom after a period drilldown", async () => {
+    const user = userEvent.setup();
+    const requests: URL[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: URL) => {
+        const url = new URL(input);
+        requests.push(url);
+        const filters = filtersFromUrl(url);
+        let body: unknown;
+        if (url.pathname === "/accounts") {
+          body = [];
+        } else if (url.pathname === "/household/categories") {
+          body = [category];
+        } else if (url.pathname === "/household/reports/summary") {
+          body = {
+            filters,
+            current: { since: filters.since, until: filters.until, totals },
+            previous: { since: "2026-09-01", until: "2026-09-03", totals },
+            change: totals,
+            points: [{ period_start: "2026-10-02", period_end: "2026-10-02", totals }],
+            coverage,
+            freshness,
+          };
+        } else if (url.pathname === "/household/reports/categories") {
+          body = { filters, categories: [], coverage, freshness };
+        } else if (url.pathname === "/household/reports/transactions") {
+          body = { filters, search: null, items: [], limit: 100, offset: 0, total: 0 };
+        } else {
+          throw new Error(`Unexpected API route ${url.pathname}`);
+        }
+        return new Response(JSON.stringify(body), { status: 200 });
+      }),
+    );
+    renderPage("/household/report");
+
+    const review = await screen.findByRole("button", { name: "Review 2026-10-02 to 2026-10-02" });
+    expect(screen.getByRole("button", { name: "This month", pressed: true })).toBeInTheDocument();
+    const summary = requests.find((url) => url.pathname === "/household/reports/summary");
+    expect(summary?.searchParams.get("granularity")).toBe("day");
+    expect(summary?.searchParams.get("since")).toMatch(/^\d{4}-\d{2}-01$/);
+
+    await user.click(review);
+
+    expect(
+      await screen.findByRole("button", { name: "Custom", pressed: true }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("From")).toHaveValue("2026-10-02");
+    expect(screen.getByLabelText("To")).toHaveValue("2026-10-02");
+  });
+
   it("serializes repeated account/member filters without comma joins", async () => {
     const fetch = vi.fn(async (_url: URL) => new Response(JSON.stringify({}), { status: 503 }));
     vi.stubGlobal("fetch", fetch);

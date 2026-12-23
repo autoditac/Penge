@@ -13,7 +13,7 @@ import Typography from "@mui/material/Typography";
 import type { EChartOption } from "../EChart";
 import { EChart } from "../EChart";
 import { HouseholdFilters } from "./HouseholdFilters";
-import { ReportingMoneyPair } from "./ReportingMoneyPair";
+import { ReportingAmount } from "./ReportingAmount";
 import { LineIcon } from "../LineIcon";
 import {
   EmptyState,
@@ -37,13 +37,17 @@ import type {
 import { formatCompact } from "../../money";
 import { formatHouseholdSourceAmount } from "../../household/money";
 import type { HouseholdReportTransaction } from "../../api/schemas";
+import { useDisplayCurrency } from "../../displayCurrency";
+import type { Currency } from "../../money";
 import { chartPalette, chartTextColor } from "../../theme";
+import type { TimeframeChoice } from "../../timeframe";
 
 type HouseholdDashboardViewProps = {
   readonly filters: HouseholdFilterValues;
+  readonly timeframePreset: TimeframeChoice;
   readonly filterOptions: HouseholdFilterOptions;
   readonly report: HouseholdReportData;
-  readonly onFiltersChange: (filters: HouseholdFilterValues) => void;
+  readonly onFiltersChange: (filters: HouseholdFilterValues, preset: TimeframeChoice) => void;
   readonly onDrilldown: (filters: HouseholdFilterValues) => void;
   readonly transactions?: readonly HouseholdReportTransaction[] | undefined;
   readonly transactionTotal?: number | undefined;
@@ -57,6 +61,7 @@ type HouseholdDashboardViewProps = {
 
 export function HouseholdDashboardView({
   filters,
+  timeframePreset,
   filterOptions,
   report,
   onFiltersChange,
@@ -73,7 +78,12 @@ export function HouseholdDashboardView({
   return (
     <>
       <Panel title="Report filters">
-        <HouseholdFilters value={filters} options={filterOptions} onChange={onFiltersChange} />
+        <HouseholdFilters
+          value={filters}
+          timeframePreset={timeframePreset}
+          options={filterOptions}
+          onChange={onFiltersChange}
+        />
       </Panel>
       <CoverageNotice coverage={report.coverage} filters={filters} freshness={report.freshness} />
       <Panel title="Income, expenses and surplus">
@@ -151,7 +161,7 @@ export function HouseholdDashboardView({
                             transaction.currency,
                           )}
                         </Typography>
-                        <ReportingMoneyPair
+                        <ReportingAmount
                           eur={reportCurrencyView(transaction.amount_reporting.eur)}
                           dkk={reportCurrencyView(transaction.amount_reporting.dkk)}
                         />
@@ -163,7 +173,7 @@ export function HouseholdDashboardView({
                             transaction.currency,
                           )}
                         </Typography>
-                        <ReportingMoneyPair
+                        <ReportingAmount
                           eur={reportCurrencyView(transaction.matching_split_amount_reporting.eur)}
                           dkk={reportCurrencyView(transaction.matching_split_amount_reporting.dkk)}
                         />
@@ -262,21 +272,21 @@ function SummaryMetrics({
           tone={metric.tone}
           detail="Current period"
         >
-          <ReportingMoneyPair eur={metric.current.eur} dkk={metric.current.dkk} />
+          <ReportingAmount eur={metric.current.eur} dkk={metric.current.dkk} />
           <Box
             component="span"
             sx={{ display: "block", mt: 0.75, fontSize: "0.75rem", color: "text.secondary" }}
           >
             Change vs previous period
           </Box>
-          <ReportingMoneyPair eur={metric.change.eur} dkk={metric.change.dkk} />
+          <ReportingAmount eur={metric.change.eur} dkk={metric.change.dkk} />
           <Box
             component="span"
             sx={{ display: "block", mt: 0.75, fontSize: "0.75rem", color: "text.secondary" }}
           >
             Previous equal-length period
           </Box>
-          <ReportingMoneyPair eur={metric.previous.eur} dkk={metric.previous.dkk} />
+          <ReportingAmount eur={metric.previous.eur} dkk={metric.previous.dkk} />
         </MetricCard>
       ))}
     </Stack>
@@ -292,8 +302,8 @@ function TrendCharts({
   readonly filters: HouseholdFilterValues;
   readonly onDrilldown: (filters: HouseholdFilterValues) => void;
 }): React.JSX.Element {
-  const dkkOption = useTrendOption(points, "DKK");
-  const eurOption = useTrendOption(points, "EUR");
+  const currency = useDisplayCurrency();
+  const option = useTrendOption(points, currency);
   const onPointClick = (index: number): void => {
     const point = points[index];
     if (point !== undefined) {
@@ -306,30 +316,12 @@ function TrendCharts({
       <Typography color="text.secondary" sx={{ mb: 1 }}>
         Incomplete currency values appear as gaps. Select a point to review its transactions.
       </Typography>
-      <Stack spacing={2}>
-        <Box>
-          <Typography component="h3" variant="subtitle1" sx={{ fontWeight: 700 }}>
-            DKK
-          </Typography>
-          <EChart
-            option={dkkOption}
-            height={280}
-            ariaLabel="Household income, net expenses and surplus over time in Danish kroner"
-            onDataPointClick={onPointClick}
-          />
-        </Box>
-        <Box>
-          <Typography component="h3" variant="subtitle1" sx={{ fontWeight: 700 }}>
-            EUR
-          </Typography>
-          <EChart
-            option={eurOption}
-            height={280}
-            ariaLabel="Household income, net expenses and surplus over time in euros"
-            onDataPointClick={onPointClick}
-          />
-        </Box>
-      </Stack>
+      <EChart
+        option={option}
+        height={280}
+        ariaLabel={`Household income, net expenses and surplus over time in ${currencyNames[currency]}`}
+        onDataPointClick={onPointClick}
+      />
       <Stack spacing={0.5} sx={{ mt: 1 }}>
         {points.map((point) => (
           <Button
@@ -345,10 +337,9 @@ function TrendCharts({
   );
 }
 
-function useTrendOption(
-  points: readonly HouseholdTrendPoint[],
-  currency: "EUR" | "DKK",
-): EChartOption {
+const currencyNames: Record<Currency, string> = { EUR: "euros", DKK: "Danish kroner" };
+
+function useTrendOption(points: readonly HouseholdTrendPoint[], currency: Currency): EChartOption {
   return useMemo(() => {
     const series = householdTrendSeries(points, currency);
     const palette = chartPalette();
@@ -447,19 +438,19 @@ function CategoryRollupTable({
                 />
               </TableCell>
               <TableCell align="right">
-                <ReportingMoneyPair
+                <ReportingAmount
                   eur={category.totals.income.eur}
                   dkk={category.totals.income.dkk}
                 />
               </TableCell>
               <TableCell align="right">
-                <ReportingMoneyPair
+                <ReportingAmount
                   eur={category.totals.netExpenses.eur}
                   dkk={category.totals.netExpenses.dkk}
                 />
               </TableCell>
               <TableCell align="right">
-                <ReportingMoneyPair
+                <ReportingAmount
                   eur={category.totals.surplus.eur}
                   dkk={category.totals.surplus.dkk}
                 />

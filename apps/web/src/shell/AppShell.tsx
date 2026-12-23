@@ -4,7 +4,9 @@ import { useState } from "react";
 import { Link, matchPath, NavLink, Outlet, useLocation } from "react-router";
 import AppBar from "@mui/material/AppBar";
 import Box from "@mui/material/Box";
+import Divider from "@mui/material/Divider";
 import IconButton from "@mui/material/IconButton";
+import ListSubheader from "@mui/material/ListSubheader";
 import Menu from "@mui/material/Menu";
 import MenuItem from "@mui/material/MenuItem";
 import Tooltip from "@mui/material/Tooltip";
@@ -14,6 +16,8 @@ import { demoMode } from "../api/client";
 import { useFreshness } from "../api/queries";
 import { LineIcon } from "../components/LineIcon";
 import { MetaRefreshButton } from "../components/MetaRefreshButton";
+import { useDisplayCurrencySetting } from "../displayCurrency";
+import type { Currency } from "../money";
 import { useThemeMode } from "../theme";
 
 const primary = [
@@ -24,10 +28,17 @@ const primary = [
 
 const more = [
   { to: "/planning", label: "Planning" },
-  { to: "/imports", label: "Imports" },
-  { to: "/connections", label: "Connections" },
   { to: "/ask", label: "Ask Penge" },
 ] as const;
+
+// Maintenance surfaces live behind the settings menu; their routes are
+// unchanged so bookmarks and bank-consent redirects keep working.
+const settingsPages = [
+  { to: "/imports", label: "Imports" },
+  { to: "/connections", label: "Connections" },
+] as const;
+
+const displayCurrencies: readonly Currency[] = ["EUR", "DKK"];
 
 const shellBounds = {
   maxWidth: "80rem",
@@ -69,6 +80,7 @@ export function AppShell(): React.JSX.Element {
                 <LineIcon name={theme === "dark" ? "sun" : "moon"} />
               </IconButton>
             </Tooltip>
+            <SettingsMenu />
           </div>
         </Box>
       </AppBar>
@@ -144,6 +156,83 @@ function MobileNav(): React.JSX.Element {
         ))}
       </Menu>
     </Box>
+  );
+}
+
+function SettingsMenu(): React.JSX.Element {
+  const { pathname } = useLocation();
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  const { currency, setCurrency, saveFailed } = useDisplayCurrencySetting();
+  const current = settingsPages.find(({ to }) => matchPath({ path: to, end: false }, pathname));
+  const close = (): void => setAnchor(null);
+
+  return (
+    <>
+      <Tooltip title="Settings">
+        <IconButton
+          aria-label={current ? `Settings, ${current.label}` : "Settings"}
+          aria-haspopup="menu"
+          aria-expanded={anchor !== null}
+          aria-controls={anchor ? "settings-menu" : undefined}
+          data-active={current !== undefined}
+          color="inherit"
+          onClick={(event) => setAnchor(event.currentTarget)}
+        >
+          <LineIcon name="settings" />
+        </IconButton>
+      </Tooltip>
+      <Menu
+        anchorEl={anchor}
+        anchorOrigin={{ horizontal: "right", vertical: "bottom" }}
+        transformOrigin={{ horizontal: "right", vertical: "top" }}
+        open={anchor !== null}
+        onClose={close}
+        slotProps={{ list: { id: "settings-menu", "aria-label": "Settings" } }}
+      >
+        <ListSubheader role="none" sx={{ lineHeight: 2.5 }}>
+          Display currency
+        </ListSubheader>
+        {displayCurrencies.map((option) => (
+          <MenuItem
+            key={option}
+            role="menuitemradio"
+            aria-checked={currency === option}
+            selected={currency === option}
+            onClick={() => {
+              setCurrency(option);
+              close();
+            }}
+            sx={{ minHeight: 48, minWidth: 220 }}
+          >
+            {option}
+          </MenuItem>
+        ))}
+        {saveFailed ? (
+          <ListSubheader
+            role="none"
+            sx={{ lineHeight: 1.4, py: 0.5, fontWeight: 400, maxWidth: 220 }}
+          >
+            This browser could not save your currency preference.
+          </ListSubheader>
+        ) : null}
+        <Divider component="li" role="none" />
+        <ListSubheader role="none" sx={{ lineHeight: 2.5 }}>
+          Data sources
+        </ListSubheader>
+        {settingsPages.map(({ to, label }) => (
+          <MenuItem
+            key={to}
+            component={NavLink}
+            to={to}
+            selected={current?.to === to}
+            onClick={close}
+            sx={{ minHeight: 48, minWidth: 220 }}
+          >
+            {label}
+          </MenuItem>
+        ))}
+      </Menu>
+    </>
   );
 }
 

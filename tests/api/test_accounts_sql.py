@@ -365,9 +365,11 @@ def test_account_overview_returns_latest_and_comparison_snapshot(
                 "as_of": date(2026, 2, 15),
                 "balance_acct_ccy": Decimal("125"),
                 "balance_eur": Decimal("125"),
+                "balance_dkk": Decimal("932.5"),
                 "comparison_as_of": date(2026, 1, 15),
                 "comparison_balance_acct_ccy": Decimal("100"),
                 "comparison_balance_eur": Decimal("100"),
+                "comparison_balance_dkk": Decimal("746"),
             }
         ]
     finally:
@@ -375,5 +377,87 @@ def test_account_overview_returns_latest_and_comparison_snapshot(
             conn.execute(text("drop table if exists analytics_marts.mart_net_worth_daily"))
             conn.execute(text("delete from account where id = :id"), {"id": account_id})
             conn.execute(text("delete from entity where id = :id"), {"id": entity_id})
+            if not schema_exists:
+                conn.execute(text("drop schema if exists analytics_marts"))
+
+
+def test_net_worth_total_requires_complete_dkk_only_when_requested(
+    engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with engine.connect() as conn:
+        if (
+            conn.execute(
+                text("select to_regclass('analytics_marts.mart_net_worth_daily')")
+            ).scalar()
+            is not None
+        ):
+            pytest.skip("test DB already has a real mart_net_worth_daily")
+        schema_exists = (
+            conn.execute(text("select to_regnamespace('analytics_marts')")).scalar() is not None
+        )
+
+    entity_id = uuid.uuid4()
+    dkk_account_id = uuid.uuid4()
+    sek_account_id = uuid.uuid4()
+    try:
+        with engine.begin() as conn:
+            conn.execute(text("create schema if not exists analytics_marts"))
+            conn.execute(
+                text(
+                    """
+                    create table analytics_marts.mart_net_worth_daily (
+                        entity_id uuid,
+                        account_id uuid,
+                        account_currency text,
+                        as_of date,
+                        balance_acct_ccy numeric,
+                        balance_eur numeric,
+                        balance_dkk numeric
+                    )
+                    """
+                )
+            )
+            # Day one has a non-zero balance without a DKK conversion; on day
+            # two that balance is zero, so it no longer makes the total partial.
+            conn.execute(
+                text(
+                    "insert into analytics_marts.mart_net_worth_daily "
+                    "(entity_id, account_id, account_currency, as_of, balance_acct_ccy, "
+                    "balance_eur, balance_dkk) values "
+                    "(:entity, :dkk, 'DKK', '2026-01-01', 746, 100, 746), "
+                    "(:entity, :sek, 'SEK', '2026-01-01', 50, 4.5, null), "
+                    "(:entity, :dkk, 'DKK', '2026-01-02', 746, 100, 746), "
+                    "(:entity, :sek, 'SEK', '2026-01-02', 0, 0, null)"
+                ),
+                {"entity": entity_id, "dkk": dkk_account_id, "sek": sek_account_id},
+            )
+
+        monkeypatch.setattr(data, "get_engine", lambda: engine)
+
+        def totals(**flags: bool) -> list[tuple[object, object, object]]:
+            rows, count = data.fetch_net_worth_total(
+                since=date(2026, 1, 1),
+                until=date(2026, 1, 2),
+                account_id=None,
+                entity_id=None,
+                limit=10,
+                offset=0,
+                **flags,
+            )
+            assert count == 2
+            return [(row["as_of"], row["balance_eur"], row["balance_dkk"]) for row in rows]
+
+        assert totals() == [
+            (date(2026, 1, 1), Decimal("104.5"), Decimal("746")),
+            (date(2026, 1, 2), Decimal("100"), Decimal("746")),
+        ]
+        assert totals(require_complete_dkk=True) == [
+            (date(2026, 1, 1), Decimal("104.5"), None),
+            (date(2026, 1, 2), Decimal("100"), Decimal("746")),
+        ]
+    finally:
+        with engine.begin() as conn:
+            conn.execute(text("drop table if exists analytics_marts.mart_net_worth_daily"))
             if not schema_exists:
                 conn.execute(text("drop schema if exists analytics_marts"))

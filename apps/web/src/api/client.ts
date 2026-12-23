@@ -85,6 +85,7 @@ export const apiBaseUrl: string = resolveApiBaseUrl(import.meta.env.VITE_PENGE_A
 export const demoMode: boolean = import.meta.env.VITE_PENGE_DEMO === "true";
 
 export type SeriesParams = {
+  readonly require_complete_dkk?: boolean;
   readonly require_complete_eur?: boolean;
   readonly since?: string;
   readonly until?: string;

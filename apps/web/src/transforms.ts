@@ -1,6 +1,7 @@
 /** Chart-series transforms from validated API payloads to ECharts inputs. */
 
 import { parseDecimal } from "./money";
+import type { Currency } from "./money";
 import type {
   AccountOverviewSnapshot,
   AccountSummary,
@@ -15,7 +16,8 @@ import type {
 export type SeriesPoint = readonly [string, number];
 export type ChartSeriesPoint = readonly [string, number | null];
 
-export type AccountDisplayCurrency = "EUR" | "account";
+/** Account balances in the global display currency or in each account's own currency. */
+export type AccountDisplayMode = "display" | "account";
 
 export type AccountBalanceSnapshot = {
   readonly accountId: string;
@@ -39,15 +41,22 @@ export function calendarMonthsAgo(isoDateValue: string, months: number): string 
 /** Latest balance and absolute change from one calendar month ago.
  *
  * Pick both dates from native observations before selecting the display field.
- * Missing FX must not shift either date or substitute a native amount for EUR.
+ * Missing FX must not shift either date or substitute a native amount for a
+ * converted one.
  */
 export function accountBalanceSnapshots(
   snapshots: readonly AccountOverviewSnapshot[],
-  currency: AccountDisplayCurrency,
+  mode: AccountDisplayMode,
+  currency: Currency,
 ): ReadonlyMap<string, AccountBalanceSnapshot> {
-  const balanceField = currency === "EUR" ? "balance_eur" : "balance_acct_ccy";
+  const balanceField =
+    mode === "account" ? "balance_acct_ccy" : currency === "EUR" ? "balance_eur" : "balance_dkk";
   const comparisonField =
-    currency === "EUR" ? "comparison_balance_eur" : "comparison_balance_acct_ccy";
+    mode === "account"
+      ? "comparison_balance_acct_ccy"
+      : currency === "EUR"
+        ? "comparison_balance_eur"
+        : "comparison_balance_dkk";
   const results = new Map<string, AccountBalanceSnapshot>();
   for (const snapshot of snapshots) {
     const balance = parseDecimal(snapshot[balanceField]);
@@ -92,9 +101,11 @@ export function accountOverviewSnapshots(
       account_id: accountId,
       as_of: latest.as_of,
       balance_acct_ccy: latest.balance_acct_ccy,
+      balance_dkk: latest.balance_dkk,
       balance_eur: latest.balance_eur,
       comparison_as_of: comparison?.as_of ?? null,
       comparison_balance_acct_ccy: comparison?.balance_acct_ccy ?? null,
+      comparison_balance_dkk: comparison?.balance_dkk ?? null,
       comparison_balance_eur: comparison?.balance_eur ?? null,
     });
   }
@@ -104,7 +115,7 @@ export function accountOverviewSnapshots(
 /** Build [date, value] pairs for one currency leg of the net-worth series. */
 export function netWorthSeries(
   points: readonly NetWorthTotalPoint[],
-  currency: "EUR" | "DKK",
+  currency: Currency,
 ): SeriesPoint[] {
   const series: SeriesPoint[] = [];
   for (const point of points) {
@@ -122,13 +133,17 @@ export type AllocationDatum = {
   readonly share: number | null;
 };
 
-/** Donut data from allocation slices, using the EUR leg for comparability. */
-export function allocationData(slices: readonly AllocationSlice[]): AllocationDatum[] {
+/** Donut data from allocation slices in one converted currency leg. */
+export function allocationData(
+  slices: readonly AllocationSlice[],
+  currency: Currency,
+): AllocationDatum[] {
   const data: AllocationDatum[] = [];
   for (const slice of slices) {
-    const value = parseDecimal(slice.balance_eur);
+    const value = parseDecimal(currency === "EUR" ? slice.balance_eur : slice.balance_dkk);
     if (value !== null) {
-      data.push({ name: slice.label, value, share: parseDecimal(slice.weight_eur) });
+      const share = parseDecimal(currency === "EUR" ? slice.weight_eur : slice.weight_dkk);
+      data.push({ name: slice.label, value, share });
     }
   }
   return data.sort((a, b) => b.value - a.value);
@@ -173,30 +188,29 @@ export function allocationSlices(
 
 export type MonthlyCashflow = {
   readonly month: string;
-  readonly inflowEur: number;
-  readonly outflowEur: number;
-  readonly netEur: number;
+  readonly inflow: number;
+  readonly outflow: number;
+  readonly net: number;
 };
 
-/** Aggregate account-day cashflow points into calendar months (EUR leg). */
-export function monthlyCashflow(points: readonly CashflowPoint[]): MonthlyCashflow[] {
+/** Aggregate account-day cashflow points into calendar months in one currency leg. */
+export function monthlyCashflow(
+  points: readonly CashflowPoint[],
+  currency: Currency,
+): MonthlyCashflow[] {
   const byMonth = new Map<string, { inflow: number; outflow: number; net: number }>();
   for (const point of points) {
     const month = point.as_of.slice(0, 7);
     const bucket = byMonth.get(month) ?? { inflow: 0, outflow: 0, net: 0 };
-    bucket.inflow += parseDecimal(point.inflow_eur) ?? 0;
-    bucket.outflow += parseDecimal(point.outflow_eur) ?? 0;
-    bucket.net += parseDecimal(point.net_eur) ?? 0;
+    const eur = currency === "EUR";
+    bucket.inflow += parseDecimal(eur ? point.inflow_eur : point.inflow_dkk) ?? 0;
+    bucket.outflow += parseDecimal(eur ? point.outflow_eur : point.outflow_dkk) ?? 0;
+    bucket.net += parseDecimal(eur ? point.net_eur : point.net_dkk) ?? 0;
     byMonth.set(month, bucket);
   }
   return [...byMonth.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([month, bucket]) => ({
-      month,
-      inflowEur: bucket.inflow,
-      outflowEur: bucket.outflow,
-      netEur: bucket.net,
-    }));
+    .map(([month, bucket]) => ({ month, ...bucket }));
 }
 
 /** Latest point of the net-worth series, or null when empty. */
@@ -247,8 +261,8 @@ export function savingsRateSeries(
 ): SavingsRatePoint[] {
   return months.map((entry, index) => {
     const window = months.slice(Math.max(0, index - windowMonths + 1), index + 1);
-    const inflow = window.reduce((sum, item) => sum + item.inflowEur, 0);
-    const outflow = window.reduce((sum, item) => sum + item.outflowEur, 0);
+    const inflow = window.reduce((sum, item) => sum + item.inflow, 0);
+    const outflow = window.reduce((sum, item) => sum + item.outflow, 0);
     return { month: entry.month, rate: inflow > 0 ? (inflow - outflow) / inflow : null };
   });
 }
@@ -258,10 +272,17 @@ export type LabelledSeries = {
   readonly series: ChartSeriesPoint[];
 };
 
-function eurByDate(points: readonly NetWorthPoint[]): Map<string, Map<string, number>> {
+function balance(point: NetWorthPoint, currency: Currency): number | null {
+  return parseDecimal(currency === "EUR" ? point.balance_eur : point.balance_dkk);
+}
+
+function balancesByAccountAndDate(
+  points: readonly NetWorthPoint[],
+  currency: Currency,
+): Map<string, Map<string, number>> {
   const byAccount = new Map<string, Map<string, number>>();
   for (const point of points) {
-    const value = parseDecimal(point.balance_eur);
+    const value = balance(point, currency);
     if (value === null) {
       continue;
     }
@@ -280,12 +301,13 @@ function accountKind(accounts: readonly AccountSummary[], accountId: string): st
   return accounts.find((account) => account.account_id === accountId)?.reporting_kind ?? "unknown";
 }
 
-/** One EUR series per account (labelled with the masked account name). */
+/** One series per account (labelled with the masked account name). */
 export function perAccountSeries(
   points: readonly NetWorthPoint[],
   accounts: readonly AccountSummary[],
+  currency: Currency,
 ): LabelledSeries[] {
-  const byAccount = eurByDate(points);
+  const byAccount = balancesByAccountAndDate(points, currency);
   return [...byAccount.entries()]
     .map(([accountId, dates]) => ({
       label: accountLabel(accounts, accountId),
@@ -294,14 +316,15 @@ export function perAccountSeries(
     .sort((a, b) => a.label.localeCompare(b.label));
 }
 
-/** One EUR series per account kind (balances summed within each kind). */
+/** One series per account kind (balances summed within each kind). */
 export function perKindSeries(
   points: readonly NetWorthPoint[],
   accounts: readonly AccountSummary[],
+  currency: Currency,
 ): LabelledSeries[] {
   const byKind = new Map<string, Map<string, number>>();
   for (const point of points) {
-    const value = parseDecimal(point.balance_eur);
+    const value = balance(point, currency);
     if (value === null) {
       continue;
     }
@@ -326,12 +349,13 @@ export type KindWeightHistory = {
   readonly weights: number[][];
 };
 
-/** Share of each account kind in total EUR net worth, per date. */
+/** Share of each account kind in total net worth, per date. */
 export function kindWeightHistory(
   points: readonly NetWorthPoint[],
   accounts: readonly AccountSummary[],
+  currency: Currency,
 ): KindWeightHistory {
-  const series = perKindSeries(points, accounts);
+  const series = perKindSeries(points, accounts, currency);
   const dates = [...new Set(points.map((point) => point.as_of))].sort((a, b) => a.localeCompare(b));
   const kinds = series.map((entry) => entry.label);
   const valueByKindDate = series.map((entry) => new Map(entry.series));
@@ -397,15 +421,16 @@ export function monthOverMonthChange(series: readonly SeriesPoint[]): number | n
   return (last[1] - reference[1]) / Math.abs(reference[1]);
 }
 
-/** Share of the EUR total sitting in liquid account kinds, or null. */
+/** Share of the total sitting in liquid account kinds, or null. */
 export function liquidShare(
   slices: readonly AllocationSlice[],
   liquid: ReadonlySet<string>,
+  currency: Currency,
 ): number | null {
   let total = 0;
   let liquidTotal = 0;
   for (const slice of slices) {
-    const value = parseDecimal(slice.balance_eur);
+    const value = parseDecimal(currency === "EUR" ? slice.balance_eur : slice.balance_dkk);
     if (value === null) {
       continue;
     }
@@ -427,7 +452,7 @@ export function liquidShare(
  */
 export function twrIndexSeries(
   points: readonly ReturnsPoint[],
-  currency: "EUR" | "DKK",
+  currency: Currency,
 ): ChartSeriesPoint[] {
   const series: ChartSeriesPoint[] = [];
   let level = 100;
@@ -464,7 +489,7 @@ export function twrIndexSeries(
 /** One TWR index line per scope key, labelled via the resolver. */
 export function twrIndexByKey(
   points: readonly ReturnsPoint[],
-  currency: "EUR" | "DKK",
+  currency: Currency,
   labelFor: (scopeKey: string) => string = (scopeKey) => scopeKey,
 ): LabelledSeries[] {
   const byKey = new Map<string, ReturnsPoint[]>();
@@ -516,7 +541,7 @@ export type ContributionGrowthPoint = {
  */
 export function contributionGrowthSeries(
   points: readonly ReturnsPoint[],
-  currency: "EUR" | "DKK",
+  currency: Currency,
 ): ContributionGrowthPoint[] {
   const series: ContributionGrowthPoint[] = [];
   let flowsCum = 0;
@@ -541,8 +566,7 @@ export function contributionGrowthSeries(
 
 export type FeeDragRow = {
   readonly year: number;
-  readonly feesEur: number;
-  readonly feesDkk: number;
+  readonly fees: number;
   /** Fees as a share of the average net worth that year; null without data. */
   readonly dragShare: number | null;
 };
@@ -551,10 +575,11 @@ export type FeeDragRow = {
 export function feeDragByYear(
   rows: readonly FeeYearRow[],
   netWorth: readonly NetWorthTotalPoint[],
+  currency: Currency,
 ): FeeDragRow[] {
   const avgByYear = new Map<number, { sum: number; count: number }>();
   for (const point of netWorth) {
-    const value = parseDecimal(point.balance_eur);
+    const value = parseDecimal(currency === "EUR" ? point.balance_eur : point.balance_dkk);
     if (value === null) {
       continue;
     }
@@ -565,12 +590,10 @@ export function feeDragByYear(
     avgByYear.set(year, bucket);
   }
 
-  const feesByYear = new Map<number, { eur: number; dkk: number }>();
+  const feesByYear = new Map<number, number>();
   for (const row of rows) {
-    const bucket = feesByYear.get(row.year) ?? { eur: 0, dkk: 0 };
-    bucket.eur += parseDecimal(row.fees_eur) ?? 0;
-    bucket.dkk += parseDecimal(row.fees_dkk) ?? 0;
-    feesByYear.set(row.year, bucket);
+    const fee = parseDecimal(currency === "EUR" ? row.fees_eur : row.fees_dkk) ?? 0;
+    feesByYear.set(row.year, (feesByYear.get(row.year) ?? 0) + fee);
   }
 
   return [...feesByYear.entries()]
@@ -578,9 +601,8 @@ export function feeDragByYear(
       const avg = avgByYear.get(year);
       return {
         year,
-        feesEur: fees.eur,
-        feesDkk: fees.dkk,
-        dragShare: avg !== undefined && avg.count > 0 ? fees.eur / (avg.sum / avg.count) : null,
+        fees,
+        dragShare: avg !== undefined && avg.count > 0 ? fees / (avg.sum / avg.count) : null,
       };
     })
     .sort((a, b) => a.year - b.year);

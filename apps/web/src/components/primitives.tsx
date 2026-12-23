@@ -13,9 +13,6 @@ import ToggleButton from "@mui/material/ToggleButton";
 import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
 import Typography from "@mui/material/Typography";
 
-import { formatMoney } from "../money";
-import type { Currency } from "../money";
-
 export type Tone = "good" | "watch" | "critical" | "info" | "neutral";
 
 type ToneKey = "success" | "warning" | "error" | "info";
@@ -29,40 +26,6 @@ const tonePalette: Record<Tone, TonePalette> = {
   info: { text: "info.main", key: "info" },
   neutral: { text: "text.secondary", key: undefined },
 };
-
-type MoneyPairProps = {
-  readonly eur: number | null;
-  readonly dkk: number | null;
-  readonly primary?: Currency;
-};
-
-/** EUR and DKK shown in parallel — never one silently picked as base (ADR-0004). */
-export function MoneyPair({ eur, dkk, primary = "DKK" }: MoneyPairProps): React.JSX.Element {
-  const [first, second]: readonly [
-    readonly [number | null, Currency],
-    readonly [number | null, Currency],
-  ] =
-    primary === "DKK"
-      ? ([
-          [dkk, "DKK"],
-          [eur, "EUR"],
-        ] as const)
-      : ([
-          [eur, "EUR"],
-          [dkk, "DKK"],
-        ] as const);
-
-  return (
-    <Stack className="moneyPair" spacing={0} sx={{ fontVariantNumeric: "tabular-nums" }}>
-      <Box component="strong" sx={{ fontWeight: 700, fontSize: "1rem" }}>
-        {formatMoney(first[0], first[1])}
-      </Box>
-      <Box component="small" sx={{ color: "text.secondary", fontSize: "0.82rem" }}>
-        {formatMoney(second[0], second[1])}
-      </Box>
-    </Stack>
-  );
-}
 
 type MetricCardProps = {
   readonly label: string;

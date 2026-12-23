@@ -6,6 +6,7 @@ import CssBaseline from "@mui/material/CssBaseline";
 import { ThemeProvider } from "@mui/material/styles";
 
 import { NotificationsProvider } from "./components/Notifications";
+import { DisplayCurrencyProvider } from "./displayCurrency";
 import { router } from "./router";
 import { ThemeModeContext, useTheme } from "./theme";
 import "./styles.css";
@@ -33,7 +34,9 @@ function App(): React.JSX.Element {
       <ThemeProvider theme={muiTheme}>
         <CssBaseline />
         <NotificationsProvider>
-          <RouterProvider router={router} />
+          <DisplayCurrencyProvider>
+            <RouterProvider router={router} />
+          </DisplayCurrencyProvider>
         </NotificationsProvider>
       </ThemeProvider>
     </ThemeModeContext.Provider>

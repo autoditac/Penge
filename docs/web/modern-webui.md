@@ -17,9 +17,11 @@ are recorded in ADR-0036.
 2. AI explains; it does not invent numbers.
    Assistant answers must reference MCP tool output, assumptions, risks,
    limitations, and source documents.
-3. EUR and DKK remain visible as first-class currencies.
-   A UI view may focus on one currency, but it must not silently erase the
-   other.
+3. EUR and DKK remain first-class currencies.
+   Converted reporting values follow one display currency that the reader
+   picks in the settings menu ([ADR-0065](../decisions/0065-global-display-currency.md)).
+   A missing conversion stays missing; it is never filled from the other
+   currency. Native account amounts keep their own currency.
 4. Demo data is synthetic.
    Never copy real balances, counterparties, statements, or salaries into
    frontend fixtures.
@@ -29,27 +31,36 @@ are recorded in ADR-0036.
 Page sections stay in one column at every screen size. Navigation and controls
 adapt to the available space, and tables keep their columns for comparison.
 
-- **Overview** — household net worth shows one EUR total and one EUR trend
-  for the last three calendar months. A day with any non-zero account balance
-  missing EUR conversion is incomplete: its total is unavailable and the chart
-  shows a gap. The percentage starts at the first complete EUR observation
-  after the latest incomplete day, with its date shown. Gaps stay empty and
+- **Overview** — household net worth shows one total and one trend in the
+  display currency. A timeframe selector offers **Last 3 months** (default),
+  **This month**, **Last month**, **This year**, and **Custom**.
+  The trend requests `require_complete_eur` or `require_complete_dkk` for the
+  selected currency, so a day with any non-zero account balance missing that
+  conversion is incomplete: its total is unavailable and the chart shows a gap.
+  The percentage starts at the first complete observation after the latest
+  incomplete day, with its date shown. Gaps stay empty and
   isolated observations remain visible. The total and conversion coverage are
-  computed together from the same reporting snapshot. A missing latest EUR
+  computed together from the same reporting snapshot. A missing latest
   value, a zero baseline or fewer than two observations leave the change unavailable.
   The total sits above the chart, followed by tracked accounts and then allocation.
-  Allocation groups balances by reporting kind, currency or entity.
-  It pairs a slim donut (converted EUR total in the centre) with a
+  Allocation groups balances by asset kind, currency or entity.
+  It pairs a slim donut (converted total in the centre) with a
   table that doubles as its legend. A caption states that totals and shares
-  include only balances with an EUR conversion. Each category gets its own colour from
-  the 8-colour theme palette, and any categories beyond that are grouped as
-  "Other". **Tracked accounts** defaults to EUR. Select **Account currency**
+  include only balances converted to the display currency. Grouped by asset
+  kind, the donut uses the household categories below with one fixed colour
+  each; by currency or entity, each category gets its own colour from
+  the 8-colour theme palette by rank, and any categories beyond that are grouped as
+  "Other". **Tracked accounts** defaults to the display currency. Select **Account currency**
   to switch both balances and one-month changes to each account's own currency.
-  The browser remembers only this choice; the chart and allocation stay in EUR
-  ([ADR-0062](../decisions/0062-overview-currency.md)).
+  The browser remembers this choice separately from the display currency.
+  Accounts are sorted into household categories, in this order: Cash
+  (`checking`, `savings`), Investment funds (`aktiedepot`, `aktiesparekonto`),
+  Private pension (`ratepension`, `livrente`, `aldersopsparing`), Real estate,
+  and Other. The API order is kept within a category. Each row carries a faint
+  wash of its category's donut colour ([ADR-0066](../decisions/0066-overview-kind-groups.md)).
   The absolute change compares the latest balance with the last balance on
-  or before one calendar month earlier, using each date's own EUR value in
-  EUR mode. A missing conversion appears as a dash, never as a native amount.
+  or before one calendar month earlier, using each date's own converted value.
+  A missing conversion appears as a dash, never as a native amount.
   The import timestamp is the newest source-row creation time across transactions,
   holding snapshots, and account documents; re-importing rows that already
   exist does not advance it. Each account also shows the date its balance
@@ -62,22 +73,32 @@ adapt to the available space, and tables keep their columns for comparison.
   with `savings`; the canonical account kind remains unchanged for connector
   and audit use (ADR-0048).
 - **Performance** — dashboard v2 (#204, #206): KPI header (net worth,
-  month-over-month delta, liquid share), range-selectable net-worth trend
-  (1M/3M/1Y/5Y/all) with drawdown shading and max-drawdown KPI, TWR index
+  month-over-month delta, liquid share), a timeframe selector (This month,
+  Last month, This year, Last 12 months (default), All, or Custom) that bounds
+  the net-worth trend with drawdown shading and max-drawdown KPI, TWR index
   lines per account or asset class with optional benchmark overlay
   (normalized price index, native currency — growth-shape comparison only),
-  household TWR/MWR summary cards (EUR + DKK legs, with per-leg error notes
-  when FX coverage is missing), contribution-vs-growth decomposition,
+  household TWR/MWR summary cards (display-currency leg, with an error note
+  when its FX coverage is missing), contribution-vs-growth decomposition,
   recorded-fee drag per year, monthly cashflow with rolling 3-month savings
   rate, reporting-kind weights over time with drift vs documented target
   weights (`src/config/targets.ts`), and per-account / per-reporting-kind
-  drill-down. Historical weights and drill-down use the same reporting-kind
+  drill-down. All converted values follow the display currency.
+  Fee drag and the savings rate keep their own fixed windows.
+  Historical weights and drill-down use the same reporting-kind
   categories as current allocation, including combining `opsparingskonto`
   with `savings`. Returns methodology lives in the
   [returns engine docs](../analytics/returns.md) (ADR-0039).
 
   ![Performance dashboard v1 rendering synthetic demo data](img/performance-dashboard-v1.png)
 
+- **Spending** — household income and expense report. Its timeframe selector
+  sets both range and trend buckets: **This month** (default) and
+  **Last month** use daily buckets, **This year** uses monthly buckets, and
+  **Custom** keeps the chosen granularity. Opening a trend period selects
+  **Custom** with that period's dates; a category drilldown keeps the
+  timeframe. Amounts follow the display currency; an incomplete conversion
+  shows a labelled known subtotal.
 - **Imports** — guided import wizard (#208) over the staged import-sessions
   API (#207). Three keyboard-accessible steps: upload (drop zone or file
   picker, source auto-detection with manual override, optional entity name),
@@ -223,14 +244,17 @@ foundation only; the visual language stays Penge's own.
   navigation on wide screens. On narrow screens, Overview, Performance,
   and Spending remain directly reachable in a bottom bar, with secondary
   destinations in a labelled More menu. Freshness, demo status, refresh,
-  and theme controls remain available across breakpoints.
+  and theme controls remain available across breakpoints. A settings button
+  in the header opens **Display currency** (EUR or DKK, stored in the browser)
+  and **Data sources** (Imports, Connections); their routes are unchanged.
 - **Primitives**: `src/components/primitives.tsx` provides the shared
   building blocks used by every page: `PageHeader`, `Panel` (a flat,
   ruled section with title, supporting label, and actions), `MetricCard`/`KpiCard`,
   `Pill` (status/tone chip), `SegmentedControl` (range and view-mode
-  switches), `LoadingState`/`ErrorState`/`EmptyState`, `MoneyPair`, and
+  switches), `LoadingState`/`ErrorState`/`EmptyState`, and
   `TableScroll` (a horizontally scrollable wrapper that keeps dense tables
-  from overflowing the viewport on mobile).
+  from overflowing the viewport on mobile). `src/components/TimeframeSelector.tsx`
+  pairs timeframe presets with a validated custom date range.
 - **Notifications**: `src/components/Notifications.tsx` exposes a
   `NotificationsProvider` / `useNotify()` pair that queues toast messages
   (MUI `Snackbar` + `Alert`) for background actions such as import commits.

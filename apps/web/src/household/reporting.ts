@@ -1,6 +1,6 @@
 import { parseDecimal } from "../money";
 import type { Currency } from "../money";
-import type { ReportCurrencyAmount } from "../components/household/ReportingMoneyPair";
+import type { ReportCurrencyAmount } from "../components/household/ReportingAmount";
 import type { HouseholdFilters } from "./types";
 import type {
   HouseholdReportCategoriesResponse as ReportCategoriesResponse,

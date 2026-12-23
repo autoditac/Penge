@@ -227,6 +227,29 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/connections/{connection_id}/renew": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Renew Route
+     * @description Start a new consent for an existing connection and return its consent URL.
+     *
+     *     Authorizing the returned ``state`` replaces the session on the same
+     *     connection; until then the previous session and accounts are kept.
+     */
+    post: operations["renew_route_connections__connection_id__renew_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/connections/{connection_id}/sync": {
     parameters: {
       query?: never;
@@ -3245,6 +3268,37 @@ export interface operations {
         "application/json": components["schemas"]["LinkRequest"];
       };
     };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LinkResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  renew_route_connections__connection_id__renew_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        connection_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
     responses: {
       /** @description Successful Response */
       200: {

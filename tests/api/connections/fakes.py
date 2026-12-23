@@ -9,6 +9,7 @@ debug/error-recording paths.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
@@ -29,12 +30,14 @@ from penge.ingest.enablebanking.models import (
     TransactionsResponse,
 )
 
-VALID_UNTIL = datetime(2026, 12, 31, tzinfo=UTC)
+# Relative so API responses keep reporting the fake consent as active.
+VALID_UNTIL = datetime.now(UTC) + timedelta(days=180)
 
 
-def _account(uid: str = "uid-1") -> AccountResource:
+def _account(uid: str = "uid-1", identification_hash: str | None = None) -> AccountResource:
     return AccountResource(
         uid=uid,
+        identification_hash=identification_hash,
         name="Synthetic Checking",
         product="Girokonto",
         currency="EUR",
@@ -57,6 +60,13 @@ class FakeClient:
         self.requested_transactions: list[bool] = []
         self.balance_calls: list[str] = []
         self.stable_entry_reference: str | None = None
+        # When set, get_account_transactions returns one booked entry per
+        # reference, all on the same date with the same amount.
+        self.entry_references: list[str] = []
+        # Per-account override of entry_references, keyed by account UID.
+        self.entry_references_by_uid: dict[str, list[str]] = {}
+        # Booking date per entry reference; others book on 2026-01-02.
+        self.entry_booking_dates: dict[str, date] = {}
         # When set, get_account_transactions returns two booked entries that
         # share the same entry_reference, to exercise the upsert dedup path.
         self.duplicate_entry_reference: bool = False
@@ -74,6 +84,11 @@ class FakeClient:
         # with today's date.
         self.balance_without_reference_date: bool = False
         self.fail_transactions_for_uid: str | None = None
+        # Runs at the start of every transactions call, to interleave other
+        # writes with an in-flight sync.
+        self.on_transactions: Callable[[], None] | None = None
+        # Runs inside authorize_session, before its result or error.
+        self.on_authorize: Callable[[], None] | None = None
 
     # -- context manager ------------------------------------------------ #
     def __enter__(self) -> FakeClient:
@@ -110,6 +125,8 @@ class FakeClient:
 
     def authorize_session(self, code: str) -> AuthorizeSessionResponse:
         self.authorize_calls += 1
+        if self.on_authorize is not None:
+            self.on_authorize()
         if self.authorize_error is not None:
             raise self.authorize_error
         return AuthorizeSessionResponse(
@@ -145,6 +162,8 @@ class FakeClient:
         strategy: str | None = None,
     ) -> TransactionsResponse:
         self.transaction_windows.append(date_from)
+        if self.on_transactions is not None:
+            self.on_transactions()
         if account_uid == self.fail_transactions_for_uid:
             raise EnableBankingError(
                 502,
@@ -163,16 +182,22 @@ class FakeClient:
                         "message": "Wrong transactions period requested",
                     },
                 )
+        references = (
+            self.entry_references_by_uid.get(account_uid)
+            or self.entry_references
+            or [self.stable_entry_reference or f"{account_uid}-tx-1"]
+        )
         txns = [
             Transaction(
-                entry_reference=self.stable_entry_reference or f"{account_uid}-tx-1",
+                entry_reference=reference,
                 transaction_amount=Amount(amount=Decimal("12.34"), currency="EUR"),
                 credit_debit_indicator="DBIT",
                 status="BOOK",
-                booking_date=date(2026, 1, 2),
-                value_date=date(2026, 1, 2),
+                booking_date=self.entry_booking_dates.get(reference, date(2026, 1, 2)),
+                value_date=self.entry_booking_dates.get(reference, date(2026, 1, 2)),
                 remittance_information=["synthetic"],
             )
+            for reference in references
         ]
         if self.duplicate_entry_reference:
             # Same entry_reference, different amount: some ASPSPs do this

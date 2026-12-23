@@ -136,6 +136,24 @@ export function demoStartLink(provider: string, entityName: string): LinkRespons
   };
 }
 
+export function demoRenew(connectionId: string): LinkResponse {
+  seed();
+  const stored = connections.get(connectionId);
+  if (stored === undefined) {
+    throw new Error("Connection not found");
+  }
+  sequence += 1;
+  const state = `demo-state-${String(sequence).padStart(4, "0")}`;
+  stored.state = state;
+  stored.connection = { ...stored.connection, status: "linking", last_error: null };
+  return {
+    connection_id: connectionId,
+    consent_url: `https://demo.enablebanking.example/auth?state=${state}`,
+    state,
+    valid_until: DEMO_VALID_UNTIL,
+  };
+}
+
 export function demoAuthorize(input: AuthorizeConnectionInput): Connection {
   const stored =
     (input.state !== undefined
@@ -147,9 +165,18 @@ export function demoAuthorize(input: AuthorizeConnectionInput): Connection {
   stored.connection = {
     ...stored.connection,
     status: "authorized",
-    accounts: [
-      { name: "Demo Current", iban_masked: "DE•••• 3000", currency: "EUR", product: "Current" },
-    ],
+    // A renewal keeps the accounts already linked to the connection.
+    accounts:
+      stored.connection.accounts.length > 0
+        ? stored.connection.accounts
+        : [
+            {
+              name: "Demo Current",
+              iban_masked: "DE•••• 3000",
+              currency: "EUR",
+              product: "Current",
+            },
+          ],
     last_error: null,
     updated_at: DEMO_NOW,
   };

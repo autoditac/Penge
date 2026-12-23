@@ -10,6 +10,10 @@
  *   3. "Sync now" pulls transactions + balances into Postgres. Re-syncs reuse
  *      the stored session until it expires — no fresh consent needed.
  *
+ * An expired (or soon expiring) consent is renewed from its card: the renew
+ * dialog repeats steps 1–2 for the same connection, so its accounts and
+ * history stay attached (ADR-0064).
+ *
  * Every failed link/authorize/sync persists a sanitised debug payload that is
  * surfaced inline, so a 422 ALREADY_AUTHORIZED (and friends) is never silent.
  *
@@ -21,6 +25,10 @@ import { useEffect, useState } from "react";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
+import Dialog from "@mui/material/Dialog";
+import DialogActions from "@mui/material/DialogActions";
+import DialogContent from "@mui/material/DialogContent";
+import DialogTitle from "@mui/material/DialogTitle";
 import Link from "@mui/material/Link";
 import MenuItem from "@mui/material/MenuItem";
 import Stack from "@mui/material/Stack";
@@ -32,6 +40,7 @@ import {
   useAspsps,
   useAuthorizeConnection,
   useConnections,
+  useRenewConnection,
   useStartConnectionLink,
   useSyncConnection,
 } from "../api/queries";
@@ -58,6 +67,28 @@ function statusTone(status: string): Tone {
   return STATUS_TONE[status] ?? "info";
 }
 
+// Offer renewal a month ahead so a consent never lapses between syncs.
+const RENEWAL_WARNING_DAYS = 30;
+const DAY_MS = 86_400_000;
+
+/** Whether a connection's consent is unusable or about to lapse. */
+export function needsRenewal(
+  connection: Pick<Connection, "status" | "valid_until">,
+  now: Date = new Date(),
+): boolean {
+  if (connection.status !== "authorized") {
+    return true;
+  }
+  if (connection.valid_until === null) {
+    return false;
+  }
+  const until = new Date(connection.valid_until).getTime();
+  if (Number.isNaN(until)) {
+    return false;
+  }
+  return until - now.getTime() <= RENEWAL_WARNING_DAYS * DAY_MS;
+}
+
 function formatTimestamp(value: string | null): string {
   if (value === null) {
     return "—";
@@ -78,7 +109,7 @@ export function ConnectionsPage(): React.JSX.Element {
     <>
       <PageHeader
         title="Bank connections"
-        description="Link a provider through Enable Banking, authorize the consent once, then sync on demand. A consent is reused for roughly 180 days — only an expired or revoked session asks you to consent again."
+        description="Link a provider through Enable Banking, authorize the consent once, then sync on demand. A consent is reused for roughly 180 days; renew it from the connection card when it expires — the connection keeps its accounts and history."
       />
       <LinkPanel />
       <AuthorizePanel />
@@ -364,6 +395,8 @@ function ConnectionsList(): React.JSX.Element {
 function ConnectionCard({ connection }: { readonly connection: Connection }): React.JSX.Element {
   const sync = useSyncConnection();
   const notify = useNotify();
+  const [renewOpen, setRenewOpen] = useState(false);
+  const renewalDue = needsRenewal(connection);
 
   useEffect(() => {
     if (sync.isSuccess) {
@@ -480,8 +513,128 @@ function ConnectionCard({ connection }: { readonly connection: Connection }): Re
               ? "Sync details"
               : "Sync now"}
         </Button>
+        <Button
+          type="button"
+          variant={renewalDue ? "contained" : "text"}
+          size="small"
+          onClick={() => setRenewOpen(true)}
+          sx={{ minHeight: "2.75rem" }}
+        >
+          {connection.status === "linking" ? "Restart consent" : "Renew consent"}
+        </Button>
       </Stack>
+      {renewOpen ? (
+        <RenewConsentDialog connection={connection} onClose={() => setRenewOpen(false)} />
+      ) : null}
     </Box>
+  );
+}
+
+/** Walks a fresh consent for an existing connection: start → bank login →
+ * paste the callback code. Mounted only while open so every renewal starts
+ * from a clean state. */
+export function RenewConsentDialog({
+  connection,
+  onClose,
+}: {
+  readonly connection: Connection;
+  readonly onClose: () => void;
+}): React.JSX.Element {
+  const renew = useRenewConnection();
+  const authorize = useAuthorizeConnection();
+  const notify = useNotify();
+  const [code, setCode] = useState<string>("");
+  const titleId = `renew-consent-${connection.id}`;
+  const started = renew.data;
+  const canAuthorize = started !== undefined && code.trim() !== "" && !authorize.isPending;
+
+  return (
+    <Dialog open onClose={onClose} aria-labelledby={titleId} fullWidth maxWidth="sm">
+      <DialogTitle id={titleId}>Renew consent · {connection.aspsp_name}</DialogTitle>
+      <DialogContent>
+        <Typography sx={{ fontSize: "0.9rem" }}>
+          {connection.entity_name}&apos;s connection keeps its accounts and transaction history.
+          Start a new consent, log in at the bank, then paste the <code>code</code> from the
+          callback page.
+        </Typography>
+        {started === undefined ? (
+          <Button
+            type="button"
+            variant="contained"
+            disabled={renew.isPending}
+            onClick={() => renew.mutate(connection.id)}
+            sx={{ mt: 2, minHeight: 44 }}
+          >
+            {renew.isPending ? "Starting…" : "Start consent"}
+          </Button>
+        ) : (
+          <Box
+            component="form"
+            id={`${titleId}-form`}
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!canAuthorize) {
+                return;
+              }
+              authorize.mutate(
+                { code: code.trim(), state: started.state },
+                {
+                  onSuccess: (data) => {
+                    notify(
+                      `Renewed ${data.aspsp_name}. Sync now to import new transactions.`,
+                      "success",
+                    );
+                    onClose();
+                  },
+                },
+              );
+            }}
+            sx={{ mt: 2, display: "flex", flexDirection: "column", gap: 1.5 }}
+          >
+            <Link href={started.consent_url} target="_blank" rel="noreferrer">
+              Open consent page <LineIcon name="external" aria-hidden="true" />
+            </Link>
+            <TextField
+              label="Code"
+              value={code}
+              placeholder="?code= value from the callback"
+              onChange={(event) => setCode(event.target.value)}
+              size="small"
+              sx={TOUCH_TARGET_FIELD_SX}
+            />
+            <Typography color="text.secondary" sx={{ fontSize: "0.8rem" }}>
+              State <code>{started.state}</code> is filled in for you.
+            </Typography>
+          </Box>
+        )}
+        {renew.isError ? (
+          <Typography role="alert" color="error.main" sx={{ fontSize: "0.85rem", mt: 1.5 }}>
+            {renew.error.message}
+          </Typography>
+        ) : null}
+        {authorize.isError ? (
+          <Typography role="alert" color="error.main" sx={{ fontSize: "0.85rem", mt: 1.5 }}>
+            {authorize.error.message}
+          </Typography>
+        ) : null}
+      </DialogContent>
+      <DialogActions>
+        <Button type="button" onClick={onClose} sx={{ minHeight: 44 }}>
+          Cancel
+        </Button>
+        {started !== undefined ? (
+          <Button
+            type="submit"
+            form={`${titleId}-form`}
+            variant="contained"
+            disabled={!canAuthorize}
+            sx={{ minHeight: 44 }}
+          >
+            {authorize.isPending ? "Authorizing…" : "Authorize"}
+          </Button>
+        ) : null}
+      </DialogActions>
+    </Dialog>
   );
 }
 

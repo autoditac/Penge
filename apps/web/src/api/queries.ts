@@ -32,6 +32,7 @@ import {
   fetchReturnsDaily,
   fetchReturnsSummary,
   patchImportRow,
+  renewConnection,
   startConnectionLink,
   syncConnection,
   triggerMetaRefresh,
@@ -498,6 +499,22 @@ export function useStartConnectionLink(): UseMutationResult<
         return store.demoStartLink(provider, entityName);
       }
       return startConnectionLink(provider, entityName);
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["connections"] });
+    },
+  });
+}
+
+export function useRenewConnection(): UseMutationResult<LinkResponse, Error, string> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (connectionId: string) => {
+      if (demoMode) {
+        const store = await import("../demo/connectionsStore");
+        return store.demoRenew(connectionId);
+      }
+      return renewConnection(connectionId);
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["connections"] });

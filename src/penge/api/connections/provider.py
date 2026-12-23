@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, Protocol
 
 from penge.ingest.ebank import loader as ebank_loader
+from penge.ingest.enablebanking.loader import stable_account_key
 from penge.ingest.gls import loader as gls_loader
 from penge.ingest.lunar import loader as lunar_loader
 from penge.ingest.paypal import loader as paypal_loader
@@ -39,6 +40,7 @@ class _SyncAccount(Protocol):
         entity_name: str,
         date_from: date,
         date_to: date,
+        session_uids: frozenset[str] = ...,
     ) -> LoadResult: ...
 
 
@@ -67,6 +69,7 @@ def _gls_sync(
     entity_name: str,
     date_from: date,
     date_to: date,
+    session_uids: frozenset[str] = frozenset(),
 ) -> LoadResult:
     _ = connection_id
     if account.uid is None:  # pragma: no cover - filtered upstream
@@ -81,6 +84,8 @@ def _gls_sync(
         iban=account.account_id.iban if account.account_id else None,
         date_from=date_from,
         date_to=date_to,
+        stable_key=stable_account_key("DE", account.identification_hash),
+        session_uids=session_uids,
     )
 
 
@@ -93,6 +98,7 @@ def _ebank_sync(
     entity_name: str,
     date_from: date,
     date_to: date,
+    session_uids: frozenset[str] = frozenset(),
 ) -> LoadResult:
     _ = connection_id
     if account.uid is None:  # pragma: no cover - filtered upstream
@@ -107,6 +113,8 @@ def _ebank_sync(
         iban=account.account_id.iban if account.account_id else None,
         date_from=date_from,
         date_to=date_to,
+        stable_key=stable_account_key("DE", account.identification_hash),
+        session_uids=session_uids,
     )
 
 
@@ -119,6 +127,7 @@ def _lunar_sync(
     entity_name: str,
     date_from: date,
     date_to: date,
+    session_uids: frozenset[str] = frozenset(),
 ) -> LoadResult:
     _ = connection_id
     if account.uid is None:  # pragma: no cover - filtered upstream
@@ -133,6 +142,8 @@ def _lunar_sync(
         iban=account.account_id.iban if account.account_id else None,
         date_from=date_from,
         date_to=date_to,
+        stable_key=stable_account_key("DK", account.identification_hash),
+        session_uids=session_uids,
         product=account.product,
     )
 
@@ -146,8 +157,9 @@ def _paypal_sync(
     entity_name: str,
     date_from: date,
     date_to: date,
+    session_uids: frozenset[str] = frozenset(),
 ) -> LoadResult:
-    _ = entity_name
+    _ = (entity_name, session_uids)
     return paypal_loader.load_account(
         engine,
         client=client,

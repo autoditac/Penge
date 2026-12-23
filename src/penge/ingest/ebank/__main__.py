@@ -31,6 +31,7 @@ from penge.ingest.enablebanking.client import (
     ClientConfig,
     default_consent_until,
 )
+from penge.ingest.enablebanking.loader import stable_account_key
 from penge.ops.net_worth_refresh import refresh_write_intent
 from penge.ops.sentry import init_sentry
 
@@ -194,6 +195,7 @@ def _cmd_sync(args: argparse.Namespace, client: Client) -> int:
         sys.stderr.write("error: no accounts to sync\n")
         return 2
 
+    session_uids = frozenset(a.uid for a in session.accounts_data if a.uid is not None)
     total_txn = 0
     total_snap = 0
     state_dir = ConnectionsConfig.from_env().refresh_state_dir
@@ -214,6 +216,8 @@ def _cmd_sync(args: argparse.Namespace, client: Client) -> int:
                 iban=acct.account_id.iban if acct.account_id else None,
                 date_from=date_from,
                 date_to=date_to,
+                stable_key=stable_account_key("DE", acct.identification_hash),
+                session_uids=session_uids,
             )
             observe_write(result.writes)
             total_txn += result.transactions

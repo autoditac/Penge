@@ -5809,6 +5809,50 @@
         ]
       }
     },
+    "/connections/{connection_id}/renew": {
+      "post": {
+        "description": "Start a new consent for an existing connection and return its consent URL.\n\nAuthorizing the returned ``state`` replaces the session on the same\nconnection; until then the previous session and accounts are kept.",
+        "operationId": "renew_route_connections__connection_id__renew_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Connection Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Renew Route",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
     "/connections/{connection_id}/sync": {
       "post": {
         "description": "Pull transactions + balances for one connection into Postgres.",

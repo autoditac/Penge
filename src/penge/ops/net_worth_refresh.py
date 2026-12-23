@@ -480,6 +480,7 @@ def _sync_one_connection(
                 error=error.as_error_payload(),
                 status=record.status,
                 is_sync=True,
+                sync_session_id=record.session_id,
             )
         except Exception as record_exc:
             log.error(

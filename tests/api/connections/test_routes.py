@@ -8,7 +8,7 @@ guard the loader write path the CLI sync shares.
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
@@ -539,3 +539,343 @@ def test_disabled_returns_503(disabled_client: TestClient) -> None:
     assert disabled_client.get("/connections").status_code == 503
     link = disabled_client.post("/connections/link", json={"provider": "gls", "entity_name": "R"})
     assert link.status_code == 503
+
+
+def _session_account(
+    fake_client: FakeClient, uid: str, identification_hash: str | None = None
+) -> None:
+    fake_client.session_accounts = [
+        fake_client.session_accounts[0].model_copy(
+            update={"uid": uid, "identification_hash": identification_hash}
+        )
+    ]
+
+
+def _bank_accounts(engine: Engine) -> list[tuple[str, str]]:
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text("select id::text, external_id from account order by created_at, id")
+        ).all()
+    return [(row[0], row[1]) for row in rows]
+
+
+def _authorize_and_sync(client: TestClient, state: object, connection_id: object) -> None:
+    authorized = client.post("/connections/authorize", json={"code": "c", "state": state})
+    assert authorized.status_code == 200, authorized.text
+    synced = client.post(f"/connections/{connection_id}/sync")
+    assert synced.status_code == 200, synced.text
+
+
+def test_renewal_keeps_connection_and_reattaches_legacy_account(
+    client: TestClient, engine: Engine, fake_client: FakeClient
+) -> None:
+    # A pre-ADR-0064 account is keyed by its session UID; a new consent
+    # returns a new UID, so only the booked transactions can identify it.
+    fake_client.stable_entry_reference = "synthetic-entry-1"
+    _session_account(fake_client, "session-1")
+    linked = _link(client)
+    _authorize_and_sync(client, linked["state"], linked["connection_id"])
+    [(account_id, legacy_key)] = _bank_accounts(engine)
+    assert legacy_key == "session-1"
+
+    renewed = client.post(f"/connections/{linked['connection_id']}/renew")
+    assert renewed.status_code == 200, renewed.text
+    renewal = renewed.json()
+    assert renewal["connection_id"] == linked["connection_id"]
+    assert renewal["state"] != linked["state"]
+    listed = client.get("/connections").json()["connections"]
+    assert [(c["id"], c["status"]) for c in listed] == [(linked["connection_id"], "linking")]
+
+    _session_account(fake_client, "session-2", "synthetic-hash")
+    _authorize_and_sync(client, renewal["state"], linked["connection_id"])
+
+    assert _bank_accounts(engine) == [(account_id, "DE:synthetic-hash")]
+    with engine.connect() as conn:
+        txns: int = conn.execute(text('select count(*) from "transaction"')).scalar_one()
+    assert txns == 1
+    listed = client.get("/connections").json()["connections"]
+    assert [(c["id"], c["status"]) for c in listed] == [(linked["connection_id"], "authorized")]
+
+
+def test_same_session_uid_is_rekeyed_to_stable_key(
+    client: TestClient, engine: Engine, fake_client: FakeClient
+) -> None:
+    _session_account(fake_client, "session-1")
+    linked = _link(client)
+    _authorize_and_sync(client, linked["state"], linked["connection_id"])
+    [(account_id, _)] = _bank_accounts(engine)
+
+    _session_account(fake_client, "session-1", "synthetic-hash")
+    synced = client.post(f"/connections/{linked['connection_id']}/sync")
+    assert synced.status_code == 200, synced.text
+
+    assert _bank_accounts(engine) == [(account_id, "DE:synthetic-hash")]
+
+
+def test_ambiguous_legacy_match_fails_without_creating_an_account(
+    client: TestClient, engine: Engine, fake_client: FakeClient
+) -> None:
+    # Two legacy accounts hold the same (reference, date, amount) booking,
+    # so neither dominates and the new session must not guess.
+    fake_client.stable_entry_reference = "shared-entry"
+    _session_account(fake_client, "session-a")
+    linked = _link(client)
+    _authorize_and_sync(client, linked["state"], linked["connection_id"])
+    with engine.begin() as conn:
+        twin: uuid.UUID = conn.execute(
+            text(
+                "insert into account (entity_id, provider, external_id, name, kind, currency) "
+                "select entity_id, provider, 'session-b', name, kind, currency from account "
+                "returning id"
+            )
+        ).scalar_one()
+        conn.execute(
+            text(
+                'insert into "transaction" (account_id, instrument_id, ts, kind, quantity, '
+                "price, amount, external_id) select :twin, instrument_id, ts, kind, quantity, "
+                'price, amount, external_id from "transaction"'
+            ),
+            {"twin": twin},
+        )
+    before = _bank_accounts(engine)
+    assert len(before) == 2
+
+    _session_account(fake_client, "session-c", "synthetic-hash")
+    linked = _link(client)
+    client.post("/connections/authorize", json={"code": "c", "state": linked["state"]})
+    failed = client.post(f"/connections/{linked['connection_id']}/sync")
+
+    assert failed.status_code == 400
+    assert "unambiguously" in failed.json()["detail"]
+    assert _bank_accounts(engine) == before
+    connection = next(
+        c
+        for c in client.get("/connections").json()["connections"]
+        if c["id"] == linked["connection_id"]
+    )
+    assert connection["last_error"]["step"] == "sync"
+
+
+def test_dominant_legacy_match_wins_over_shared_references(
+    client: TestClient, engine: Engine, fake_client: FakeClient
+) -> None:
+    # Some ASPSPs reuse entry references across accounts; one shared
+    # booking must not block the account that holds all the others.
+    fake_client.entry_references = ["r1", "r2", "r3"]
+    _session_account(fake_client, "session-a")
+    linked = _link(client)
+    _authorize_and_sync(client, linked["state"], linked["connection_id"])
+    [(legacy_id, _)] = _bank_accounts(engine)
+    with engine.begin() as conn:
+        other: uuid.UUID = conn.execute(
+            text(
+                "insert into account (entity_id, provider, external_id, name, kind, currency) "
+                "select entity_id, provider, 'session-other', name, kind, currency from account "
+                "returning id"
+            )
+        ).scalar_one()
+        conn.execute(
+            text(
+                'insert into "transaction" (account_id, instrument_id, ts, kind, quantity, '
+                "price, amount, external_id) select :other, instrument_id, ts, kind, quantity, "
+                "price, amount, external_id from \"transaction\" where external_id = 'r1'"
+            ),
+            {"other": other},
+        )
+
+    renewal = client.post(f"/connections/{linked['connection_id']}/renew").json()
+    _session_account(fake_client, "session-b", "synthetic-hash")
+    _authorize_and_sync(client, renewal["state"], linked["connection_id"])
+
+    keys = dict(_bank_accounts(engine))
+    assert keys == {legacy_id: "DE:synthetic-hash", str(other): "session-other"}
+
+
+def test_first_sync_keeps_hashless_accounts_with_shared_bookings_apart(
+    client: TestClient, engine: Engine, fake_client: FakeClient
+) -> None:
+    # Without identification hashes both accounts are stored under their
+    # session UIDs; the second must not take over the first one.
+    fake_client.stable_entry_reference = "shared-entry"
+    base = fake_client.session_accounts[0]
+    fake_client.session_accounts = [
+        base.model_copy(update={"uid": uid, "identification_hash": None})
+        for uid in ("session-a", "session-b")
+    ]
+    linked = _link(client)
+    _authorize_and_sync(client, linked["state"], linked["connection_id"])
+
+    assert sorted(key for _, key in _bank_accounts(engine)) == ["session-a", "session-b"]
+
+
+def test_sync_failure_during_renewal_keeps_the_renewal_redeemable(
+    client: TestClient, engine: Engine, fake_client: FakeClient
+) -> None:
+    _session_account(fake_client, "session-1", "synthetic-hash")
+    linked = _link(client)
+    _authorize_and_sync(client, linked["state"], linked["connection_id"])
+    connection_id = uuid.UUID(str(linked["connection_id"]))
+
+    # The sync has already read the row as authorized when the renewal starts.
+    def renew_mid_sync() -> None:
+        store.begin_renewal(
+            engine, connection_id, state="renewal-state", authorization_id="renewal-auth"
+        )
+
+    fake_client.on_transactions = renew_mid_sync
+    fake_client.fail_transactions_for_uid = "session-1"
+    failed = client.post(f"/connections/{connection_id}/sync")
+    assert failed.status_code != 200
+    fake_client.on_transactions = None
+    fake_client.fail_transactions_for_uid = None
+
+    record = store.get_connection(engine, connection_id)
+    assert record is not None
+    assert record.status == store.STATUS_LINKING
+    authorized = client.post(
+        "/connections/authorize", json={"code": "c2", "state": "renewal-state"}
+    )
+    assert authorized.status_code == 200, authorized.text
+
+
+@pytest.mark.parametrize("added_first", [True, False])
+def test_added_account_sharing_one_booking_does_not_take_over_an_existing_account(
+    client: TestClient, engine: Engine, fake_client: FakeClient, added_first: bool
+) -> None:
+    today = datetime.now(UTC).date()
+    fake_client.entry_booking_dates = {
+        reference: today - timedelta(days=offset)
+        for reference, offset in (("r1", 3), ("r2", 2), ("r3", 1))
+    }
+    base = fake_client.session_accounts[0]
+    fake_client.session_accounts = [base.model_copy(update={"uid": "existing-1"})]
+    fake_client.entry_references_by_uid = {"existing-1": ["r1", "r2", "r3"]}
+    linked = _link(client)
+    _authorize_and_sync(client, linked["state"], linked["connection_id"])
+    [(legacy_id, _)] = _bank_accounts(engine)
+
+    # The renewed consent adds a bank account whose only booking collides
+    # with the existing account's booking of one day in the middle.
+    renewal = client.post(f"/connections/{linked['connection_id']}/renew").json()
+    existing = base.model_copy(update={"uid": "existing-2", "identification_hash": "hash-existing"})
+    added = base.model_copy(update={"uid": "added-2", "identification_hash": "hash-added"})
+    fake_client.session_accounts = [added, existing] if added_first else [existing, added]
+    fake_client.entry_references_by_uid = {"existing-2": ["r1", "r2", "r3"], "added-2": ["r2"]}
+    _authorize_and_sync(client, renewal["state"], linked["connection_id"])
+
+    keys = dict(_bank_accounts(engine))
+    assert keys[legacy_id] == "DE:hash-existing"
+    assert sorted(keys.values()) == ["DE:hash-added", "DE:hash-existing"]
+
+
+def test_old_session_sync_failure_after_renewal_keeps_the_new_session(
+    client: TestClient, engine: Engine, fake_client: FakeClient
+) -> None:
+    _session_account(fake_client, "session-1", "synthetic-hash")
+    linked = _link(client)
+    _authorize_and_sync(client, linked["state"], linked["connection_id"])
+    connection_id = uuid.UUID(str(linked["connection_id"]))
+    before = store.get_connection(engine, connection_id)
+    assert before is not None
+    valid_until = before.valid_until
+    assert valid_until is not None
+
+    # The renewal is authorized while a sync of the old session is in flight.
+    def renew_and_authorize_mid_sync() -> None:
+        store.begin_renewal(
+            engine, connection_id, state="renewal-state", authorization_id="renewal-auth"
+        )
+        store.mark_authorized(
+            engine,
+            connection_id,
+            session_id="renewed-session",
+            valid_until=valid_until,
+            accounts=[],
+        )
+
+    fake_client.on_transactions = renew_and_authorize_mid_sync
+    fake_client.fail_transactions_for_uid = "session-1"
+    failed = client.post(f"/connections/{connection_id}/sync")
+    assert failed.status_code != 200
+
+    record = store.get_connection(engine, connection_id)
+    assert record is not None
+    assert (record.status, record.session_id, record.last_error) == (
+        store.STATUS_AUTHORIZED,
+        "renewed-session",
+        None,
+    )
+
+
+@pytest.mark.parametrize("late_failure", [False, True])
+def test_late_authorize_result_keeps_a_newer_renewal_redeemable(
+    client: TestClient, engine: Engine, fake_client: FakeClient, late_failure: bool
+) -> None:
+    _session_account(fake_client, "session-1", "synthetic-hash")
+    linked = _link(client)
+    _authorize_and_sync(client, linked["state"], linked["connection_id"])
+    connection_id = uuid.UUID(str(linked["connection_id"]))
+    older = client.post(f"/connections/{connection_id}/renew").json()
+
+    # The user restarts the renewal while the older code is being exchanged.
+    def restart_renewal() -> None:
+        store.begin_renewal(engine, connection_id, state="newer-state", authorization_id="newer")
+
+    fake_client.on_authorize = restart_renewal
+    if late_failure:
+        fake_client.authorize_error = eb_error(422, "SYNTHETIC_FAILURE", "Synthetic failure")
+    late = client.post("/connections/authorize", json={"code": "c1", "state": older["state"]})
+    assert late.status_code != 200
+    fake_client.on_authorize = None
+    fake_client.authorize_error = None
+
+    record = store.get_connection(engine, connection_id)
+    assert record is not None
+    assert (record.status, record.state) == (store.STATUS_LINKING, "newer-state")
+    newer = client.post("/connections/authorize", json={"code": "c2", "state": "newer-state"})
+    assert newer.status_code == 200, newer.text
+
+
+def test_sync_during_renewal_keeps_the_renewal_redeemable(
+    client: TestClient, fake_client: FakeClient
+) -> None:
+    linked = _link(client)
+    _authorize_and_sync(client, linked["state"], linked["connection_id"])
+    renewal = client.post(f"/connections/{linked['connection_id']}/renew").json()
+
+    synced = client.post(f"/connections/{linked['connection_id']}/sync")
+    assert synced.status_code == 200, synced.text
+    assert synced.json()["connection"]["status"] == "linking"
+
+    fake_client.session_status = "EXPIRED"
+    expired = client.post(f"/connections/{linked['connection_id']}/sync")
+    assert expired.status_code == 400
+    assert client.get("/connections").json()["connections"][0]["status"] == "linking"
+
+    fake_client.session_status = "AUTHORIZED"
+    authorized = client.post(
+        "/connections/authorize", json={"code": "c2", "state": renewal["state"]}
+    )
+    assert authorized.status_code == 200, authorized.text
+    assert authorized.json()["status"] == "authorized"
+
+
+def test_list_reports_authorized_connection_past_consent_as_expired(
+    client: TestClient, engine: Engine
+) -> None:
+    linked = _link(client)
+    client.post("/connections/authorize", json={"code": "c", "state": linked["state"]})
+    with engine.begin() as connection:
+        connection.execute(
+            store.bank_connection_table.update()
+            .where(store.bank_connection_table.c.id == uuid.UUID(str(linked["connection_id"])))
+            .values(valid_until=datetime(2020, 1, 1, tzinfo=UTC))
+        )
+
+    listed = client.get("/connections").json()["connections"]
+    assert [c["status"] for c in listed] == ["expired"]
+
+
+def test_renew_missing_connection_404(client: TestClient) -> None:
+    resp = client.post("/connections/00000000-0000-0000-0000-000000000000/renew")
+    assert resp.status_code == 404

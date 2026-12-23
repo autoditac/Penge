@@ -157,4 +157,20 @@ describe("connections demo store", () => {
     const store = await import("../src/demo/connectionsStore");
     expect(() => store.demoStartLink("monzo", "Alex")).toThrow();
   });
+
+  it("renews a connection in place and keeps its accounts", async () => {
+    const store = await import("../src/demo/connectionsStore");
+    const seeded = store.demoListConnections().connections[0];
+    if (seeded === undefined) {
+      throw new Error("demo store has no seeded connection");
+    }
+
+    const renewal = store.demoRenew(seeded.id);
+    expect(renewal.connection_id).toBe(seeded.id);
+    const authorized = store.demoAuthorize({ code: "demo-code", state: renewal.state });
+
+    expect(authorized.id).toBe(seeded.id);
+    expect(authorized.status).toBe("authorized");
+    expect(authorized.accounts).toStrictEqual(seeded.accounts);
+  });
 });

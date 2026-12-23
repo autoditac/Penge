@@ -57,3 +57,4 @@ We use the [MADR](https://adr.github.io/madr/) template — see [`adr-template.m
 | [0061](0061-pfa-portal-observations.md) | Separate Mit PFA product balances from policy observations | Proposed |
 | [0062](0062-overview-currency.md) | Focus Overview on EUR without changing the base currency model | Proposed |
 | [0063](0063-pfa-manual-history.md) | Count a PFA scheme once across the handover from manual balances | Proposed |
+| [0064](0064-enable-banking-account-identity.md) | Keep Enable Banking accounts stable across consents | Proposed |

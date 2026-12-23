@@ -133,6 +133,38 @@ Every failed link/authorize/sync records a sanitised `last_error`
 inline on the connection card — so a `422 ALREADY_AUTHORIZED` is never
 silent.
 
+### Renewing an expired consent
+
+Consents expire after about 180 days.
+The connection list shows such a connection as `expired`, even before the
+next sync attempt, because the scheduled refresh skips it without calling
+the bank.
+Cards whose consent is unusable or expires within 30 days highlight
+**Renew consent**.
+
+1. Click **Renew consent** on the connection card.
+2. **Start consent** opens a new consent for the same connection.
+3. Open the consent page, approve at the bank, and paste the `code`.
+   The `state` is filled in.
+4. **Authorize**, then **Sync now**.
+
+Renewal keeps the connection, its accounts, owner overrides and history
+([ADR-0064](../decisions/0064-enable-banking-account-identity.md)).
+Do not start a new link for a bank that is already connected; it creates
+a second connection.
+
+While a renewal is pending, the card shows `linking`.
+**Sync now** still uses the previous session if it is valid, but the
+scheduled refresh skips the connection until the renewal is authorized.
+An abandoned renewal stays `linking`; finish it later with
+**Restart consent**.
+
+If a sync fails with *cannot attach the new consent to one account
+unambiguously*, two existing
+accounts share too many transactions to tell which one the bank account is.
+No account was created.
+Merge or remove the duplicate account before syncing again.
+
 ### PayPal Germany
 
 The Connections page also lists **PayPal (DE)** for a personal PSU.
@@ -148,7 +180,8 @@ fields and unverified capabilities.
 
 No. Consent (SCA) is required only the first time and again when the
 stored session expires or is revoked. Normal re-syncs reuse the
-persisted session id.
+persisted session id. Renew an expired consent from its card as described
+above.
 
 ## Enabling the feature on a self-hosted server
 

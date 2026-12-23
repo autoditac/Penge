@@ -35,6 +35,7 @@ class TestOpenApiSchema:
             "/connections/link",
             "/connections/authorize",
             "/connections/{connection_id}/sync",
+            "/connections/{connection_id}/renew",
             "/household/categories",
             "/household/categories/{key}",
             "/household/merchants",

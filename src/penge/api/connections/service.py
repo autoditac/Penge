@@ -234,13 +234,6 @@ def effective_status(record: store.ConnectionRecord, *, now: datetime | None = N
     return record.status
 
 
-def _expired_status(record: store.ConnectionRecord) -> str:
-    # A pending renewal must stay redeemable while its old session fails.
-    if record.status == store.STATUS_LINKING:
-        return store.STATUS_LINKING
-    return store.STATUS_EXPIRED
-
-
 def _resolve_pending(
     engine: Engine,
     *,
@@ -397,7 +390,7 @@ def _ensure_payment_detail_consent(
         engine,
         record.id,
         error=err.as_error_payload(),
-        status=_expired_status(record),
+        status=store.STATUS_EXPIRED,
         is_sync=True,
     )
     raise err
@@ -432,7 +425,7 @@ def _authorized_session(
             engine,
             record.id,
             error=err.as_error_payload(),
-            status=_expired_status(record),
+            status=store.STATUS_EXPIRED,
             is_sync=True,
         )
         raise err
@@ -463,6 +456,7 @@ def _sync_accounts(
     sync_account = provider.sync_account
     if sync_account is None:
         raise RuntimeError("provider has no configured sync adapter")
+    session_uids = frozenset(acct.uid for acct in accounts if acct.uid is not None)
     for acct in accounts:
         result = sync_account(
             engine,
@@ -472,6 +466,7 @@ def _sync_accounts(
             entity_name=entity_name,
             date_from=date_from,
             date_to=date_to,
+            session_uids=session_uids,
         )
         total_txn += result.transactions
         total_snap += result.holding_snapshots

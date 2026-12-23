@@ -285,7 +285,12 @@ def record_error(
     status: str = STATUS_ERROR,
     is_sync: bool = False,
 ) -> ConnectionRecord:
-    """Record a sanitised error payload for debugging a failed step."""
+    """Record a sanitised error payload for debugging a failed step.
+
+    A sync failure never ends a pending renewal: the row's current
+    ``linking`` status is kept atomically, even when the sync read the
+    row before the renewal started.
+    """
     now = datetime.now(UTC)
     values: dict[str, object] = {
         "status": status,
@@ -293,6 +298,10 @@ def record_error(
         "updated_at": now,
     }
     if is_sync:
+        values["status"] = sa.case(
+            (bank_connection_table.c.status == STATUS_LINKING, STATUS_LINKING),
+            else_=status,
+        )
         values["last_sync_at"] = now
         values["last_sync_status"] = SYNC_STATUS_ERROR
     stmt = (

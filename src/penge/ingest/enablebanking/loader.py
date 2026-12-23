@@ -109,6 +109,7 @@ def load_account(
     date_to: date | None = None,
     dk_tax_treatment: str | None = None,
     stable_key: str | None = None,
+    session_uids: frozenset[str] = frozenset(),
 ) -> LoadResult:
     """Pull transactions + balance for one Enable Banking account and persist.
 
@@ -120,6 +121,8 @@ def load_account(
     ``stable_key`` is the cross-session key from
     :func:`stable_account_key`; when present it becomes the stored
     ``account.external_id``. Without it the session UID is stored.
+    ``session_uids`` lists every account UID of the current session; those
+    accounts are never taken for a legacy account of another bank account.
 
     ``provider`` is the canonical Penge provider slug
     (e.g. ``"gls"``, ``"ebank"``, ``"lunar"``) and is stored verbatim
@@ -148,6 +151,7 @@ def load_account(
         entity_name=entity_name,
         account_uid=account_uid,
         stable_key=stable_key,
+        session_uids=session_uids,
         account_name=account_name,
         currency=currency,
         iban=iban,
@@ -168,6 +172,7 @@ def _persist(
     currency: str,
     iban: str | None,
     dk_tax_treatment: str | None,
+    session_uids: frozenset[str] = frozenset(),
 ) -> LoadResult:
     tables = _reflect(engine)
     with engine.begin() as conn:
@@ -185,6 +190,7 @@ def _persist(
             provider=provider,
             account_uid=account_uid,
             stable_key=stable_key,
+            session_uids=session_uids,
             currency=currency,
             transactions=transactions,
         )
@@ -305,6 +311,7 @@ def _resolve_account_external_id(
     provider: str,
     account_uid: str,
     stable_key: str | None,
+    session_uids: frozenset[str],
     currency: str,
     transactions: list[Transaction],
 ) -> tuple[str, int]:
@@ -329,6 +336,7 @@ def _resolve_account_external_id(
         provider=provider,
         currency=currency,
         transactions=transactions,
+        session_uids=session_uids | {account_uid},
     )
     if legacy is None:
         return key, 0
@@ -345,12 +353,15 @@ def _match_legacy_account(
     provider: str,
     currency: str,
     transactions: list[Transaction],
+    session_uids: frozenset[str],
 ) -> uuid.UUID | None:
     """Find the one session-UID-keyed account that already holds these bookings.
 
     Stable keys contain ``:``; Enable Banking session UIDs do not. Only
     legacy rows are candidates, so an account another session already
-    claimed under its stable key is never taken over.
+    claimed under its stable key is never taken over. Accounts of the
+    current session are excluded too: without an identification hash they
+    are stored under their UID and would otherwise look like legacy rows.
     """
     fingerprints: set[tuple[object, object, object]] = set()
     for t in transactions:
@@ -378,6 +389,7 @@ def _match_legacy_account(
             account.c.provider == provider,
             account.c.currency == currency,
             account.c.external_id.not_like("%:%"),
+            account.c.external_id.not_in(sorted(session_uids)),
             transaction.c.external_id.in_(references),
         )
     )

@@ -198,6 +198,7 @@ def _cmd_sync(args: argparse.Namespace, client: Client) -> int:
         sys.stderr.write("error: no accounts to sync\n")
         return 2
 
+    session_uids = frozenset(a.uid for a in session.accounts_data if a.uid is not None)
     total_txn = 0
     total_snap = 0
     state_dir = ConnectionsConfig.from_env().refresh_state_dir
@@ -219,6 +220,7 @@ def _cmd_sync(args: argparse.Namespace, client: Client) -> int:
                 date_from=date_from,
                 date_to=date_to,
                 stable_key=stable_account_key("DK", acct.identification_hash),
+                session_uids=session_uids,
                 product=acct.product,
             )
             observe_write(result.writes)

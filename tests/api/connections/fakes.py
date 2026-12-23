@@ -9,6 +9,7 @@ debug/error-recording paths.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
@@ -79,6 +80,9 @@ class FakeClient:
         # with today's date.
         self.balance_without_reference_date: bool = False
         self.fail_transactions_for_uid: str | None = None
+        # Runs at the start of every transactions call, to interleave other
+        # writes with an in-flight sync.
+        self.on_transactions: Callable[[], None] | None = None
 
     # -- context manager ------------------------------------------------ #
     def __enter__(self) -> FakeClient:
@@ -150,6 +154,8 @@ class FakeClient:
         strategy: str | None = None,
     ) -> TransactionsResponse:
         self.transaction_windows.append(date_from)
+        if self.on_transactions is not None:
+            self.on_transactions()
         if account_uid == self.fail_transactions_for_uid:
             raise EnableBankingError(
                 502,

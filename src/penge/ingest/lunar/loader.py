@@ -50,6 +50,7 @@ def load_account(
     dk_tax_treatment: str | None = None,
     autodetect_dk_tax_treatment: bool = True,
     stable_key: str | None = None,
+    session_uids: frozenset[str] = frozenset(),
 ) -> LoadResult:
     """Pull transactions + balance for one Lunar account and persist.
 
@@ -85,6 +86,7 @@ def load_account(
         date_to=date_to,
         dk_tax_treatment=dk_tax_treatment,
         stable_key=stable_key,
+        session_uids=session_uids,
     )
 
 

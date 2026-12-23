@@ -33,6 +33,7 @@ def load_account(
     date_from: date | None = None,
     date_to: date | None = None,
     stable_key: str | None = None,
+    session_uids: frozenset[str] = frozenset(),
 ) -> LoadResult:
     """Pull transactions + balance for one GLS account and persist."""
     return _load_account(
@@ -47,6 +48,7 @@ def load_account(
         date_from=date_from,
         date_to=date_to,
         stable_key=stable_key,
+        session_uids=session_uids,
     )
 
 

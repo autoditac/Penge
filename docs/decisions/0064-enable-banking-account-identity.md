@@ -47,7 +47,8 @@ When no account has that key yet, the loader resolves the account in order:
 
 1. An account with the session `uid` is re-keyed to the stable key.
 2. Otherwise, the loader matches a legacy `uid`-keyed account of the same
-   provider and currency by transaction fingerprints
+   provider and currency, excluding accounts of the current session, by
+   transaction fingerprints
    `(entry reference, booking date, signed amount)`. The best candidate must
    have at least three times the matches of the runner-up. Entry references
    alone are not enough because some ASPSPs reuse them across accounts.
@@ -58,7 +59,8 @@ Renewal reuses the existing connection. `POST /connections/{id}/renew` starts
 a consent and moves the row to `linking` with the new `state`; authorizing that
 state replaces the session on the same row. Until then, the previous session
 and account snapshot are kept, manual syncs still work and stay `linking`, and
-the scheduled refresh skips the row.
+the scheduled refresh skips the row. Sync results, including failures that race
+with the renewal, keep a `linking` row `linking`.
 
 The connection list reports an `authorized` connection whose `valid_until` has
 passed as `expired`. The Connections page offers renewal on every card and

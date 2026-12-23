@@ -691,6 +691,53 @@ def test_dominant_legacy_match_wins_over_shared_references(
     assert keys == {legacy_id: "DE:synthetic-hash", str(other): "session-other"}
 
 
+def test_first_sync_keeps_hashless_accounts_with_shared_bookings_apart(
+    client: TestClient, engine: Engine, fake_client: FakeClient
+) -> None:
+    # Without identification hashes both accounts are stored under their
+    # session UIDs; the second must not take over the first one.
+    fake_client.stable_entry_reference = "shared-entry"
+    base = fake_client.session_accounts[0]
+    fake_client.session_accounts = [
+        base.model_copy(update={"uid": uid, "identification_hash": None})
+        for uid in ("session-a", "session-b")
+    ]
+    linked = _link(client)
+    _authorize_and_sync(client, linked["state"], linked["connection_id"])
+
+    assert sorted(key for _, key in _bank_accounts(engine)) == ["session-a", "session-b"]
+
+
+def test_sync_failure_during_renewal_keeps_the_renewal_redeemable(
+    client: TestClient, engine: Engine, fake_client: FakeClient
+) -> None:
+    _session_account(fake_client, "session-1", "synthetic-hash")
+    linked = _link(client)
+    _authorize_and_sync(client, linked["state"], linked["connection_id"])
+    connection_id = uuid.UUID(str(linked["connection_id"]))
+
+    # The sync has already read the row as authorized when the renewal starts.
+    def renew_mid_sync() -> None:
+        store.begin_renewal(
+            engine, connection_id, state="renewal-state", authorization_id="renewal-auth"
+        )
+
+    fake_client.on_transactions = renew_mid_sync
+    fake_client.fail_transactions_for_uid = "session-1"
+    failed = client.post(f"/connections/{connection_id}/sync")
+    assert failed.status_code != 200
+    fake_client.on_transactions = None
+    fake_client.fail_transactions_for_uid = None
+
+    record = store.get_connection(engine, connection_id)
+    assert record is not None
+    assert record.status == store.STATUS_LINKING
+    authorized = client.post(
+        "/connections/authorize", json={"code": "c2", "state": "renewal-state"}
+    )
+    assert authorized.status_code == 200, authorized.text
+
+
 def test_sync_during_renewal_keeps_the_renewal_redeemable(
     client: TestClient, fake_client: FakeClient
 ) -> None:

@@ -363,7 +363,7 @@ def run(
             if rel > threshold:
                 warnings += 1
                 log.warning(
-                    "price discrepancy for %s (%s) on %s: yfinance=%s, " "nordnet=%s, rel=%.4f",
+                    "price discrepancy for %s (%s) on %s: yfinance=%s, nordnet=%s, rel=%.4f",
                     inst.name,
                     symbol,
                     latest.as_of,

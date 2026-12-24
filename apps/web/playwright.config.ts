@@ -11,6 +11,9 @@ export default defineConfig({
   reporter: "line",
   use: {
     baseURL: webUrl,
+    // English journeys stay independent of the runner's system language;
+    // German specs opt in with test.use({ locale: "de-DE" }).
+    locale: "en-US",
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },

@@ -7,6 +7,8 @@
  */
 
 import { useReducer, useState } from "react";
+import type { TFunction } from "i18next";
+import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import Button from "@mui/material/Button";
 import Box from "@mui/material/Box";
@@ -33,6 +35,7 @@ import {
 } from "../components/primitives";
 import type { Tone } from "../components/primitives";
 import { PengeApiError } from "../errors";
+import { displayIsoDate } from "../i18n/format";
 import { initialWizardState, wizardReducer } from "../imports/machine";
 import type { WizardEvent, WizardState } from "../imports/machine";
 import {
@@ -49,22 +52,18 @@ import {
   formatTimestamp,
   rowBadge,
   rowSummary,
-  SOURCE_LABELS,
   shortSha,
+  SOURCE_IDS,
   sourceLabel,
 } from "../imports/transforms";
 
-const SOURCE_OPTIONS = Object.entries(SOURCE_LABELS);
-
 export function ImportsPage(): React.JSX.Element {
+  const { t } = useTranslation("imports");
   const [wizard, dispatch] = useReducer(wizardReducer, initialWizardState);
 
   return (
     <>
-      <PageHeader
-        title="Imports"
-        description="Upload a statement export, review every staged row, fix or exclude what does not belong, and only then commit. Nothing is written to the warehouse before the confirm step."
-      />
+      <PageHeader title={t("page.title")} description={t("page.description")} />
       <WizardSteps state={wizard} />
       {wizard.step === "upload" && <UploadPanel state={wizard} dispatch={dispatch} />}
       {wizard.step === "review" && (
@@ -82,16 +81,12 @@ export function ImportsPage(): React.JSX.Element {
 /* ---- step indicator ---- */
 
 const STEP_ORDER = ["upload", "review", "done"] as const;
-const STEP_TITLES: Record<(typeof STEP_ORDER)[number], string> = {
-  upload: "1 · Upload",
-  review: "2 · Review",
-  done: "3 · Done",
-};
 
 function WizardSteps({ state }: { readonly state: WizardState }): React.JSX.Element {
+  const { t } = useTranslation("imports");
   const activeIndex = STEP_ORDER.indexOf(state.step);
   return (
-    <nav className="wizardSteps" aria-label="Import wizard progress">
+    <nav className="wizardSteps" aria-label={t("steps.ariaLabel")}>
       {STEP_ORDER.map((step, index) => (
         <span
           key={step}
@@ -104,7 +99,7 @@ function WizardSteps({ state }: { readonly state: WizardState }): React.JSX.Elem
           }
           aria-current={index === activeIndex ? "step" : undefined}
         >
-          {STEP_TITLES[step]}
+          {t(`steps.${step}`)}
         </span>
       ))}
     </nav>
@@ -119,6 +114,7 @@ type StepProps = {
 };
 
 function UploadPanel({ state, dispatch }: StepProps): React.JSX.Element {
+  const { t } = useTranslation("imports");
   const upload = useUploadImport();
   const [source, setSource] = useState("");
   const [entityName, setEntityName] = useState("");
@@ -159,13 +155,13 @@ function UploadPanel({ state, dispatch }: StepProps): React.JSX.Element {
 
   return (
     <Panel
-      eyebrow="Step 1"
-      title="Upload a statement export"
-      actions={<Pill>staged, not written</Pill>}
+      eyebrow={t("upload.eyebrow")}
+      title={t("upload.title")}
+      actions={<Pill>{t("upload.stagedPill")}</Pill>}
     >
       <div className="wizardControls">
         <label className="fieldLabel" htmlFor="import-source">
-          Source (auto-detected when left blank)
+          {t("upload.sourceLabel")}
           <select
             id="import-source"
             value={source}
@@ -173,21 +169,21 @@ function UploadPanel({ state, dispatch }: StepProps): React.JSX.Element {
               setSource(event.target.value);
             }}
           >
-            <option value="">Auto-detect</option>
-            {SOURCE_OPTIONS.map(([value, label]) => (
+            <option value="">{t("upload.autoDetect")}</option>
+            {SOURCE_IDS.map((value) => (
               <option key={value} value={value}>
-                {label}
+                {sourceLabel(value)}
               </option>
             ))}
           </select>
         </label>
         <label className="fieldLabel" htmlFor="import-entity">
-          Entity name (required for Growney/PFA commits)
+          {t("upload.entityLabel")}
           <input
             id="import-entity"
             type="text"
             value={entityName}
-            placeholder="e.g. Person A"
+            placeholder={t("upload.entityPlaceholder")}
             onChange={(event) => {
               setEntityName(event.target.value);
             }}
@@ -206,11 +202,8 @@ function UploadPanel({ state, dispatch }: StepProps): React.JSX.Element {
         }}
         onDrop={onDrop}
       >
-        <strong>{busy ? "Uploading…" : "Drop a file here or browse"}</strong>
-        <span className="stateHint">
-          Nordnet transactions or Depotoversigt CSV · Growney/PFA PDF · manual balances JSON — max
-          25 MiB
-        </span>
+        <strong>{busy ? t("upload.uploading") : t("upload.dropPrompt")}</strong>
+        <span className="stateHint">{t("upload.fileHint")}</span>
         <input
           id="import-file"
           type="file"
@@ -221,7 +214,7 @@ function UploadPanel({ state, dispatch }: StepProps): React.JSX.Element {
       </label>
       {state.step === "upload" && state.error !== null && (
         <div className="stateBox stateError" role="alert">
-          <strong>Upload failed</strong>
+          <strong>{t("upload.failed")}</strong>
           <p className="stateDetail">{state.error}</p>
         </div>
       )}
@@ -236,6 +229,7 @@ type ReviewPanelProps = StepProps & {
 };
 
 function ReviewPanel({ sessionId, state, dispatch }: ReviewPanelProps): React.JSX.Element {
+  const { t } = useTranslation("imports");
   const sessionQuery = useImportSession(sessionId);
   const commit = useCommitImport();
   const discard = useDiscardImport();
@@ -248,15 +242,15 @@ function ReviewPanel({ sessionId, state, dispatch }: ReviewPanelProps): React.JS
 
   if (sessionQuery.isPending) {
     return (
-      <Panel title="Staged session">
-        <LoadingState label="staged session" />
+      <Panel title={t("review.stagedTitle")}>
+        <LoadingState label={t("review.stagedLabel")} />
       </Panel>
     );
   }
   if (sessionQuery.isError) {
     return (
-      <Panel title="Staged session">
-        <ErrorState label="staged session" error={sessionQuery.error} />
+      <Panel title={t("review.stagedTitle")}>
+        <ErrorState label={t("review.stagedLabel")} error={sessionQuery.error} />
       </Panel>
     );
   }
@@ -319,8 +313,13 @@ function ReviewPanel({ sessionId, state, dispatch }: ReviewPanelProps): React.JS
           dispatch({ type: "COMMIT_SUCCEEDED", counts: response.counts });
           notify(
             response.counts.pfa_summaries > 0
-              ? "Saved the PFA policy summary. Holdings and transactions are unchanged."
-              : `Committed ${String(response.counts.transactions)} transactions and ${String(response.counts.holding_snapshots)} holding snapshots.`,
+              ? t("review.notifyPolicySaved")
+              : t("review.notifyCommitted", {
+                  transactions: t("counts.transactions", { count: response.counts.transactions }),
+                  snapshots: t("counts.holdingSnapshots", {
+                    count: response.counts.holding_snapshots,
+                  }),
+                }),
             "success",
           );
         },
@@ -336,7 +335,7 @@ function ReviewPanel({ sessionId, state, dispatch }: ReviewPanelProps): React.JS
     discard.mutate(sessionId, {
       onSuccess: () => {
         dispatch({ type: "DISCARD_SUCCEEDED" });
-        notify("Import session discarded.", "info");
+        notify(t("review.notifyDiscarded"), "info");
       },
       onError: (error) => {
         dispatch({ type: "COMMIT_FAILED", message: error.message });
@@ -347,7 +346,7 @@ function ReviewPanel({ sessionId, state, dispatch }: ReviewPanelProps): React.JS
 
   return (
     <Panel
-      eyebrow={`Step 2 · ${sourceLabel(session.source)}`}
+      eyebrow={t("review.eyebrow", { source: sourceLabel(session.source) })}
       title={session.original_filename}
       actions={
         <Pill>
@@ -359,23 +358,21 @@ function ReviewPanel({ sessionId, state, dispatch }: ReviewPanelProps): React.JS
     >
       <RowCountsBar session={session} />
       {holdingsSession && session.rows.length === 0 && (
-        <p className="supporting">
-          No securities in this export. Committing it will close out the account's previously held
-          securities as of the snapshot date; cash stays unchanged.
-        </p>
+        <p className="supporting">{t("review.emptyHoldings")}</p>
       )}
       {holdingsSession && (
         <p className="supporting">
-          Nordnet account {String(session.params["account_number"] ?? "unknown")} · snapshot{" "}
-          {String(session.params["as_of"] ?? "unknown")}. This file replaces the account's
-          securities snapshot for that date; cash still comes from transaction imports. If a holding
-          cannot be matched to an existing ISIN, import its transactions first.
+          {t("review.holdingsSnapshot", {
+            account: String(session.params["account_number"] ?? t("review.unknown")),
+            asOf: displayIsoDate(String(session.params["as_of"] ?? t("review.unknown"))),
+          })}
         </p>
       )}
       {pfaPortal && (
         <p className="supporting">
-          {pfaKind === "product" ? "Product balances" : "Policy summary"} as of{" "}
-          {String(session.params["as_of"])}.
+          {t(pfaKind === "product" ? "review.pfaProductsAsOf" : "review.pfaPolicyAsOf", {
+            asOf: displayIsoDate(String(session.params["as_of"])),
+          })}
         </p>
       )}
       {session.status === "staged" && !holdingsSession && !pfaPortal && (
@@ -388,12 +385,12 @@ function ReviewPanel({ sessionId, state, dispatch }: ReviewPanelProps): React.JS
             }}
             disabled={busy || suggest.isPending}
           >
-            {suggest.isPending ? "Asking MCP…" : "Suggest mappings (AI)"}
+            {suggest.isPending ? t("suggestions.asking") : t("suggestions.suggest")}
           </button>
           {suggest.isSuccess && visibleSuggestions.length > 0 && (
             <>
               <label className="fieldLabel" htmlFor="suggestion-threshold">
-                Accept at ≥ {confidenceLabel(threshold)}
+                {t("suggestions.threshold", { confidence: confidenceLabel(threshold) })}
                 <input
                   id="suggestion-threshold"
                   type="range"
@@ -415,21 +412,21 @@ function ReviewPanel({ sessionId, state, dispatch }: ReviewPanelProps): React.JS
                   filterAtOrAboveConfidence(visibleSuggestions, threshold).length === 0
                 }
               >
-                Accept {filterAtOrAboveConfidence(visibleSuggestions, threshold).length} confident
+                {t("suggestions.acceptConfident", {
+                  count: filterAtOrAboveConfidence(visibleSuggestions, threshold).length,
+                })}
               </button>
             </>
           )}
           {suggest.isSuccess && visibleSuggestions.length === 0 && (
-            <span className="supporting">No open suggestions — all reviewed or applied.</span>
+            <span className="supporting">{t("suggestions.noneOpen")}</span>
           )}
           {suggestionsUnavailable && (
-            <span className="supporting">
-              AI suggestions are not configured on this server — review rows manually.
-            </span>
+            <span className="supporting">{t("suggestions.unavailable")}</span>
           )}
           {suggest.isError && !suggestionsUnavailable && (
             <span className="supporting" role="alert">
-              Suggestion call failed: {suggest.error.message}
+              {t("suggestions.failed", { message: suggest.error.message })}
             </span>
           )}
         </div>
@@ -442,19 +439,19 @@ function ReviewPanel({ sessionId, state, dispatch }: ReviewPanelProps): React.JS
       />
       {state.step === "review" && state.error !== null && (
         <div className="stateBox stateError" role="alert">
-          <strong>Action failed</strong>
+          <strong>{t("review.actionFailed")}</strong>
           <p className="stateDetail">{state.error}</p>
         </div>
       )}
       <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1.25, alignItems: "flex-end", mt: 2 }}>
         {needsEntityName && (
           <label className="fieldLabel" htmlFor="commit-entity">
-            Entity name
+            {t("review.entityLabel")}
             <input
               id="commit-entity"
               type="text"
               value={entityName}
-              placeholder="e.g. Person A"
+              placeholder={t("review.entityPlaceholder")}
               onChange={(event) => {
                 setEntityName(event.target.value);
               }}
@@ -468,13 +465,15 @@ function ReviewPanel({ sessionId, state, dispatch }: ReviewPanelProps): React.JS
           sx={{ minHeight: 44 }}
         >
           {committing
-            ? "Committing…"
+            ? t("review.committing")
             : pfaKind === "policy_summary"
-              ? "Save policy summary"
-              : `Commit ${String(session.row_counts.total - session.row_counts.excluded)} rows`}
+              ? t("review.savePolicySummary")
+              : t("review.commitRows", {
+                  count: session.row_counts.total - session.row_counts.excluded,
+                })}
         </Button>
         <Button variant="outlined" onClick={onDiscard} disabled={busy} sx={{ minHeight: 44 }}>
-          {discarding ? "Discarding…" : "Discard session"}
+          {discarding ? t("review.discarding") : t("review.discard")}
         </Button>
         <Button
           variant="text"
@@ -484,16 +483,16 @@ function ReviewPanel({ sessionId, state, dispatch }: ReviewPanelProps): React.JS
           disabled={busy}
           sx={{ minHeight: 44 }}
         >
-          Back to upload
+          {t("review.backToUpload")}
         </Button>
       </Box>
       {!committable && (
         <p className="supporting">
           {session.rows.length > 0 && session.rows.every((row) => row.excluded)
             ? holdingsSession
-              ? "At least one position must remain included. A genuinely empty export can close out all securities."
-              : "At least one row must remain included."
-            : "Fix or exclude the error rows before committing."}
+              ? t("review.keepOnePosition")
+              : t("review.keepOneRow")
+            : t("review.fixErrors")}
         </p>
       )}
     </Panel>
@@ -501,13 +500,16 @@ function ReviewPanel({ sessionId, state, dispatch }: ReviewPanelProps): React.JS
 }
 
 function RowCountsBar({ session }: { readonly session: ImportSessionWithRows }): React.JSX.Element {
+  const { t } = useTranslation("imports");
   const counts = session.row_counts;
   return (
-    <div className="rowCounts" aria-label="Row validation summary">
-      <span className="badge tone-good">{counts.ok} ok</span>
-      <span className="badge tone-watch">{counts.warning} duplicates</span>
-      <span className="badge tone-critical">{counts.error} errors</span>
-      <span className="badge tone-info">{counts.excluded} excluded</span>
+    <div className="rowCounts" aria-label={t("rowCounts.ariaLabel")}>
+      <span className="badge tone-good">{t("rowCounts.ok", { count: counts.ok })}</span>
+      <span className="badge tone-watch">
+        {t("rowCounts.duplicates", { count: counts.warning })}
+      </span>
+      <span className="badge tone-critical">{t("rowCounts.errors", { count: counts.error })}</span>
+      <span className="badge tone-info">{t("rowCounts.excluded", { count: counts.excluded })}</span>
     </div>
   );
 }
@@ -525,6 +527,7 @@ function RowsTable({
   onAcceptSuggestions,
   onRejectSuggestion,
 }: RowsTableProps): React.JSX.Element {
+  const { t } = useTranslation("imports");
   const [editingRowId, setEditingRowId] = useState<string | null>(null);
 
   return (
@@ -532,11 +535,11 @@ function RowsTable({
       <table className="dataTable">
         <thead>
           <tr>
-            <th scope="col">#</th>
-            <th scope="col">Kind</th>
-            <th scope="col">Status</th>
-            <th scope="col">Summary</th>
-            <th scope="col">Actions</th>
+            <th scope="col">{t("rows.index")}</th>
+            <th scope="col">{t("rows.kind")}</th>
+            <th scope="col">{t("rows.status")}</th>
+            <th scope="col">{t("rows.summary")}</th>
+            <th scope="col">{t("rows.actions")}</th>
           </tr>
         </thead>
         <tbody>
@@ -582,6 +585,7 @@ function RowEntry({
   onAcceptSuggestions,
   onRejectSuggestion,
 }: RowEntryProps): React.JSX.Element {
+  const { t } = useTranslation("imports");
   const patch = usePatchImportRow();
   const badge = rowBadge(row);
   const mappingEntries = Object.entries(row.mappings);
@@ -594,13 +598,16 @@ function RowEntry({
     <>
       <tr className={row.excluded ? "rowExcluded" : undefined}>
         <td className="num">{row.row_index}</td>
-        <td>{row.kind === "policy_summary" ? "Policy summary" : row.kind}</td>
+        <td>{rowKindLabel(row.kind, t)}</td>
         <td>
           <span className={`badge tone-${badge.tone}`}>{badge.label}</span>
-          {row.edited && <span className="badge tone-info">edited</span>}
+          {row.edited && <span className="badge tone-info">{t("rows.badges.edited")}</span>}
           {row.suggested_by !== null && (
-            <span className="badge tone-info" title={`mapped via ${row.suggested_by}`}>
-              AI mapped
+            <span
+              className="badge tone-info"
+              title={t("rows.badges.mappedVia", { tool: row.suggested_by })}
+            >
+              {t("rows.badges.aiMapped")}
             </span>
           )}
         </td>
@@ -624,7 +631,7 @@ function RowEntry({
                 }}
                 disabled={patch.isPending}
               >
-                {editing ? "Close" : "Edit"}
+                {editing ? t("rows.close") : t("rows.edit")}
               </button>
               <button
                 type="button"
@@ -632,7 +639,7 @@ function RowEntry({
                 onClick={toggleExcluded}
                 disabled={patch.isPending}
               >
-                {row.excluded ? "Include" : "Exclude"}
+                {row.excluded ? t("rows.include") : t("rows.exclude")}
               </button>
             </>
           )}
@@ -641,7 +648,10 @@ function RowEntry({
       {sessionStaged && suggestions.length > 0 && (
         <tr className="suggestionRow">
           <td colSpan={5}>
-            <div className="suggestionChips" aria-label={`Suggestions for row ${row.row_index}`}>
+            <div
+              className="suggestionChips"
+              aria-label={t("suggestions.rowAriaLabel", { index: row.row_index })}
+            >
               {suggestions.map((suggestion) => (
                 <span key={`${suggestion.row_id}:${suggestion.field}`} className="suggestionChip">
                   <span className="suggestionChipLabel" title={suggestion.reason}>
@@ -655,7 +665,7 @@ function RowEntry({
                       onAcceptSuggestions(row, [suggestion]);
                     }}
                   >
-                    Accept
+                    {t("suggestions.accept")}
                   </button>
                   <button
                     type="button"
@@ -664,7 +674,7 @@ function RowEntry({
                       onRejectSuggestion(suggestion);
                     }}
                   >
-                    Reject
+                    {t("suggestions.reject")}
                   </button>
                 </span>
               ))}
@@ -707,6 +717,7 @@ type RowEditorProps = {
 };
 
 function RowEditor({ row, pending, onSave, onCancel }: RowEditorProps): React.JSX.Element {
+  const { t } = useTranslation("imports");
   const fields = editableFields(row.payload);
   const [draft, setDraft] = useState<Record<string, string>>(() =>
     Object.fromEntries(fields.map((field) => [field.key, field.value])),
@@ -735,10 +746,10 @@ function RowEditor({ row, pending, onSave, onCancel }: RowEditorProps): React.JS
       ))}
       <div className="wizardActions">
         <button type="submit" className="buttonPrimary" disabled={pending}>
-          {pending ? "Saving…" : "Save row"}
+          {pending ? t("rows.saving") : t("rows.saveRow")}
         </button>
         <button type="button" className="buttonGhost" onClick={onCancel} disabled={pending}>
-          Cancel
+          {t("rows.cancel")}
         </button>
       </div>
     </form>
@@ -748,42 +759,45 @@ function RowEditor({ row, pending, onSave, onCancel }: RowEditorProps): React.JS
 /* ---- step 3: done ---- */
 
 function DonePanel({ state, dispatch }: StepProps): React.JSX.Element {
+  const { t } = useTranslation("imports");
   if (state.step !== "done") {
     return <></>;
   }
   const counts = state.counts;
   const importAnother = (
     <Button variant="contained" onClick={() => dispatch({ type: "RESET" })} sx={{ minHeight: 44 }}>
-      Import another file
+      {t("done.importAnother")}
     </Button>
   );
   if (counts.pfa_summaries > 0) {
     return (
-      <Panel title="PFA policy summary saved">
-        <p className="supporting">
-          These year-to-date figures are for reference only. To update your pension balances, import
-          the Opsparingsoversigt showing savings by product.
-        </p>
+      <Panel title={t("done.policyTitle")}>
+        <p className="supporting">{t("done.policyHint")}</p>
         {importAnother}
       </Panel>
     );
   }
   return (
     <Panel
-      eyebrow="Step 3"
-      title="Import committed"
-      actions={<Pill>written via connector loaders</Pill>}
+      eyebrow={t("done.eyebrow")}
+      title={t("done.title")}
+      actions={<Pill>{t("done.writtenPill")}</Pill>}
     >
       <div className="rowCounts">
-        <span className="badge tone-good">{counts.transactions} transactions</span>
-        <span className="badge tone-good">{counts.holding_snapshots} holding snapshots</span>
-        <span className="badge tone-info">{counts.accounts} accounts</span>
-        <span className="badge tone-info">{counts.entities} entities</span>
-        <span className="badge tone-info">{counts.instruments} instruments</span>
+        <span className="badge tone-good">
+          {t("counts.transactions", { count: counts.transactions })}
+        </span>
+        <span className="badge tone-good">
+          {t("counts.holdingSnapshots", { count: counts.holding_snapshots })}
+        </span>
+        <span className="badge tone-info">{t("counts.accounts", { count: counts.accounts })}</span>
+        <span className="badge tone-info">{t("counts.entities", { count: counts.entities })}</span>
+        <span className="badge tone-info">
+          {t("counts.instruments", { count: counts.instruments })}
+        </span>
       </div>
       <p className="supporting">
-        Refresh analytics to update the dashboards, then check the affected accounts on the{" "}
-        <Link to="/">overview</Link>.
+        <Trans ns="imports" i18nKey="done.refreshHint" components={{ link: <Link to="/" /> }} />
       </p>
       <Box sx={{ mt: 2 }}>
         <MetaRefreshButton />
@@ -801,30 +815,31 @@ type HistoryPanelProps = {
 };
 
 function HistoryPanel({ dispatch, activeSessionId }: HistoryPanelProps): React.JSX.Element {
+  const { t } = useTranslation("imports");
   const sessions = useImportSessions();
 
   return (
     <Panel
-      eyebrow="History"
-      title="Past import sessions"
-      actions={<Pill>{sessions.data?.total ?? 0} sessions</Pill>}
+      eyebrow={t("history.eyebrow")}
+      title={t("history.title")}
+      actions={<Pill>{t("history.sessions", { count: sessions.data?.total ?? 0 })}</Pill>}
     >
-      {sessions.isPending && <LoadingState label="import history" />}
-      {sessions.isError && <ErrorState label="import history" error={sessions.error} />}
+      {sessions.isPending && <LoadingState label={t("history.label")} />}
+      {sessions.isError && <ErrorState label={t("history.label")} error={sessions.error} />}
       {sessions.data !== undefined && sessions.data.sessions.length === 0 && (
-        <p className="supporting">No imports yet — upload the first statement above.</p>
+        <p className="supporting">{t("history.empty")}</p>
       )}
       {sessions.data !== undefined && sessions.data.sessions.length > 0 && (
         <TableScroll>
           <table className="dataTable">
             <thead>
               <tr>
-                <th scope="col">File</th>
-                <th scope="col">Source</th>
-                <th scope="col">Status</th>
-                <th scope="col">Rows</th>
-                <th scope="col">Created</th>
-                <th scope="col">Actions</th>
+                <th scope="col">{t("history.file")}</th>
+                <th scope="col">{t("history.source")}</th>
+                <th scope="col">{t("history.status")}</th>
+                <th scope="col">{t("history.rows")}</th>
+                <th scope="col">{t("history.created")}</th>
+                <th scope="col">{t("history.actions")}</th>
               </tr>
             </thead>
             <tbody>
@@ -834,13 +849,16 @@ function HistoryPanel({ dispatch, activeSessionId }: HistoryPanelProps): React.J
                   <td>{sourceLabel(session.source)}</td>
                   <td>
                     <span className={`badge tone-${statusTone(session.status)}`}>
-                      {session.status}
+                      {sessionStatusLabel(session.status, t)}
                     </span>
                   </td>
                   <td className="num">
-                    {session.row_counts.ok}/{session.row_counts.total} ok
+                    {t("history.rowsOk", {
+                      ok: session.row_counts.ok,
+                      total: session.row_counts.total,
+                    })}
                     {session.row_counts.error > 0 &&
-                      ` · ${String(session.row_counts.error)} errors`}
+                      ` · ${t("rowCounts.errors", { count: session.row_counts.error })}`}
                   </td>
                   <td>{formatTimestamp(session.created_at)}</td>
                   <td className="rowActions">
@@ -852,7 +870,7 @@ function HistoryPanel({ dispatch, activeSessionId }: HistoryPanelProps): React.J
                           dispatch({ type: "RESUME_SESSION", sessionId: session.id });
                         }}
                       >
-                        Resume
+                        {t("history.resume")}
                       </button>
                     )}
                   </td>
@@ -864,6 +882,34 @@ function HistoryPanel({ dispatch, activeSessionId }: HistoryPanelProps): React.J
       )}
     </Panel>
   );
+}
+
+type ImportsT = TFunction<"imports">;
+
+function rowKindLabel(kind: string, t: ImportsT): string {
+  switch (kind) {
+    case "transaction":
+    case "holding":
+    case "balance":
+    case "scheme":
+    case "product":
+    case "policy_summary":
+      return t(`rows.kinds.${kind}`);
+    default:
+      return kind;
+  }
+}
+
+function sessionStatusLabel(status: string, t: ImportsT): string {
+  switch (status) {
+    case "staged":
+    case "committed":
+    case "discarded":
+    case "expired":
+      return t(`history.statuses.${status}`);
+    default:
+      return status;
+  }
 }
 
 function statusTone(status: string): Tone {

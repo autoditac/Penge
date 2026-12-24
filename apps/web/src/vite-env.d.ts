@@ -10,3 +10,10 @@ interface ImportMetaEnv {
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
+
+declare module "echarts/lib/i18n/langDE.js" {
+  import type { registerLocale } from "echarts/core";
+
+  const locale: Parameters<typeof registerLocale>[1];
+  export default locale;
+}

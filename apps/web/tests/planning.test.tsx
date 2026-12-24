@@ -4,6 +4,7 @@
 import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { i18n } from "../src/i18n";
 import { PlanningPage } from "../src/pages/Planning";
 import { renderWithTheme } from "./test-utils";
 
@@ -51,5 +52,27 @@ describe("PlanningPage", () => {
       ),
     ).toBeInTheDocument();
     expect(screen.getByText("Reference: dk-lager-tax-drag")).toBeInTheDocument();
+  });
+
+  it("speaks plain household German and explains only the Danish tax terms", async () => {
+    await i18n.changeLanguage("de");
+    renderWithTheme(<PlanningPage />);
+
+    expect(screen.getByRole("heading", { level: 1, name: "Planung" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Große Fragen zu unserer Zukunft" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Können wir wie geplant aufhören zu arbeiten?")).toBeInTheDocument();
+    expect(screen.getByText("1 braucht Aufmerksamkeit")).toBeInTheDocument();
+    expect(screen.getByText("Beruht auf 4 Quellen")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /^Lagerbeskatning \(dänische Steuer auf Fondsgewinne, jedes Jahr, auch ohne Verkauf\)/,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/zur Vorabpauschale müssen wir/)).not.toHaveTextContent(
+      /Vorabpauschale \(/,
+    );
+    expect(screen.getByText("Referenz: dk-lager-tax-drag")).toBeInTheDocument();
   });
 });

@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Connection } from "../src/api/schemas";
 import { NotificationsProvider } from "../src/components/Notifications";
+import { i18n } from "../src/i18n";
 import { needsRenewal, RenewConsentDialog } from "../src/pages/Connections";
 import { renderWithTheme } from "./test-utils";
 
@@ -103,5 +104,38 @@ describe("RenewConsentDialog", () => {
       state: "renew-state",
     });
     expect(await screen.findByText(/Renewed GLS Gemeinschaftsbank/)).toBeInTheDocument();
+  });
+
+  it("renders the renewal flow in German", async () => {
+    await i18n.changeLanguage("de");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValueOnce(
+        jsonResponse({
+          connection_id: connection().id,
+          consent_url: "https://auth.example/renew",
+          state: "renew-state",
+          valid_until: "2026-11-28T09:00:00Z",
+        }),
+      ),
+    );
+    const user = userEvent.setup();
+
+    renderWithTheme(
+      <QueryClientProvider client={new QueryClient()}>
+        <NotificationsProvider>
+          <RenewConsentDialog connection={connection()} onClose={vi.fn()} />
+        </NotificationsProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(
+      screen.getByRole("dialog", { name: "Freigabe erneuern · GLS Gemeinschaftsbank" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Die Verbindung von Alex behält/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Freigabe starten" }));
+    expect(await screen.findByRole("link", { name: /Freigabeseite öffnen/ })).toBeInTheDocument();
+    expect(screen.getByText(/wird für dich ausgefüllt/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Bestätigen" })).toBeDisabled();
   });
 });

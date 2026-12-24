@@ -6,10 +6,12 @@ import IconButton from "@mui/material/IconButton";
 import Stack from "@mui/material/Stack";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
+import { useTranslation } from "react-i18next";
 
 import { LineIcon } from "../components/LineIcon";
 import { Pill } from "../components/primitives";
 import type { Tone } from "../components/primitives";
+import { i18n } from "../i18n";
 import { AnswerMarkdown } from "./AnswerMarkdown";
 import { ChatIcon } from "./ChatIcons";
 import type { AskStreamCompletionEvent, AskStreamErrorEvent } from "./contract";
@@ -42,39 +44,41 @@ export function answerStatusBadge(
 ): { readonly tone: Tone; readonly label: string } {
   switch (state) {
     case "streaming":
-      return { tone: "info", label: "Answer streaming" };
+      return { tone: "info", label: i18n.t("ask:status.streaming") };
     case "complete":
       if (completion === undefined) {
-        return { tone: "critical", label: "Answer incomplete" };
+        return { tone: "critical", label: i18n.t("ask:status.incomplete") };
       }
       return completionSeverity(completion) === "success"
-        ? { tone: "good", label: "Answer ready" }
-        : { tone: "watch", label: "Answer needs review" };
+        ? { tone: "good", label: i18n.t("ask:status.ready") }
+        : { tone: "watch", label: i18n.t("ask:status.needsReview") };
     case "cancelled":
-      return { tone: "watch", label: "Answer stopped" };
+      return { tone: "watch", label: i18n.t("ask:status.stopped") };
     case "error":
-      return { tone: "critical", label: "Answer incomplete" };
+      return { tone: "critical", label: i18n.t("ask:status.incomplete") };
     case "disconnected":
-      return { tone: "watch", label: "Answer interrupted" };
+      return { tone: "watch", label: i18n.t("ask:status.interrupted") };
   }
 }
 
 export function streamErrorTitle(error: AskStreamErrorEvent, isLocalAuth: boolean): string {
   switch (error.code) {
     case "auth_expired":
-      return isLocalAuth ? "Local sign-in required" : "Sign-in expired";
+      return i18n.t(
+        isLocalAuth ? "ask:errorTitles.localSignInRequired" : "ask:errorTitles.signInExpired",
+      );
     case "hydrafusion_unavailable":
-      return "Ask Penge is unavailable right now";
+      return i18n.t("ask:errorTitles.unavailable");
     case "rate_limit":
-      return "Chat limit reached";
+      return i18n.t("ask:errorTitles.rateLimit");
     case "session_interrupted":
-      return "Connection interrupted";
+      return i18n.t("ask:errorTitles.interrupted");
     case "data_missing":
-      return "Required source data is missing";
+      return i18n.t("ask:errorTitles.dataMissing");
     case "missing_fx":
-      return "EUR/DKK FX evidence is missing";
+      return i18n.t("ask:errorTitles.missingFx");
     case "tool_timeout":
-      return "Evidence lookup timed out";
+      return i18n.t("ask:errorTitles.toolTimeout");
   }
 }
 
@@ -125,10 +129,11 @@ function toBlocks(parts: readonly TurnPart[]): readonly TurnBlock[] {
 }
 
 export function UserMessage({ text }: { readonly text: string }): React.JSX.Element {
+  const { t } = useTranslation("ask");
   return (
     <Box component="li" sx={{ listStyle: "none", display: "flex", justifyContent: "flex-end" }}>
       <Box component="span" sx={visuallyHidden}>
-        You asked:
+        {t("turn.youAsked")}
       </Box>
       <Box
         sx={{
@@ -179,6 +184,7 @@ function StatusLabel({
 }
 
 function CopyAnswerButton({ text }: { readonly text: string }): React.JSX.Element | null {
+  const { t } = useTranslation("ask");
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -209,8 +215,8 @@ function CopyAnswerButton({ text }: { readonly text: string }): React.JSX.Elemen
   };
 
   return (
-    <Tooltip title={copied ? "Copied" : "Copy answer"} disableTouchListener>
-      <IconButton size="small" aria-label={copied ? "Copied" : "Copy answer"} onClick={copy}>
+    <Tooltip title={t(copied ? "turn.copied" : "turn.copy")} disableTouchListener>
+      <IconButton size="small" aria-label={t(copied ? "turn.copied" : "turn.copy")} onClick={copy}>
         <ChatIcon name={copied ? "check" : "copy"} />
       </IconButton>
     </Tooltip>
@@ -218,6 +224,7 @@ function CopyAnswerButton({ text }: { readonly text: string }): React.JSX.Elemen
 }
 
 function WorkingIndicator(): React.JSX.Element {
+  const { t } = useTranslation("ask");
   return (
     <Stack
       direction="row"
@@ -241,7 +248,7 @@ function WorkingIndicator(): React.JSX.Element {
           />
         ))}
       </Box>
-      Penge is working…
+      {t("turn.working")}
     </Stack>
   );
 }
@@ -261,6 +268,7 @@ export function AssistantTurn({
   isLocalAuth,
   onRetry,
 }: AssistantTurnProps): React.JSX.Element {
+  const { t } = useTranslation(["ask", "common"]);
   const streaming = turn.state === "streaming";
   const blocks = toBlocks(turn.parts);
   const ambiguousTools = ambiguousToolTotals(turn);
@@ -316,7 +324,7 @@ export function AssistantTurn({
 
         {turn.state === "cancelled" ? (
           <Typography sx={{ color: "text.secondary", fontSize: "0.875rem" }}>
-            Answer cancelled. The partial answer and its sources remain visible until you retry.
+            {t("turn.cancelled")}
           </Typography>
         ) : null}
 
@@ -332,16 +340,13 @@ export function AssistantTurn({
                   disabled={!canAsk}
                   onClick={() => onRetry(turn.question)}
                 >
-                  Reconnect
+                  {t("turn.reconnect")}
                 </Button>
               ) : undefined
             }
             sx={{ borderRadius: "6px" }}
           >
-            {canAsk
-              ? "Connection interrupted. Reconnect to start a new bounded session."
-              : "Connection interrupted. Reconnect once your account and the chat service are ready."}{" "}
-            No transcript was persisted.
+            {t(canAsk ? "turn.interrupted" : "turn.interruptedBlocked")} {t("turn.notPersisted")}
           </Alert>
         ) : null}
 
@@ -362,10 +367,10 @@ export function AssistantTurn({
               <Box sx={{ ml: "auto", display: "flex", gap: 0.5 }}>
                 <CopyAnswerButton text={text} />
                 {isLast && canAsk && turn.state !== "disconnected" ? (
-                  <Tooltip title="Retry" disableTouchListener>
+                  <Tooltip title={t("common:actions.retry")} disableTouchListener>
                     <IconButton
                       size="small"
-                      aria-label="Retry"
+                      aria-label={t("common:actions.retry")}
                       onClick={() => onRetry(turn.question)}
                     >
                       <LineIcon name="refresh" />

@@ -254,7 +254,7 @@ describe("Ask Penge live client", () => {
         streamResponse([`da`, `ta: ${completion.slice(0, 44)}`, `${completion.slice(44)}\n\n`]),
       );
     const client = createAskChatClient(baseUrl, asFetch(fetchMock), currentLocation);
-    const session = client.transport.start({ question: "Synthetic question" });
+    const session = client.transport.start({ question: "Synthetic question", language: "en" });
     const received: unknown[] = [];
 
     await new Promise<void>((resolve) => {
@@ -269,9 +269,35 @@ describe("Ask Penge live client", () => {
     expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({
       method: "POST",
       credentials: "same-origin",
-      body: JSON.stringify({ question: "Synthetic question" }),
+      body: JSON.stringify({ question: "Synthetic question", language: "en" }),
     });
     expect(String(fetchMock.mock.calls[0]?.[1]?.body)).not.toContain("member");
+  });
+
+  it("asks for German answers when the request language is German", async () => {
+    const completion = JSON.stringify({
+      version: "1.0",
+      sessionId: "live-session",
+      id: "completion-0",
+      sequence: 0,
+      type: "completion",
+      summary: "Synthetic completion",
+      coverage: "full",
+      freshness: "fresh",
+      finishReason: "completed",
+      assumptions: [],
+    });
+    const fetchMock = vi.fn().mockResolvedValue(streamResponse([`data: ${completion}\n\n`]));
+    const client = createAskChatClient(baseUrl, asFetch(fetchMock), currentLocation);
+    const session = client.transport.start({ question: "Synthetic question", language: "de" });
+
+    await new Promise<void>((resolve) => {
+      session.subscribe(() => resolve());
+    });
+
+    expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(
+      JSON.stringify({ question: "Synthetic question", language: "de" }),
+    );
   });
 
   it("does not deliver a terminal event until the stream ends cleanly", async () => {
@@ -311,7 +337,7 @@ describe("Ask Penge live client", () => {
       ),
     );
     const client = createAskChatClient(baseUrl, fetchMock, currentLocation);
-    const session = client.transport.start({ question: "Synthetic question" });
+    const session = client.transport.start({ question: "Synthetic question", language: "en" });
     const listener = vi.fn();
     session.subscribe(listener);
     await waitFor(() => expect(listener).toHaveBeenCalledOnce());
@@ -348,6 +374,7 @@ describe("Ask Penge live client", () => {
       );
       const session = createAskChatClient(baseUrl, fetchMock, currentLocation).transport.start({
         question: "Synthetic question",
+        language: "en",
       });
       const listener = vi.fn();
       session.subscribe(listener);
@@ -390,6 +417,7 @@ describe("Ask Penge live client", () => {
       );
       const session = createAskChatClient(baseUrl, fetchMock, currentLocation).transport.start({
         question: "Synthetic question",
+        language: "en",
       });
       const listener = vi.fn();
       session.subscribe(listener);
@@ -423,6 +451,7 @@ describe("Ask Penge live client", () => {
     const fetchMock = vi.fn<FetchLike>().mockResolvedValue(streamResponse([`data: ${completion}`]));
     const session = createAskChatClient(baseUrl, fetchMock, currentLocation).transport.start({
       question: "Synthetic question",
+      language: "en",
     });
 
     await expect(
@@ -448,6 +477,7 @@ describe("Ask Penge live client", () => {
       .mockResolvedValue(streamResponse([`data: ${completion}\n\ndata: {"type":"text"`]));
     const session = createAskChatClient(baseUrl, fetchMock, currentLocation).transport.start({
       question: "Synthetic question",
+      language: "en",
     });
 
     await expect(
@@ -481,6 +511,7 @@ describe("Ask Penge live client", () => {
     );
     const session = createAskChatClient(baseUrl, fetchMock, currentLocation).transport.start({
       question: "Synthetic question",
+      language: "en",
     });
 
     await expect(
@@ -492,7 +523,7 @@ describe("Ask Penge live client", () => {
     const fetchMock = vi.fn();
     const client = createAskChatClient(baseUrl, asFetch(fetchMock), currentLocation);
 
-    expect(() => client.transport.start({ question: "x".repeat(8_001) })).toThrow();
+    expect(() => client.transport.start({ question: "x".repeat(8_001), language: "en" })).toThrow();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -506,7 +537,7 @@ describe("Ask Penge live client", () => {
   ] as const)("maps chat HTTP %i to %s", async (status, code, retryable) => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status }));
     const client = createAskChatClient(baseUrl, asFetch(fetchMock), currentLocation);
-    const session = client.transport.start({ question: "Synthetic question" });
+    const session = client.transport.start({ question: "Synthetic question", language: "en" });
 
     const event = await new Promise<unknown>((resolve) => session.subscribe(resolve));
 
@@ -523,7 +554,7 @@ describe("Ask Penge live client", () => {
         body === null ? new Response(null, { status: 429 }) : jsonResponse(body, 429),
       );
     const client = createAskChatClient(baseUrl, asFetch(fetchMock), currentLocation);
-    const session = client.transport.start({ question: "Synthetic question" });
+    const session = client.transport.start({ question: "Synthetic question", language: "en" });
 
     await expect(
       new Promise<unknown>((resolve) => session.subscribe(resolve)),
@@ -542,7 +573,7 @@ describe("Ask Penge live client", () => {
         jsonResponse({ code: "hydrafusion_unavailable", message: "Synthetic server detail" }, 503),
       );
     const client = createAskChatClient(baseUrl, asFetch(fetchMock), currentLocation);
-    const session = client.transport.start({ question: "Synthetic question" });
+    const session = client.transport.start({ question: "Synthetic question", language: "en" });
 
     await expect(
       new Promise<unknown>((resolve) => session.subscribe(resolve)),
@@ -565,7 +596,7 @@ describe("Ask Penge live client", () => {
       ),
     );
     const client = createAskChatClient(baseUrl, asFetch(fetchMock), currentLocation);
-    const session = client.transport.start({ question: "Synthetic question" });
+    const session = client.transport.start({ question: "Synthetic question", language: "en" });
 
     await expect(
       new Promise<unknown>((resolve) => session.subscribe(resolve)),
@@ -592,7 +623,9 @@ describe("Ask Penge live client", () => {
       const fetchMock = vi.fn<FetchLike>().mockResolvedValue(new Response(body, { status: 429 }));
       const client = createAskChatClient(baseUrl, fetchMock, currentLocation);
       const listener = vi.fn();
-      client.transport.start({ question: "Synthetic question" }).subscribe(listener);
+      client.transport
+        .start({ question: "Synthetic question", language: "en" })
+        .subscribe(listener);
 
       await vi.advanceTimersByTimeAsync(2_999);
       expect(listener).not.toHaveBeenCalled();
@@ -619,7 +652,9 @@ describe("Ask Penge live client", () => {
       );
       const client = createAskChatClient(baseUrl, fetchMock, currentLocation);
       const listener = vi.fn();
-      client.transport.start({ question: "Synthetic question" }).subscribe(listener);
+      client.transport
+        .start({ question: "Synthetic question", language: "en" })
+        .subscribe(listener);
       const signal = fetchMock.mock.calls[0]?.[1]?.signal;
 
       await vi.advanceTimersByTimeAsync(29_999);
@@ -665,7 +700,9 @@ describe("Ask Penge live client", () => {
       });
       const client = createAskChatClient(baseUrl, fetchMock, currentLocation);
       const listener = vi.fn();
-      client.transport.start({ question: "Synthetic question" }).subscribe(listener);
+      client.transport
+        .start({ question: "Synthetic question", language: "en" })
+        .subscribe(listener);
       const signal = fetchMock.mock.calls[0]?.[1]?.signal;
 
       await vi.advanceTimersByTimeAsync(134_999);
@@ -693,7 +730,10 @@ describe("Ask Penge live client", () => {
   it("reports disconnects before a terminal event but not local aborts", async () => {
     const fetchMock = vi.fn().mockResolvedValue(streamResponse([]));
     const client = createAskChatClient(baseUrl, asFetch(fetchMock), currentLocation);
-    const disconnectedSession = client.transport.start({ question: "Synthetic question" });
+    const disconnectedSession = client.transport.start({
+      question: "Synthetic question",
+      language: "en",
+    });
 
     await expect(
       new Promise<unknown>((resolve) => disconnectedSession.subscribe(resolve)),
@@ -707,7 +747,10 @@ describe("Ask Penge live client", () => {
         }),
     );
     const abortingClient = createAskChatClient(baseUrl, asFetch(pendingFetch), currentLocation);
-    const abortedSession = abortingClient.transport.start({ question: "Synthetic question" });
+    const abortedSession = abortingClient.transport.start({
+      question: "Synthetic question",
+      language: "en",
+    });
     const listener = vi.fn();
     abortedSession.subscribe(listener);
     abortedSession.close();
@@ -744,7 +787,7 @@ describe("Ask Penge live client", () => {
       )
       .mockResolvedValueOnce(new Response(null, { status: 500 }));
     const client = createAskChatClient(baseUrl, asFetch(fetchMock), currentLocation);
-    const session = client.transport.start({ question: "Synthetic question" });
+    const session = client.transport.start({ question: "Synthetic question", language: "en" });
     await new Promise<void>((resolve) => {
       session.subscribe(() => resolve());
     });
@@ -771,7 +814,7 @@ describe("Ask Penge live client", () => {
       )
       .mockResolvedValueOnce(jsonResponse({ status: "cancelling" }, 202));
     const client = createAskChatClient(baseUrl, asFetch(fetchMock), currentLocation);
-    const session = client.transport.start({ question: "Synthetic question" });
+    const session = client.transport.start({ question: "Synthetic question", language: "en" });
     session.subscribe(() => undefined);
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     await Promise.resolve();
@@ -800,6 +843,7 @@ describe("Ask Penge live client", () => {
       .mockResolvedValueOnce(new Response(body, { status: 200 }));
     const session = createAskChatClient(baseUrl, fetchMock, currentLocation).transport.start({
       question: "Synthetic question",
+      language: "en",
     });
     session.subscribe(() => undefined);
     await Promise.resolve();
@@ -832,7 +876,7 @@ describe("Ask Penge live client", () => {
           }),
       );
     const client = createAskChatClient(baseUrl, asFetch(fetchMock), currentLocation);
-    const session = client.transport.start({ question: "Synthetic question" });
+    const session = client.transport.start({ question: "Synthetic question", language: "en" });
     const listener = vi.fn();
     session.subscribe(listener);
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
@@ -888,7 +932,7 @@ describe("Ask Penge live client", () => {
           });
         });
       const client = createAskChatClient(baseUrl, fetchMock, currentLocation);
-      const session = client.transport.start({ question: "Synthetic question" });
+      const session = client.transport.start({ question: "Synthetic question", language: "en" });
       session.subscribe(() => undefined);
       await Promise.resolve();
       const streamSignal = fetchMock.mock.calls[0]?.[1]?.signal;
@@ -917,7 +961,7 @@ describe("Ask Penge live client", () => {
         }),
     );
     const client = createAskChatClient(baseUrl, fetchMock, currentLocation);
-    const session = client.transport.start({ question: "Synthetic question" });
+    const session = client.transport.start({ question: "Synthetic question", language: "en" });
     const listener = vi.fn();
     session.subscribe(listener);
 
@@ -953,7 +997,7 @@ describe("Ask Penge live client", () => {
       ),
     );
     const client = createAskChatClient(baseUrl, asFetch(fetchMock), currentLocation);
-    const session = client.transport.start({ question: "Synthetic question" });
+    const session = client.transport.start({ question: "Synthetic question", language: "en" });
     const received: unknown[] = [];
 
     await new Promise<void>((resolve) => {
@@ -973,7 +1017,7 @@ describe("Ask Penge live client", () => {
   it("passes malformed SSE data to the strict UI boundary", async () => {
     const fetchMock = vi.fn().mockResolvedValue(streamResponse(["data: {not-json}\n\n"]));
     const client = createAskChatClient(baseUrl, asFetch(fetchMock), currentLocation);
-    const session = client.transport.start({ question: "Synthetic question" });
+    const session = client.transport.start({ question: "Synthetic question", language: "en" });
 
     await expect(new Promise<unknown>((resolve) => session.subscribe(resolve))).resolves.toEqual({
       malformedSseData: "{not-json}",

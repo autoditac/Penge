@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { i18n } from "../src/i18n";
+
 import type {
   AccountSummary,
   CashflowPoint,
@@ -118,6 +120,15 @@ describe("allocationSlices", () => {
     expect(slices.map((slice) => slice.color)).toEqual(["c1", "c2", "c3", "c4"]);
     expect(slices[3]?.value).toBe(15);
     expect(slices[3]?.share).toBeCloseTo(0.15);
+  });
+
+  it("names the tail slice in the active UI language", async () => {
+    await i18n.changeLanguage("de");
+    const slices = allocationSlices(
+      [datum("a", 40), datum("b", 30), datum("c", 15), datum("d", 10), datum("e", 5)],
+      palette,
+    );
+    expect(slices[3]?.name).toBe("Sonstiges");
   });
 
   it("reports an unknown Other share when any grouped share is missing", () => {

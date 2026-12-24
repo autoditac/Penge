@@ -4,7 +4,9 @@ import Button from "@mui/material/Button";
 import IconButton from "@mui/material/IconButton";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
+import { useTranslation } from "react-i18next";
 
+import { householdCategoryDisplayName } from "../../household/defaultCategories";
 import type { HouseholdCategory } from "../../household/types";
 import { LineIcon } from "../LineIcon";
 
@@ -29,6 +31,7 @@ export function CategoryTree({
   onReparent,
   onArchive,
 }: CategoryTreeProps): React.JSX.Element {
+  const { t } = useTranslation("household");
   const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(
     () => new Set(categories.map((category) => category.id)),
   );
@@ -43,24 +46,24 @@ export function CategoryTree({
               startIcon={<LineIcon name="add" />}
               onClick={() => onCreateRoot("expense")}
             >
-              Add expense category
+              {t("categoryTree.addExpense")}
             </Button>
             <Button
               size="small"
               startIcon={<LineIcon name="add" />}
               onClick={() => onCreateRoot("income")}
             >
-              Add income category
+              {t("categoryTree.addIncome")}
             </Button>
           </>
         ) : null}
       </Stack>
       {categories.length === 0 ? (
         <Typography role="status" color="text.secondary">
-          No categories yet.
+          {t("categoryTree.empty")}
         </Typography>
       ) : (
-        <Box component="ul" role="tree" aria-label="Household categories" sx={treeListSx}>
+        <Box component="ul" role="tree" aria-label={t("categoryTree.label")} sx={treeListSx}>
           {categories.map((category) => (
             <CategoryTreeItem
               key={category.id}
@@ -105,6 +108,8 @@ function CategoryTreeItem({
   readonly onReparent?: ((category: HouseholdCategory) => void) | undefined;
   readonly onArchive?: ((category: HouseholdCategory) => void) | undefined;
 }): React.JSX.Element {
+  const { t } = useTranslation("household");
+  const name = householdCategoryDisplayName(category.id, category.label);
   const hasChildren = category.children.length > 0;
   const expanded = expandedIds.has(category.id);
   const selected = selectedId === category.id;
@@ -113,7 +118,7 @@ function CategoryTreeItem({
     <Box
       component="li"
       role="treeitem"
-      aria-label={category.label}
+      aria-label={name}
       aria-level={level}
       aria-expanded={hasChildren ? expanded : undefined}
     >
@@ -131,7 +136,7 @@ function CategoryTreeItem({
         {hasChildren ? (
           <IconButton
             size="small"
-            aria-label={`${expanded ? "Collapse" : "Expand"} ${category.label}`}
+            aria-label={t(expanded ? "categoryTree.collapse" : "categoryTree.expand", { name })}
             onClick={() =>
               setExpandedIds((current) => {
                 const next = new Set(current);
@@ -160,13 +165,13 @@ function CategoryTreeItem({
           onClick={() => onSelect(category.id)}
           sx={{ justifyContent: "flex-start", textTransform: "none", minHeight: 40 }}
         >
-          {category.label}
-          {category.archived ? " (archived)" : ""}
+          {name}
+          {category.archived ? t("archivedSuffix") : ""}
         </Button>
         {onCreateChild !== undefined && !category.archived ? (
           <IconButton
             size="small"
-            aria-label={`Add subcategory under ${category.label}`}
+            aria-label={t("categoryTree.addChild", { name })}
             onClick={() => onCreateChild(category.id)}
           >
             <LineIcon name="add" />
@@ -175,7 +180,7 @@ function CategoryTreeItem({
         {onRename !== undefined && !category.archived ? (
           <IconButton
             size="small"
-            aria-label={`Rename ${category.label}`}
+            aria-label={t("categoryTree.rename", { name })}
             onClick={() => onRename(category)}
           >
             <LineIcon name="edit" />
@@ -184,7 +189,7 @@ function CategoryTreeItem({
         {onReparent !== undefined && !category.archived ? (
           <IconButton
             size="small"
-            aria-label={`Move ${category.label}`}
+            aria-label={t("categoryTree.move", { name })}
             onClick={() => onReparent(category)}
           >
             <LineIcon name="move" />
@@ -193,7 +198,7 @@ function CategoryTreeItem({
         {onArchive !== undefined && !category.archived ? (
           <IconButton
             size="small"
-            aria-label={`Archive ${category.label}`}
+            aria-label={t("categoryTree.archive", { name })}
             onClick={() => onArchive(category)}
           >
             <LineIcon name="archive" />

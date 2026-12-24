@@ -17,9 +17,11 @@ import {
   TooltipComponent,
 } from "echarts/components";
 import { SVGRenderer } from "echarts/renderers";
+import langDE from "echarts/lib/i18n/langDE.js";
 import type { ComposeOption } from "echarts/core";
 import type { ECElementEvent } from "echarts/core";
 import type { BarSeriesOption, LineSeriesOption, PieSeriesOption } from "echarts/charts";
+import { currentLanguage } from "../i18n";
 import type {
   AxisPointerComponentOption,
   DataZoomComponentOption,
@@ -43,6 +45,17 @@ echarts.use([
   TooltipComponent,
   SVGRenderer,
 ]);
+
+// ECharts ships English and Chinese only; German month and day names for time axes.
+// Month abbreviations follow Intl's de-DE short months ("Mär", not ECharts' "Mrz"),
+// as used by the category axes formatted in src/i18n/format.ts.
+echarts.registerLocale("DE", {
+  ...langDE,
+  time: {
+    ...langDE.time,
+    monthAbbr: ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"],
+  },
+});
 
 export type EChartOption = ComposeOption<
   | BarSeriesOption
@@ -78,7 +91,10 @@ export function EChart({
     if (container === null) {
       return;
     }
-    const chart = echarts.init(container, null, { renderer: "svg" });
+    const chart = echarts.init(container, null, {
+      renderer: "svg",
+      locale: currentLanguage() === "de" ? "DE" : "EN",
+    });
     chartRef.current = chart;
     const observer = new ResizeObserver(() => {
       chart.resize();

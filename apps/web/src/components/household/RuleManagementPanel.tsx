@@ -12,7 +12,9 @@ import TableCell from "@mui/material/TableCell";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import Typography from "@mui/material/Typography";
+import { useTranslation } from "react-i18next";
 
+import { displayIsoDate } from "../../i18n/format";
 import type { HistoricalRulePreview, HouseholdRuleSummary } from "../../household/types";
 import { EmptyState, Pill, TableScroll } from "../primitives";
 
@@ -35,6 +37,7 @@ export function RuleManagementPanel({
   onPreview,
   onApplyPreview,
 }: RuleManagementPanelProps): React.JSX.Element {
+  const { t } = useTranslation("household");
   const [reviewedPreviewId, setReviewedPreviewId] = useState<string | null>(null);
   const previewReviewed = preview !== null && reviewedPreviewId === preview.id;
 
@@ -43,17 +46,20 @@ export function RuleManagementPanel({
       {error !== null ? <Alert severity="error">{error}</Alert> : null}
       <Paper variant="outlined" sx={{ p: { xs: 1.75, sm: 2.25 }, borderRadius: 3.5 }}>
         <Typography component="h2" variant="h6" sx={{ fontWeight: 700, mb: 1.5 }}>
-          Automatic category rules
+          {t("rules.title")}
         </Typography>
         {rules.length === 0 ? (
-          <EmptyState label="automatic household rules" />
+          <EmptyState label={t("rules.emptyLabel")} />
         ) : (
           <Stack spacing={1}>
             {rules.map((rule) => (
               <Box
                 key={rule.id}
                 component="section"
-                aria-label={`Rule for ${rule.merchantName}, version ${rule.version}`}
+                aria-label={t("rules.ruleLabel", {
+                  merchant: rule.merchantName,
+                  version: rule.version,
+                })}
                 sx={{
                   display: "flex",
                   flexWrap: "wrap",
@@ -81,14 +87,17 @@ export function RuleManagementPanel({
                               : "neutral"
                       }
                     >
-                      {rule.state}
+                      {t(`enums.ruleState.${rule.state}`)}
                     </Pill>
                   </Stack>
                   <Typography color="text.secondary" sx={{ fontSize: "0.88rem" }}>
                     {rule.explanation}
                   </Typography>
                   <Typography color="text.secondary" sx={{ fontSize: "0.8rem" }}>
-                    {rule.categoryPath ?? rule.treatment ?? "No treatment"} · version {rule.version}
+                    {t("rules.target", {
+                      target: rule.categoryPath ?? t(`enums.treatment.${rule.treatment}`),
+                      version: rule.version,
+                    })}
                   </Typography>
                 </Box>
                 <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: "wrap" }}>
@@ -97,7 +106,7 @@ export function RuleManagementPanel({
                     disabled={saving || rule.state !== "active"}
                     sx={{ minHeight: 44 }}
                   >
-                    Preview historical reapply
+                    {t("rules.preview")}
                   </Button>
                   {rule.state === "active" ? (
                     <Button
@@ -106,7 +115,7 @@ export function RuleManagementPanel({
                       disabled={saving}
                       sx={{ minHeight: 44 }}
                     >
-                      Disable rule
+                      {t("rules.disable")}
                     </Button>
                   ) : null}
                 </Stack>
@@ -141,48 +150,41 @@ function HistoricalPreview({
   readonly onReviewedChange: (reviewed: boolean) => void;
   readonly onApply: () => void;
 }): React.JSX.Element {
+  const { t } = useTranslation("household");
   return (
     <Paper
       component="section"
       variant="outlined"
-      aria-label="Historical rule reapplication preview"
+      aria-label={t("rules.previewLabel")}
       sx={{ p: { xs: 1.75, sm: 2.25 }, borderRadius: 3.5 }}
     >
       <Stack spacing={1.5}>
         <Box>
           <Typography component="h2" variant="h6" sx={{ fontWeight: 700 }}>
-            Review historical changes
+            {t("rules.previewTitle")}
           </Typography>
-          <Typography color="text.secondary">
-            This preview does not change transactions. Manual classifications are protected and
-            excluded from the apply operation.
-          </Typography>
+          <Typography color="text.secondary">{t("rules.previewHint")}</Typography>
         </Box>
-        {preview.applied ? (
-          <Alert severity="success">This persisted preview has already been applied.</Alert>
-        ) : null}
-        <Pill tone="info">
-          {preview.candidates.length} eligible transaction
-          {preview.candidates.length === 1 ? "" : "s"} in this persisted preview
-        </Pill>
+        {preview.applied ? <Alert severity="success">{t("rules.previewApplied")}</Alert> : null}
+        <Pill tone="info">{t("rules.eligible", { count: preview.candidates.length })}</Pill>
         {preview.candidates.length === 0 ? (
-          <EmptyState label="preview candidates" />
+          <EmptyState label={t("rules.candidatesEmptyLabel")} />
         ) : (
           <TableScroll>
-            <Table size="small" aria-label="Historical rule preview candidates">
+            <Table size="small" aria-label={t("rules.candidatesLabel")}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Date</TableCell>
-                  <TableCell>Transaction</TableCell>
-                  <TableCell>Current category</TableCell>
-                  <TableCell>Proposed category</TableCell>
-                  <TableCell>Outcome</TableCell>
+                  <TableCell>{t("rules.columns.date")}</TableCell>
+                  <TableCell>{t("rules.columns.transaction")}</TableCell>
+                  <TableCell>{t("rules.columns.currentCategory")}</TableCell>
+                  <TableCell>{t("rules.columns.proposedCategory")}</TableCell>
+                  <TableCell>{t("rules.columns.outcome")}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
                 {preview.candidates.map((candidate) => (
                   <TableRow key={candidate.transactionId}>
-                    <TableCell>{candidate.date}</TableCell>
+                    <TableCell>{displayIsoDate(candidate.date)}</TableCell>
                     <TableCell>
                       <Box>
                         <Typography component="span" sx={{ display: "block", fontWeight: 600 }}>
@@ -193,7 +195,7 @@ function HistoricalPreview({
                         </Typography>
                       </Box>
                     </TableCell>
-                    <TableCell>{candidate.currentCategory ?? "Not returned by API"}</TableCell>
+                    <TableCell>{candidate.currentCategory ?? t("rules.notReturned")}</TableCell>
                     <TableCell>{candidate.proposedCategory ?? "—"}</TableCell>
                     <TableCell>
                       <Pill
@@ -207,7 +209,7 @@ function HistoricalPreview({
                                 : "good"
                         }
                       >
-                        {candidate.outcome.replaceAll("_", " ")}
+                        {t(`enums.outcome.${candidate.outcome}`)}
                       </Pill>
                     </TableCell>
                   </TableRow>
@@ -222,11 +224,11 @@ function HistoricalPreview({
               checked={reviewed}
               onChange={(event) => onReviewedChange(event.target.checked)}
               slotProps={{
-                input: { "aria-label": "I reviewed this historical reapplication preview" },
+                input: { "aria-label": t("rules.reviewedLabel") },
               }}
             />
           }
-          label="I reviewed this preview and approve the listed changes."
+          label={t("rules.reviewedText")}
         />
         <Button
           variant="contained"
@@ -234,7 +236,7 @@ function HistoricalPreview({
           onClick={onApply}
           sx={{ alignSelf: "flex-start" }}
         >
-          Apply approved preview
+          {t("rules.apply")}
         </Button>
       </Stack>
     </Paper>

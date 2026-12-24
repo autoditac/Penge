@@ -5,6 +5,8 @@
  * for charting and display — never for arithmetic that feeds back into data.
  */
 
+import { numberFormat } from "./i18n/format";
+
 export type Currency = "EUR" | "DKK";
 
 /** Parse a decimal wire string to a float for display/charting. */
@@ -16,53 +18,31 @@ export function parseDecimal(value: string | null): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-const moneyFormats: Record<Currency, Intl.NumberFormat> = {
-  EUR: new Intl.NumberFormat("en-DK", {
+function moneyFormat(currency: Currency, signed: boolean): Intl.NumberFormat {
+  return numberFormat({
     style: "currency",
-    currency: "EUR",
+    currency,
     maximumFractionDigits: 0,
-  }),
-  DKK: new Intl.NumberFormat("en-DK", {
-    style: "currency",
-    currency: "DKK",
-    maximumFractionDigits: 0,
-  }),
-};
-
-const signedMoneyFormats: Record<Currency, Intl.NumberFormat> = {
-  EUR: new Intl.NumberFormat("en-DK", {
-    style: "currency",
-    currency: "EUR",
-    maximumFractionDigits: 0,
-    signDisplay: "always",
-  }),
-  DKK: new Intl.NumberFormat("en-DK", {
-    style: "currency",
-    currency: "DKK",
-    maximumFractionDigits: 0,
-    signDisplay: "always",
-  }),
-};
+    ...(signed ? { signDisplay: "always" as const } : {}),
+  });
+}
 
 /** Format a numeric amount with its currency symbol, no fraction digits. */
 export function formatMoney(value: number | null, currency: Currency): string {
   if (value === null) {
     return "—";
   }
-  return moneyFormats[currency].format(value);
+  return moneyFormat(currency, false).format(value);
 }
 
 /** Format a signed change with its currency symbol and an explicit plus sign. */
 export function formatSignedMoney(value: number, currency: Currency): string {
-  return signedMoneyFormats[currency].format(value);
+  return moneyFormat(currency, true).format(value);
 }
 
 /** Compact axis-label form, e.g. 1234567 → "1.2M". */
 export function formatCompact(value: number): string {
-  return new Intl.NumberFormat("en-DK", {
-    notation: "compact",
-    maximumFractionDigits: 1,
-  }).format(value);
+  return numberFormat({ notation: "compact", maximumFractionDigits: 1 }).format(value);
 }
 
 /** Format a 0..1 share as a percentage with one decimal. */
@@ -70,10 +50,7 @@ export function formatShare(value: number | null): string {
   if (value === null) {
     return "—";
   }
-  return new Intl.NumberFormat("en-DK", {
-    style: "percent",
-    maximumFractionDigits: 1,
-  }).format(value);
+  return numberFormat({ style: "percent", maximumFractionDigits: 1 }).format(value);
 }
 
 /** ISO date (YYYY-MM-DD) for query parameters. */

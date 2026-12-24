@@ -13,6 +13,7 @@ import Select from "@mui/material/Select";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
+import { useTranslation } from "react-i18next";
 
 import type {
   HouseholdCategory,
@@ -27,20 +28,13 @@ import {
   formatHouseholdSourceAmount,
   isHouseholdClassificationCurrency,
 } from "../../household/money";
+import { displayHouseholdTimestamp } from "../../household/display";
+import { displayIsoDate } from "../../i18n/format";
 import { CategoryPicker } from "./CategoryPicker";
 import { SplitEditor } from "./SplitEditor";
 import { Pill } from "../primitives";
-import { splitsMatchTransaction } from "../../household/splits";
+import { normalizeDecimalInput, splitsMatchTransaction } from "../../household/splits";
 import { LineIcon } from "../LineIcon";
-
-const treatmentLabels: Record<HouseholdTreatment, string> = {
-  expense: "Expense",
-  income: "Income",
-  refund: "Refund",
-  transfer: "Own-account transfer",
-  excluded: "Exclude from household spending",
-  unclassified: "Unclassified",
-};
 
 const treatmentOptions: readonly HouseholdTreatment[] = [
   "expense",
@@ -50,6 +44,12 @@ const treatmentOptions: readonly HouseholdTreatment[] = [
   "excluded",
   "unclassified",
 ];
+
+const paymentEventKinds = ["purchase", "refund", "funding", "unknown"] as const;
+
+function isPaymentEventKind(value: string): value is (typeof paymentEventKinds)[number] {
+  return paymentEventKinds.some((kind) => kind === value);
+}
 
 type TransactionDetailPanelProps = {
   readonly detail: HouseholdTransactionDetail;
@@ -98,6 +98,7 @@ export function TransactionDetailPanel({
   unmatchedPaymentDetails,
   onApprovePaymentDetails,
 }: TransactionDetailPanelProps): React.JSX.Element {
+  const { t } = useTranslation("household");
   const [treatment, setTreatment] = useState(detail.treatment);
   const [categoryId, setCategoryId] = useState(
     detail.splits.length === 1 ? (detail.splits[0]?.categoryId ?? null) : null,
@@ -114,7 +115,7 @@ export function TransactionDetailPanel({
     <Paper
       component="section"
       variant="outlined"
-      aria-label={`Transaction detail: ${detail.transaction.description}`}
+      aria-label={t("detail.label", { description: detail.transaction.description })}
       sx={{ p: { xs: 1.75, sm: 2.25 }, borderRadius: 3.5, minWidth: 0 }}
     >
       <Stack
@@ -123,12 +124,12 @@ export function TransactionDetailPanel({
       >
         <Box>
           <Typography component="h2" variant="h6" sx={{ fontWeight: 700 }}>
-            Transaction detail
+            {t("detail.title")}
           </Typography>
           <Typography color="text.secondary">{detail.transaction.description}</Typography>
         </Box>
-        <Button onClick={onClose} aria-label="Close transaction detail">
-          Close
+        <Button onClick={onClose} aria-label={t("detail.closeLabel")}>
+          {t("actions.close")}
         </Button>
       </Stack>
       <Stack spacing={2} sx={{ mt: 2 }}>
@@ -171,7 +172,7 @@ export function TransactionDetailPanel({
         {categoryRequired && allocationCurrency !== null ? (
           <Paper variant="outlined" sx={{ p: 1.5, bgcolor: "background.default" }}>
             <Typography component="h3" variant="subtitle1" sx={{ fontWeight: 700, mb: 1 }}>
-              Split transaction
+              {t("detail.splitTitle")}
             </Typography>
             <SplitEditor
               key={`${detail.transaction.id}:${detail.classificationRevision}`}
@@ -184,10 +185,7 @@ export function TransactionDetailPanel({
           </Paper>
         ) : null}
         {categoryRequired && allocationCurrency === null ? (
-          <Alert severity="warning">
-            Category allocations require EUR or DKK source precision. Choose transfer, excluded or
-            unclassified until this source currency is supported.
-          </Alert>
+          <Alert severity="warning">{t("detail.unsupportedCurrency")}</Alert>
         ) : null}
         <PaymentDetails
           key={detail.paymentDetails
@@ -212,26 +210,27 @@ function AuditHistory({
   readonly entries: readonly HouseholdAuditResponse[] | null;
   readonly loading: boolean;
 }): React.JSX.Element {
+  const { t } = useTranslation("household");
   return (
-    <Box component="section" aria-label="Classification audit history">
+    <Box component="section" aria-label={t("audit.label")}>
       <Typography component="h3" variant="subtitle1" sx={{ fontWeight: 700, mb: 0.75 }}>
-        Classification history
+        {t("audit.title")}
       </Typography>
       {loading ? (
-        <Typography color="text.secondary">Loading classification history…</Typography>
+        <Typography color="text.secondary">{t("audit.loading")}</Typography>
       ) : entries === null ? (
-        <Typography color="text.secondary">Classification history is unavailable.</Typography>
+        <Typography color="text.secondary">{t("audit.unavailable")}</Typography>
       ) : entries.length === 0 ? (
-        <Typography color="text.secondary">
-          No classification changes have been recorded.
-        </Typography>
+        <Typography color="text.secondary">{t("audit.empty")}</Typography>
       ) : (
         <Stack component="ol" spacing={0.75} sx={{ m: 0, pl: 2.5 }}>
           {entries.map((entry) => (
             <Box component="li" key={entry.id}>
               <Typography>
                 {entry.action.replaceAll("_", " ")} · {entry.actor} ·{" "}
-                <time dateTime={entry.created_at}>{entry.created_at}</time>
+                <time dateTime={entry.created_at}>
+                  {displayHouseholdTimestamp(entry.created_at)}
+                </time>
               </Typography>
             </Box>
           ))}
@@ -246,6 +245,7 @@ function SourceFacts({
 }: {
   readonly detail: HouseholdTransactionDetail;
 }): React.JSX.Element {
+  const { t } = useTranslation("household");
   const transaction = detail.transaction;
   return (
     <Box
@@ -260,34 +260,34 @@ function SourceFacts({
         "& dd": { m: 0, minWidth: 0, overflowWrap: "anywhere" },
       }}
     >
-      <Box component="dt">Date</Box>
-      <Box component="dd">{transaction.date}</Box>
-      <Box component="dt">Original bank amount</Box>
+      <Box component="dt">{t("detail.facts.date")}</Box>
+      <Box component="dd">{displayIsoDate(transaction.date)}</Box>
+      <Box component="dt">{t("detail.facts.bankAmount")}</Box>
       <Box component="dd">
         <strong>{formatHouseholdSourceAmount(transaction.amount, transaction.currency)}</strong>
         <Typography component="span" color="text.secondary" sx={{ ml: 1 }}>
           {transaction.amount} {transaction.currency}
         </Typography>
       </Box>
-      <Box component="dt">Account</Box>
+      <Box component="dt">{t("detail.facts.account")}</Box>
       <Box component="dd">{detail.accountLabel}</Box>
-      <Box component="dt">Household member</Box>
+      <Box component="dt">{t("detail.facts.member")}</Box>
       <Box component="dd">{detail.entityLabel}</Box>
-      <Box component="dt">Merchant</Box>
-      <Box component="dd">{transaction.merchant ?? "Not confirmed"}</Box>
+      <Box component="dt">{t("detail.facts.merchant")}</Box>
+      <Box component="dd">{transaction.merchant ?? t("detail.facts.notConfirmed")}</Box>
       {detail.sourceChanged ? (
         <>
-          <Box component="dt">Source status</Box>
+          <Box component="dt">{t("detail.facts.sourceStatus")}</Box>
           <Box component="dd">
-            <Pill tone="watch">Bank transaction changed since classification</Pill>
+            <Pill tone="watch">{t("detail.facts.sourceChanged")}</Pill>
           </Box>
         </>
       ) : null}
       {detail.detailChanged ? (
         <>
-          <Box component="dt">Payment detail status</Box>
+          <Box component="dt">{t("detail.facts.detailStatus")}</Box>
           <Box component="dd">
-            <Pill tone="watch">Linked payment detail changed; review before relying on it</Pill>
+            <Pill tone="watch">{t("detail.facts.detailChanged")}</Pill>
           </Box>
         </>
       ) : null}
@@ -334,6 +334,7 @@ function ClassificationControls({
   readonly onUndoOverride: () => void;
   readonly onDisableRule: (ruleId: string) => void;
 }): React.JSX.Element {
+  const { t } = useTranslation("household");
   function changeTreatment(value: string): void {
     const nextTreatment = treatmentOptions.find((option) => option === value);
     if (nextTreatment !== undefined) {
@@ -361,12 +362,11 @@ function ClassificationControls({
           severity="info"
           action={
             <Button onClick={onUndoOverride} disabled={saving}>
-              Undo
+              {t("detail.undo")}
             </Button>
           }
         >
-          This transaction has a protected manual classification. Automatic rules will not overwrite
-          it.
+          {t("detail.provenance.manual")}
         </Alert>
       ) : detail.provenance === "rule" ? (
         <Alert
@@ -374,35 +374,32 @@ function ClassificationControls({
           action={
             detail.ruleId === null ? undefined : (
               <Button onClick={disableCurrentRule} disabled={saving}>
-                Disable rule
+                {t("rules.disable")}
               </Button>
             )
           }
         >
-          {detail.explanation ?? "Assigned by an automatic rule."}
+          {detail.explanation ?? t("detail.provenance.rule")}
         </Alert>
       ) : detail.provenance === "default" ? (
-        <Alert severity="info">
-          Automatic default category. Save a correction below if it is wrong; your correction is
-          protected from automatic changes.
-        </Alert>
+        <Alert severity="info">{t("detail.provenance.default")}</Alert>
       ) : (
-        <Alert severity="warning">This transaction has no confirmed classification.</Alert>
+        <Alert severity="warning">{t("detail.provenance.none")}</Alert>
       )}
       {detail.explanation !== null && detail.provenance !== "rule" ? (
         <Typography color="text.secondary">{detail.explanation}</Typography>
       ) : null}
       <FormControl size="small" fullWidth>
-        <InputLabel id="transaction-treatment-label">Treatment</InputLabel>
+        <InputLabel id="transaction-treatment-label">{t("detail.treatment")}</InputLabel>
         <Select
           labelId="transaction-treatment-label"
-          label="Treatment"
+          label={t("detail.treatment")}
           value={treatment}
           onChange={(event) => changeTreatment(event.target.value)}
         >
           {treatmentOptions.map((option) => (
             <MenuItem key={option} value={option}>
-              {treatmentLabels[option]}
+              {t(`treatments.${option}`)}
             </MenuItem>
           ))}
         </Select>
@@ -416,17 +413,15 @@ function ClassificationControls({
       <Paper
         component="section"
         variant="outlined"
-        aria-label="Merchant identity confirmation"
+        aria-label={t("detail.merchant.label")}
         sx={{ p: 1.5, bgcolor: "background.default" }}
       >
         <Stack spacing={1.25}>
           <Box>
             <Typography component="h3" variant="subtitle1" sx={{ fontWeight: 700 }}>
-              Merchant identity
+              {t("detail.merchant.title")}
             </Typography>
-            <Typography color="text.secondary">
-              Link this bank transaction to a household merchant only when the identity is clear.
-            </Typography>
+            <Typography color="text.secondary">{t("detail.merchant.hint")}</Typography>
           </Box>
           <Stack
             direction={{ xs: "column", sm: "row" }}
@@ -434,17 +429,17 @@ function ClassificationControls({
             sx={{ alignItems: { sm: "flex-start" } }}
           >
             <FormControl size="small" fullWidth>
-              <InputLabel id="transaction-merchant-label">Household merchant</InputLabel>
+              <InputLabel id="transaction-merchant-label">{t("detail.merchant.select")}</InputLabel>
               <Select
                 labelId="transaction-merchant-label"
-                label="Household merchant"
+                label={t("detail.merchant.select")}
                 value={merchantId ?? ""}
                 disabled={saving}
                 onChange={(event) =>
                   onMerchantChange(event.target.value === "" ? null : event.target.value)
                 }
               >
-                <MenuItem value="">No merchant identity</MenuItem>
+                <MenuItem value="">{t("detail.merchant.none")}</MenuItem>
                 {merchants.map((merchant) => (
                   <MenuItem
                     key={merchant.id}
@@ -453,11 +448,13 @@ function ClassificationControls({
                   >
                     {merchant.name}
                     {merchant.archived
-                      ? " (archived)"
+                      ? t("archivedSuffix")
                       : !merchant.confirmed
-                        ? " (not confirmed)"
+                        ? t("notConfirmedSuffix")
                         : merchant.identityKind !== "stable"
-                          ? ` (${merchant.identityKind})`
+                          ? t("identityKindSuffix", {
+                              kind: t(`enums.identityKind.${merchant.identityKind}`),
+                            })
                           : ""}
                   </MenuItem>
                 ))}
@@ -469,7 +466,7 @@ function ClassificationControls({
               disabled={saving}
               sx={{ minHeight: 40, whiteSpace: "nowrap" }}
             >
-              Manage merchants
+              {t("detail.merchant.manage")}
             </Button>
           </Stack>
           <FormControlLabel
@@ -485,15 +482,15 @@ function ClassificationControls({
                 }}
               />
             }
-            label="I confirm this transaction is from the selected merchant"
+            label={t("detail.merchant.confirm")}
           />
           <Alert
             id="merchant-learning-guidance"
             severity={merchantId === null || canConfirmMerchant ? "info" : "warning"}
           >
             {merchantId !== null && !canConfirmMerchant
-              ? "This identity cannot be confirmed. Verify the merchant under Merchants."
-              : "Merchant confirmation is optional. Two matching category corrections for the same counterparty at this bank automatically update eligible history. Manual decisions stay unchanged."}
+              ? t("detail.merchant.cannotConfirm")
+              : t("detail.merchant.guidance")}
           </Alert>
         </Stack>
       </Paper>
@@ -503,7 +500,7 @@ function ClassificationControls({
         onClick={onSave}
         sx={{ alignSelf: "flex-start" }}
       >
-        Save correction
+        {t("detail.save")}
       </Button>
     </Stack>
   );
@@ -524,6 +521,9 @@ function PaymentDetails({
   readonly onApprove: TransactionDetailPanelProps["onApprovePaymentDetails"];
   readonly saving: boolean;
 }): React.JSX.Element {
+  const { t } = useTranslation("household");
+  const eventKindLabel = (kind: string): string =>
+    isPaymentEventKind(kind) ? t(`enums.eventKind.${kind}`) : kind;
   const [selectedAmounts, setSelectedAmounts] = useState<Readonly<Record<string, string>>>(() =>
     Object.fromEntries(details.map((payment) => [payment.id, payment.bankAmount])),
   );
@@ -566,23 +566,18 @@ function PaymentDetails({
       ...details.map((payment) => ({
         detailId: payment.id,
         detailRevision: payment.revision,
-        bankAmount: selectedAmounts[payment.id] ?? payment.bankAmount,
+        bankAmount: normalizeDecimalInput(selectedAmounts[payment.id] ?? payment.bankAmount),
       })),
       ...selectedDetails.map((payment) => ({
         detailId: payment.id,
         detailRevision: payment.revision,
-        bankAmount: selectedAmounts[payment.id] ?? "",
+        bankAmount: normalizeDecimalInput(selectedAmounts[payment.id] ?? ""),
       })),
     ]);
   }
 
   if (details.length === 0 && unmatchedDetails.length === 0) {
-    return (
-      <Alert severity="info">
-        No approved PayPal payment details are linked. This bank transaction remains the only
-        spending record.
-      </Alert>
-    );
+    return <Alert severity="info">{t("payments.none")}</Alert>;
   }
 
   return (
@@ -590,7 +585,7 @@ function PaymentDetails({
       {details.length > 0 ? (
         <>
           <Typography component="h3" variant="subtitle1" sx={{ fontWeight: 700 }}>
-            Linked payment details
+            {t("payments.linkedTitle")}
           </Typography>
           {details.map((payment) => (
             <Paper
@@ -601,23 +596,29 @@ function PaymentDetails({
               <Stack spacing={1}>
                 <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
                   {payment.status === "approved" ? (
-                    <Chip label="Approved detail" color="success" size="small" />
+                    <Chip label={t("payments.approvedChip")} color="success" size="small" />
                   ) : (
-                    <Chip label={`PayPal detail: ${payment.status}`} color="error" size="small" />
+                    <Chip
+                      label={t("payments.statusChip", {
+                        status: t(`enums.paymentStatus.${payment.status}`),
+                      })}
+                      color="error"
+                      size="small"
+                    />
                   )}
                   {payment.eventKind === "unknown" ? (
                     <Chip
                       icon={<LineIcon name="warning" />}
-                      label="Event kind unknown"
+                      label={t("payments.eventKindUnknown")}
                       size="small"
                     />
                   ) : (
-                    <Chip label={payment.eventKind} size="small" />
+                    <Chip label={eventKindLabel(payment.eventKind)} size="small" />
                   )}
                 </Stack>
                 <PaymentDetailFacts payment={payment} bankCurrency={bankCurrency} />
                 <TextField
-                  label={`Approved bank allocation (${bankCurrency})`}
+                  label={t("payments.approvedAllocation", { currency: bankCurrency })}
                   value={selectedAmounts[payment.id] ?? payment.bankAmount}
                   onChange={(event) => {
                     setReviewed(false);
@@ -632,10 +633,7 @@ function PaymentDetails({
                   sx={{ maxWidth: { sm: 280 } }}
                 />
                 {payment.status === "stale" || payment.status === "mismatch" ? (
-                  <Alert severity="warning">
-                    Link details changed or no longer reconcile exactly. The bank amount remains
-                    authoritative; review the link before relying on its detail.
-                  </Alert>
+                  <Alert severity="warning">{t("payments.linkChanged")}</Alert>
                 ) : null}
               </Stack>
             </Paper>
@@ -646,18 +644,16 @@ function PaymentDetails({
         <Paper
           component="section"
           variant="outlined"
-          aria-label="Unmatched PayPal details"
+          aria-label={t("payments.unmatchedTitle")}
           sx={{ p: 1.5, bgcolor: "background.default" }}
         >
           <Stack spacing={1.25}>
             <Box>
               <Typography component="h3" variant="subtitle1" sx={{ fontWeight: 700 }}>
-                Unmatched PayPal details
+                {t("payments.unmatchedTitle")}
               </Typography>
               <Typography color="text.secondary">
-                Select only details that belong to this bank movement. Enter each signed amount in
-                {` ${bankCurrency}`}; their sum must exactly equal the authoritative bank amount of
-                {` ${bankAmount} ${bankCurrency}`}. Provider gross amounts never replace bank facts.
+                {t("payments.unmatchedHint", { amount: bankAmount, currency: bankCurrency })}
               </Typography>
             </Box>
             <Stack spacing={1}>
@@ -676,7 +672,9 @@ function PaymentDetails({
                         onChange={(event) => toggleDetail(payment, event.target.checked)}
                         slotProps={{
                           input: {
-                            "aria-label": `Select PayPal detail ${payment.merchant ?? payment.reference ?? payment.id}`,
+                            "aria-label": t("payments.selectDetail", {
+                              name: payment.merchant ?? payment.reference ?? payment.id,
+                            }),
                           },
                         }}
                       />
@@ -684,21 +682,24 @@ function PaymentDetails({
                     label={
                       <Box>
                         <Typography component="span" sx={{ display: "block", fontWeight: 600 }}>
-                          {payment.merchant ?? payment.reference ?? "PayPal detail"}
+                          {payment.merchant ?? payment.reference ?? t("payments.detailFallback")}
                         </Typography>
                         <Typography component="span" color="text.secondary" variant="caption">
-                          {payment.eventKind} · {payment.originalAmount} {payment.originalCurrency}{" "}
-                          · {payment.originalDate} · revision {payment.revision}
-                          {payment.eventKind === "funding"
-                            ? " · wallet funding cannot be linked"
-                            : ""}
+                          {t("payments.caption", {
+                            kind: eventKindLabel(payment.eventKind),
+                            amount: payment.originalAmount,
+                            currency: payment.originalCurrency,
+                            date: displayIsoDate(payment.originalDate),
+                            revision: payment.revision,
+                          })}
+                          {payment.eventKind === "funding" ? t("payments.fundingSuffix") : ""}
                         </Typography>
                       </Box>
                     }
                   />
                   {selectedAmounts[payment.id] !== undefined ? (
                     <TextField
-                      label={`Signed bank amount (${bankCurrency})`}
+                      label={t("payments.signedAmount", { currency: bankCurrency })}
                       value={selectedAmounts[payment.id] ?? ""}
                       onChange={(event) => {
                         setReviewed(false);
@@ -720,8 +721,7 @@ function PaymentDetails({
               <>
                 {!validAmounts || !conserved ? (
                   <Alert severity="warning">
-                    Selected signed bank amounts must use cents, match the bank movement sign and
-                    sum exactly to {bankAmount} {bankCurrency}.
+                    {t("payments.amountsInvalid", { amount: bankAmount, currency: bankCurrency })}
                   </Alert>
                 ) : null}
                 <FormControlLabel
@@ -731,13 +731,12 @@ function PaymentDetails({
                       onChange={(event) => setReviewed(event.target.checked)}
                       slotProps={{
                         input: {
-                          "aria-label":
-                            "I verified these provider details belong to this bank movement",
+                          "aria-label": t("payments.verifiedLabel"),
                         },
                       }}
                     />
                   }
-                  label="I verified these details belong to this bank movement and approve the link."
+                  label={t("payments.verifiedText")}
                 />
                 <Button
                   variant="contained"
@@ -745,7 +744,7 @@ function PaymentDetails({
                   onClick={approveLinks}
                   sx={{ alignSelf: "flex-start" }}
                 >
-                  Approve selected PayPal links
+                  {t("payments.approve")}
                 </Button>
               </>
             ) : null}
@@ -757,7 +756,7 @@ function PaymentDetails({
 }
 
 function isSignedBankAmount(value: string, transactionAmount: string): boolean {
-  const trimmed = value.trim();
+  const trimmed = normalizeDecimalInput(value);
   if (!/^-?(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(trimmed) || /^-?0(?:\.0{1,2})?$/.test(trimmed)) {
     return false;
   }
@@ -771,37 +770,38 @@ function PaymentDetailFacts({
   readonly payment: HouseholdTransactionDetail["paymentDetails"][number];
   readonly bankCurrency: string;
 }): React.JSX.Element {
+  const { t } = useTranslation("household");
   return (
     <Box
       component="dl"
       sx={{ display: "grid", gridTemplateColumns: "max-content 1fr", gap: 0.5, m: 0 }}
     >
       <Box component="dt" sx={{ color: "text.secondary" }}>
-        Merchant
+        {t("payments.facts.merchant")}
       </Box>
       <Box component="dd" sx={{ m: 0 }}>
-        {payment.merchant ?? "Not provided"}
+        {payment.merchant ?? t("payments.facts.notProvided")}
       </Box>
       <Box component="dt" sx={{ color: "text.secondary" }}>
-        Reference
+        {t("payments.facts.reference")}
       </Box>
       <Box component="dd" sx={{ m: 0 }}>
-        {payment.reference ?? "Not provided"}
+        {payment.reference ?? t("payments.facts.notProvided")}
       </Box>
       <Box component="dt" sx={{ color: "text.secondary" }}>
-        Provider amount
+        {t("payments.facts.providerAmount")}
       </Box>
       <Box component="dd" sx={{ m: 0 }}>
         {payment.originalAmount} {payment.originalCurrency}
       </Box>
       <Box component="dt" sx={{ color: "text.secondary" }}>
-        Provider date
+        {t("payments.facts.providerDate")}
       </Box>
       <Box component="dd" sx={{ m: 0 }}>
-        {payment.originalDate}
+        {displayIsoDate(payment.originalDate)}
       </Box>
       <Box component="dt" sx={{ color: "text.secondary" }}>
-        Authoritative bank amount
+        {t("payments.facts.bankAmount")}
       </Box>
       <Box component="dd" sx={{ m: 0 }}>
         {payment.bankAmount} {bankCurrency}

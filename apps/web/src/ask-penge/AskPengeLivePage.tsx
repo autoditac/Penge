@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 
+import { i18n } from "../i18n";
 import { AskPengePage } from "./AskPengePage";
 import { AskChatClientError, createAskChatClient } from "./liveClient";
 import type { AskAuthStatus, AskChatClient, FetchLike } from "./liveClient";
@@ -32,9 +34,7 @@ export function AskPengeLivePage({
       return {
         client: null,
         error:
-          error instanceof AskChatClientError
-            ? error.message
-            : "Ask Penge chat configuration is invalid.",
+          error instanceof AskChatClientError ? error.message : i18n.t("ask:live.configInvalid"),
       };
     }
   }, [configuredBaseUrl, fetchFn]);
@@ -56,6 +56,7 @@ function ConfiguredAskPengePage({
   readonly client: AskChatClient;
   readonly navigate: (url: string) => void;
 }): React.JSX.Element {
+  const { t } = useTranslation("ask");
   const [status, setStatus] = useState<AskAuthStatus | null>(null);
   const [serviceState, setServiceState] = useState<"loading" | "ready" | "error">("loading");
   const [serviceError, setServiceError] = useState<string | null>(null);
@@ -82,7 +83,7 @@ function ConfiguredAskPengePage({
         return;
       }
       setStatus(null);
-      setServiceError("Ask Penge could not be reached, so asking is paused.");
+      setServiceError(i18n.t("ask:live.unreachable"));
       setServiceState("error");
     }
   }, [client]);
@@ -114,7 +115,7 @@ function ConfiguredAskPengePage({
       } catch {
         unlinkFailed.current = true;
         setRetrySignOut(true);
-        setServiceError("Signing out did not finish, so asking is paused.");
+        setServiceError(i18n.t("ask:live.signOutFailed"));
         setServiceState("error");
       } finally {
         unlinkPending.current = false;
@@ -134,7 +135,7 @@ function ConfiguredAskPengePage({
       serviceState={serviceState}
       serviceError={serviceError}
       onRetryStatus={retrySignOut ? unlinkGitHub : refreshStatusUnlessUnlinking}
-      {...(retrySignOut ? { retryLabel: "Retry sign-out" } : {})}
+      {...(retrySignOut ? { retryLabel: t("live.retrySignOut") } : {})}
       onAuthExpired={refreshStatusUnlessUnlinking}
       onModelUnavailable={refreshStatusUnlessUnlinking}
       {...(!isLocalAuth ? { onLinkGitHub: () => navigate(client.githubStartUrl) } : {})}

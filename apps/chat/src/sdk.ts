@@ -23,6 +23,7 @@ import {
   HydraFusionUnavailableError,
   UpstreamResponseError,
 } from "./errors.js";
+import { answerLanguageInstruction, type AnswerLanguage } from "./language.js";
 import { BoundedMemorySessionFs } from "./memorySessionFs.js";
 import { buildMcpServerConfig } from "./mcp.js";
 
@@ -48,6 +49,7 @@ export interface CopilotRuntime {
     actorId: string;
     sessionId: string;
     tokenProvider?: GitHubTokenProvider | undefined;
+    language?: AnswerLanguage | undefined;
     sink: CopilotEventSink;
   }): Promise<ActiveCopilotRun>;
 }
@@ -126,6 +128,7 @@ export function buildSessionConfig(
   actorId: string,
   sessionId: string,
   tokenProvider?: GitHubTokenProvider,
+  language?: AnswerLanguage,
 ): SessionConfig {
   const availableTools = new ToolSet();
   for (const tool of MCP_CHAT_TOOL_ALLOWLIST) {
@@ -140,6 +143,13 @@ export function buildSessionConfig(
       ? undefined
       : config.model
     : HYDRAFUSION_MODEL;
+  // Append mode keeps every SDK-managed section (including safety); empty mode still strips
+  // environment_context. Without a language instruction isolated sessions send no system message.
+  const languageInstruction = answerLanguageInstruction(language);
+  const systemMessageParts = [
+    ...(isLocal ? [LOCAL_FINANCIAL_SYSTEM_MESSAGE] : []),
+    ...(languageInstruction !== undefined ? [languageInstruction] : []),
+  ];
   return {
     sessionId,
     ...(explicitModel !== undefined
@@ -155,11 +165,11 @@ export function buildSessionConfig(
     requestExtensions: false,
     mcpOAuthTokenStorage: "in-memory",
     ...(tokenProvider !== undefined ? { gitHubTokenProvider: tokenProvider } : {}),
-    ...(isLocal
+    ...(systemMessageParts.length > 0
       ? {
           systemMessage: {
             mode: "append",
-            content: LOCAL_FINANCIAL_SYSTEM_MESSAGE,
+            content: systemMessageParts.join(" "),
           },
         }
       : {}),
@@ -406,6 +416,7 @@ export class GitHubCopilotRuntime implements CopilotRuntime {
     actorId: string;
     sessionId: string;
     tokenProvider?: GitHubTokenProvider | undefined;
+    language?: AnswerLanguage | undefined;
     sink: CopilotEventSink;
   }): Promise<ActiveCopilotRun> {
     if (!this.config.productionEnabled) {
@@ -448,6 +459,7 @@ export class GitHubCopilotRuntime implements CopilotRuntime {
               options.actorId,
               options.sessionId,
               options.tokenProvider,
+              options.language,
             ),
           ),
           this.config.requestTimeoutMs,

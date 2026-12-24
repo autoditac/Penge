@@ -9,18 +9,20 @@ import {
   ToolSet,
   type CopilotClientOptions,
   type GitHubTokenProvider,
+  type SessionConfig,
 } from "@github/copilot-sdk";
 import { describe, expect, it, vi } from "vitest";
 
 import { MCP_CHAT_TOOL_ALLOWLIST } from "../src/config.js";
 import { HydraFusionUnavailableError, UpstreamResponseError } from "../src/errors.js";
+import { GERMAN_ANSWER_INSTRUCTION } from "../src/language.js";
 import { BoundedMemorySessionFs } from "../src/memorySessionFs.js";
 import {
   buildSessionConfig,
   GitHubCopilotRuntime,
   terminateRuntimeProcessTree,
 } from "../src/sdk.js";
-import { syntheticConfig } from "./helpers.js";
+import { comparableSessionConfig, syntheticConfig } from "./helpers.js";
 
 const provider: GitHubTokenProvider = async () => ({
   kind: "token",
@@ -110,6 +112,27 @@ describe("Copilot SDK policy", () => {
     await expect(fullMemoryFs.writeFile("/sessions/extra", "x")).rejects.toThrow(
       /memory is exhausted/,
     );
+  });
+
+  it("appends only the fixed German answer instruction to isolated sessions when asked", () => {
+    const config = syntheticConfig();
+    const baseline = buildSessionConfig(config, "actor-1", "session-1", provider);
+    expect("systemMessage" in baseline).toBe(false);
+
+    const english = buildSessionConfig(config, "actor-1", "session-1", provider, "en");
+    expect(comparableSessionConfig(english)).toEqual(comparableSessionConfig(baseline));
+
+    const german = buildSessionConfig(config, "actor-1", "session-1", provider, "de");
+    expect(german.systemMessage).toEqual({ mode: "append", content: GERMAN_ANSWER_INSTRUCTION });
+    const { systemMessage: _systemMessage, ...germanRest } = comparableSessionConfig(german);
+    expect(germanRest).toEqual(comparableSessionConfig(baseline));
+    expect(german.gitHubTokenProvider).toBe(provider);
+
+    expect(GERMAN_ANSWER_INSTRUCTION).toContain("German");
+    for (const term of ["ASK", "frie midler", "ratepension", "livrente", "lagerbeskatning"]) {
+      expect(GERMAN_ANSWER_INSTRUCTION).toContain(term);
+    }
+    expect(GERMAN_ANSWER_INSTRUCTION).toContain("Penge MCP tool outputs");
   });
 
   it("approves only individual reviewed Penge MCP lookups without overriding managed approval", async () => {
@@ -388,6 +411,37 @@ describe("Copilot SDK policy", () => {
     expect(tokenProvider).toHaveBeenCalledOnce();
     expect(listModels).not.toHaveBeenCalled();
     expect(forceStop).toHaveBeenCalledOnce();
+  });
+
+  it("forwards the requested answer language into the created session config", async () => {
+    const captured: SessionConfig[] = [];
+    const runtime = new GitHubCopilotRuntime(syntheticConfig(), () => ({
+      start: async () => undefined,
+      createSession: async (session) => {
+        captured.push(session);
+        throw { code: "model_not_entitled", message: "hydrafusion unavailable" };
+      },
+      stop: async () => [],
+      forceStop: async () => undefined,
+    }));
+
+    for (const language of ["de", undefined] as const) {
+      await expect(
+        runtime.createRun({
+          actorId: "actor-a",
+          sessionId: "session-a",
+          tokenProvider: provider,
+          ...(language !== undefined ? { language } : {}),
+          sink: { onEvent: () => undefined },
+        }),
+      ).rejects.toThrow(/exact hydrafusion session/);
+    }
+    expect(captured).toHaveLength(2);
+    expect(captured[0]?.systemMessage).toEqual({
+      mode: "append",
+      content: GERMAN_ANSWER_INSTRUCTION,
+    });
+    expect(captured[1] !== undefined && "systemMessage" in captured[1]).toBe(false);
   });
 
   it.each([

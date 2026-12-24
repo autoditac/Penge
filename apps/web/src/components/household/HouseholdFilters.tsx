@@ -4,6 +4,7 @@ import InputLabel from "@mui/material/InputLabel";
 import MenuItem from "@mui/material/MenuItem";
 import Select from "@mui/material/Select";
 import Stack from "@mui/material/Stack";
+import { useTranslation } from "react-i18next";
 
 import { SegmentedControl } from "../primitives";
 import type { SegmentedOption } from "../primitives";
@@ -15,11 +16,7 @@ import type {
 } from "../../household/types";
 import type { Timeframe, TimeframeChoice, TimeframePreset } from "../../timeframe";
 
-const granularityOptions: readonly SegmentedOption<HouseholdGranularity>[] = [
-  { value: "day", label: "Daily" },
-  { value: "month", label: "Monthly" },
-  { value: "year", label: "Yearly" },
-];
+const granularities = ["day", "month", "year"] as const satisfies readonly HouseholdGranularity[];
 
 export const householdTimeframePresets: readonly TimeframePreset[] = [
   "this-month",
@@ -59,6 +56,10 @@ export function HouseholdFilters({
   onChange,
   today,
 }: HouseholdFiltersProps): React.JSX.Element {
+  const { t } = useTranslation("household");
+  const granularityOptions: readonly SegmentedOption<HouseholdGranularity>[] = granularities.map(
+    (granularity) => ({ value: granularity, label: t(`filters.granularity.${granularity}`) }),
+  );
   const update = (next: HouseholdFilterValues): void => onChange(next, timeframePreset);
   const timeframe: Timeframe = {
     preset: timeframePreset,
@@ -69,14 +70,14 @@ export function HouseholdFilters({
   return (
     <Box
       component="form"
-      aria-label="Household report filters"
+      aria-label={t("filters.label")}
       onSubmit={(event) => event.preventDefault()}
     >
       <Stack spacing={1.5} sx={{ minWidth: 0 }}>
         <TimeframeSelector
           value={timeframe}
           presets={householdTimeframePresets}
-          ariaLabel="Report timeframe"
+          ariaLabel={t("filters.timeframe")}
           {...(today === undefined ? {} : { today })}
           onChange={(next) =>
             onChange(
@@ -98,24 +99,24 @@ export function HouseholdFilters({
         >
           <FilterSelect
             id="household-account-filter"
-            label="Accounts"
+            label={t("filters.accounts")}
             options={options.accounts}
             value={value.accountIds}
             onChange={(accountIds) => update({ ...value, accountIds })}
           />
           <FilterSelect
             id="household-member-filter"
-            label="Household members"
+            label={t("filters.members")}
             options={options.householdMembers}
             value={value.entityIds}
             onChange={(entityIds) => update({ ...value, entityIds })}
           />
           <FormControl size="small" sx={{ minWidth: 180 }}>
-            <InputLabel id="household-category-filter-label">Category</InputLabel>
+            <InputLabel id="household-category-filter-label">{t("filters.category")}</InputLabel>
             <Select
               labelId="household-category-filter-label"
               id="household-category-filter"
-              label="Category"
+              label={t("filters.category")}
               value={value.categoryId ?? ""}
               onChange={(event) =>
                 update({
@@ -124,7 +125,7 @@ export function HouseholdFilters({
                 })
               }
             >
-              <MenuItem value="">All categories</MenuItem>
+              <MenuItem value="">{t("filters.allCategories")}</MenuItem>
               {options.categories.map((category) => (
                 <MenuItem key={category.id} value={category.id}>
                   {category.label}
@@ -136,7 +137,7 @@ export function HouseholdFilters({
             options={granularityOptions}
             value={value.granularity}
             onChange={(granularity) => update({ ...value, granularity })}
-            ariaLabel="Report time granularity"
+            ariaLabel={t("filters.granularityLabel")}
           />
         </Stack>
       </Stack>

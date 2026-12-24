@@ -37,7 +37,8 @@ import {
   periodDrilldownFilters,
 } from "../src/household/reporting";
 import type { HouseholdTrendPoint } from "../src/household/reporting";
-import { splitsMatchTransaction } from "../src/household/splits";
+import { normalizeDecimalInput, splitsMatchTransaction } from "../src/household/splits";
+import { i18n } from "../src/i18n";
 import { renderWithTheme } from "./test-utils";
 
 const syntheticCategories: readonly HouseholdCategory[] = [
@@ -416,7 +417,7 @@ describe("SplitEditor", () => {
     expect(screen.getByRole("button", { name: "Save split" })).toBeDisabled();
     const amount = screen.getByRole("textbox", { name: "Amount 2 (EUR)" });
     await user.clear(amount);
-    await user.type(amount, "-32.20");
+    await user.type(amount, "-32,20");
     expect(
       screen.getByText("Split amounts match the original bank amount exactly."),
     ).toBeInTheDocument();
@@ -433,6 +434,14 @@ describe("SplitEditor", () => {
     expect(splitsMatchTransaction("-42.30", ["-10.10", "-32.19"])).toBe(false);
     expect(splitsMatchTransaction("1.00", ["1.001"])).toBe(false);
     expect(splitsMatchTransaction("1.00", ["not-an-amount"])).toBe(false);
+  });
+
+  it("accepts a single decimal comma but never guesses thousands separators", () => {
+    expect(normalizeDecimalInput(" -12,50 ")).toBe("-12.50");
+    expect(normalizeDecimalInput("12.50")).toBe("12.50");
+    expect(normalizeDecimalInput("1.234,56")).toBe("1.234,56");
+    expect(splitsMatchTransaction("-42.30", ["-10,10", "-32.20"])).toBe(true);
+    expect(splitsMatchTransaction("1234.56", ["1.234,56"])).toBe(false);
   });
 });
 
@@ -983,5 +992,169 @@ describe("household report drilldown", () => {
       netExpenses: [40],
       surplus: [60],
     });
+  });
+});
+
+describe("German household UI", () => {
+  const housingId = "ecfcd615-1a00-5083-9bb8-b30e3b714cf2";
+  const groceriesId = "483f3301-073f-51a6-8c8e-d3f5b899ce26";
+  const salaryId = "379adaa8-2937-5bfe-bcc4-de297190938d";
+  const seededCategories: readonly HouseholdCategory[] = [
+    {
+      id: housingId,
+      label: "Housing",
+      kind: "expense",
+      parentId: null,
+      archived: false,
+      revision: 3,
+      sortOrder: 0,
+      children: [
+        {
+          id: "utilities",
+          label: "Utilities",
+          kind: "expense",
+          parentId: housingId,
+          archived: false,
+          revision: 1,
+          sortOrder: 0,
+          children: [],
+        },
+      ],
+    },
+    {
+      id: groceriesId,
+      label: "Food",
+      kind: "expense",
+      parentId: null,
+      archived: false,
+      revision: 2,
+      sortOrder: 1,
+      children: [],
+    },
+    {
+      id: salaryId,
+      label: "Salary",
+      kind: "income",
+      parentId: null,
+      archived: false,
+      revision: 1,
+      sortOrder: 0,
+      children: [],
+    },
+  ];
+
+  it("shows unrenamed default categories in German and saves them unchanged under their stored name", async () => {
+    await i18n.changeLanguage("de");
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    renderWithTheme(
+      <CategoryManagementPanel
+        categories={seededCategories}
+        selectedId={null}
+        saving={false}
+        error={null}
+        onSelect={vi.fn()}
+        onSave={onSave}
+      />,
+    );
+
+    const tree = screen.getByRole("tree", { name: "Haushaltskategorien" });
+    expect(within(tree).getByRole("button", { name: "Wohnen" })).toBeInTheDocument();
+    expect(within(tree).getByRole("button", { name: "Utilities" })).toBeInTheDocument();
+    expect(within(tree).getByRole("button", { name: "Food" })).toBeInTheDocument();
+    expect(within(tree).getByRole("button", { name: "Gehalt" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Wohnen umbenennen" }));
+    const name = screen.getByRole("textbox", { name: "Name der Kategorie" });
+    expect(name).toHaveValue("Wohnen");
+    await user.click(screen.getByRole("button", { name: "Namen speichern" }));
+    expect(onSave).toHaveBeenLastCalledWith(
+      housingId,
+      expect.objectContaining({ name: "Housing", expectedRevision: 3 }),
+    );
+
+    await user.clear(name);
+    await user.type(name, "Wohnung");
+    await user.click(screen.getByRole("button", { name: "Namen speichern" }));
+    expect(onSave).toHaveBeenLastCalledWith(
+      housingId,
+      expect.objectContaining({ name: "Wohnung" }),
+    );
+  });
+
+  it("translates review controls, dates, review states and category paths", async () => {
+    await i18n.changeLanguage("de");
+    const user = userEvent.setup();
+    const onBulkAssign = vi.fn();
+    renderWithTheme(
+      <TransactionReviewList
+        transactions={syntheticTransactions}
+        categories={seededCategories}
+        onOpen={vi.fn()}
+        onBulkAssign={onBulkAssign}
+      />,
+    );
+
+    const table = screen.getByRole("table", { name: "Zu prüfende Umsätze" });
+    expect(within(table).getByText("03.04.2026")).toBeInTheDocument();
+    expect(within(table).getByText("Zu prüfen")).toBeInTheDocument();
+    expect(within(table).getByText("Ohne Kategorie", { selector: "td" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("checkbox", { name: "Synthetic card payment 1 auswählen" }));
+    await user.click(screen.getByRole("combobox", { name: "Kategorie zuweisen" }));
+    expect(screen.getByRole("option", { name: "Wohnen / Utilities" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Food" })).toBeInTheDocument();
+    await user.click(screen.getByRole("option", { name: "Wohnen" }));
+    await user.click(screen.getByRole("button", { name: "Auf Auswahl anwenden" }));
+
+    expect(onBulkAssign).toHaveBeenCalledWith(["bank-tx-1"], housingId);
+  });
+
+  it("pluralises the historical preview and translates rule outcomes", async () => {
+    await i18n.changeLanguage("de");
+    const candidate = {
+      transactionId: "bank-tx-2",
+      date: "2026-04-04",
+      description: "Synthetic recurring payment",
+      currentCategory: null,
+      proposedCategory: "Wohnen / Utilities",
+      outcome: "will_change",
+      reason: "Persisted source and alias snapshot; no source changes detected.",
+    } as const;
+    renderWithTheme(
+      <RuleManagementPanel
+        rules={[
+          {
+            id: "rule-1",
+            merchantName: "Example Utility",
+            categoryPath: "Wohnen / Utilities",
+            treatment: "expense",
+            version: 4,
+            state: "active",
+            explanation: "Exact confirmed merchant identity.",
+          },
+        ]}
+        preview={{
+          id: "preview-1",
+          applied: false,
+          candidates: [candidate, { ...candidate, transactionId: "bank-tx-4" }],
+        }}
+        saving={false}
+        error={null}
+        onDisable={vi.fn()}
+        onPreview={vi.fn()}
+        onApplyPreview={vi.fn()}
+      />,
+    );
+
+    expect(
+      screen.getByRole("region", { name: "Regel für Example Utility, Version 4" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("2 betroffene Umsätze in dieser gespeicherten Vorschau"),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText("Wird geändert")).toHaveLength(2);
+    expect(screen.getAllByText("04.04.2026")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Geprüfte Vorschau übernehmen" })).toBeDisabled();
   });
 });

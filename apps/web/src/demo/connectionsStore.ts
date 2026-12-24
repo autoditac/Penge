@@ -15,6 +15,7 @@ import type {
   SyncResponse,
 } from "../api/schemas";
 import type { AuthorizeConnectionInput } from "../api/client";
+import { i18n } from "../i18n";
 
 const DEMO_ASPSPS: readonly Aspsp[] = [
   {
@@ -104,7 +105,7 @@ export function demoListConnections(): ConnectionListResponse {
 export function demoStartLink(provider: string, entityName: string): LinkResponse {
   const aspsp = ASPSP_BY_PROVIDER.get(provider);
   if (aspsp === undefined) {
-    throw new Error(`Unknown provider: ${provider}`);
+    throw new Error(i18n.t("connections:demoErrors.unknownProvider", { provider }));
   }
   sequence += 1;
   const id = `demo-connection-${String(sequence).padStart(4, "0")}-${provider}`;
@@ -140,7 +141,7 @@ export function demoRenew(connectionId: string): LinkResponse {
   seed();
   const stored = connections.get(connectionId);
   if (stored === undefined) {
-    throw new Error("Connection not found");
+    throw new Error(i18n.t("connections:demoErrors.connectionNotFound"));
   }
   sequence += 1;
   const state = `demo-state-${String(sequence).padStart(4, "0")}`;
@@ -160,7 +161,7 @@ export function demoAuthorize(input: AuthorizeConnectionInput): Connection {
       ? [...connections.values()].find((s) => s.state === input.state)
       : undefined) ?? [...connections.values()].find((s) => s.connection.status === "linking");
   if (stored === undefined) {
-    throw new Error("No pending connection to authorize");
+    throw new Error(i18n.t("connections:demoErrors.noPending"));
   }
   stored.connection = {
     ...stored.connection,
@@ -186,7 +187,7 @@ export function demoAuthorize(input: AuthorizeConnectionInput): Connection {
 export function demoSync(connectionId: string): SyncResponse {
   const stored = connections.get(connectionId);
   if (stored === undefined) {
-    throw new Error("Connection not found");
+    throw new Error(i18n.t("connections:demoErrors.connectionNotFound"));
   }
   stored.connection = {
     ...stored.connection,

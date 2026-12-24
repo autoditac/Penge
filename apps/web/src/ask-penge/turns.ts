@@ -5,6 +5,8 @@
  * writing is rendered as separate blocks rather than one concatenated run.
  */
 
+import { i18n } from "../i18n";
+import enAsk from "../i18n/locales/en/ask";
 import type {
   AskStreamCompletionEvent,
   AskStreamErrorEvent,
@@ -279,8 +281,20 @@ export function answerText(turn: Turn): string {
     .join("\n\n");
 }
 
-/** Readable label for a snake_case tool identifier; other names are kept as sent. */
+type KnownToolName = keyof typeof enAsk.tools.names;
+
+function isKnownToolName(name: string): name is KnownToolName {
+  return Object.hasOwn(enAsk.tools.names, name);
+}
+
+/** Readable label for a snake_case tool identifier; other names are kept as sent.
+ *
+ * Allowlisted Penge tools have translated labels; any other snake_case name is humanised.
+ */
 export function toolLabel(name: string): string {
+  if (isKnownToolName(name)) {
+    return i18n.t(`ask:tools.names.${name}`);
+  }
   if (!/^[a-z0-9]+(?:_[a-z0-9]+)+$/.test(name)) {
     return name;
   }

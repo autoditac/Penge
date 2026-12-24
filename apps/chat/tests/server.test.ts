@@ -27,6 +27,7 @@ import {
 } from "../src/errors.js";
 import { bindTrustedIdentity, exchangeGitHubCode, generateOAuthState } from "../src/identity.js";
 import { closeServiceResources } from "../src/lifecycle.js";
+import type { ChatStartOptions } from "../src/runtime.js";
 import { startChatServer, type ChatServerDependencies } from "../src/server.js";
 import type { StreamEvent } from "../src/stream.js";
 import { syntheticConfig } from "./helpers.js";
@@ -895,6 +896,95 @@ describe("loopback HTTP service", () => {
         unicodeQuestion,
         expect.any(Function),
       );
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("accepts only an optional en/de answer language and forwards it to the runtime", async () => {
+    const runtimeStart = vi.fn(
+      async (
+        _actorId: string,
+        _question: string,
+        sink: (event: StreamEvent) => void,
+        _options?: ChatStartOptions,
+      ) => {
+        sink({
+          version: "1.0",
+          sessionId: "00000000-0000-4000-8000-000000000001",
+          id: "event-language",
+          sequence: 0,
+          type: "completion",
+          summary: "Synthetic completion",
+          coverage: "partial",
+          freshness: "stale",
+          finishReason: "completed",
+          assumptions: [],
+        });
+        return "00000000-0000-4000-8000-000000000001";
+      },
+    );
+    const server = await startChatServer(syntheticConfig(), {
+      runtime: {
+        start: runtimeStart,
+        cancel: async () => undefined,
+        disconnect: async () => undefined,
+        cleanupIdle: async () => 0,
+        close: async () => undefined,
+        isModelAvailable: () => true,
+        ensureModelAvailable: async () => true,
+        invalidateActor: async () => undefined,
+      },
+      oauth: {
+        begin: async () => "https://github.com/login/oauth/authorize",
+        complete: async () => "synthetic-user",
+        status: async () => ({ state: "linked" as const, login: "synthetic-user" }),
+        unlink: async () => undefined,
+      },
+    });
+    const ask = (body: Record<string, unknown>) =>
+      fetch(`${server.origin}/v1/chat`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(body),
+      });
+    try {
+      for (const body of [
+        { question: "Safe question", language: "fr" },
+        { question: "Safe question", language: "DE" },
+        { question: "Safe question", language: "" },
+        { question: "Safe question", language: null },
+        { question: "Safe question", language: ["de"] },
+        { question: "Safe question", language: "de", locale: "de-DE" },
+      ]) {
+        const rejected = await ask(body);
+        expect(rejected.status).toBe(400);
+        expect(await rejected.json()).toMatchObject({ code: "invalid_request" });
+      }
+      expect(runtimeStart).not.toHaveBeenCalled();
+
+      const unspecified = await ask({ question: "Safe question" });
+      expect(unspecified.status).toBe(200);
+      await unspecified.text();
+      expect(runtimeStart).toHaveBeenLastCalledWith(
+        expect.any(String),
+        "Safe question",
+        expect.any(Function),
+      );
+      expect(runtimeStart.mock.lastCall).toHaveLength(3);
+
+      for (const language of ["en", "de"] as const) {
+        const accepted = await ask({ question: "Safe question", language });
+        expect(accepted.status).toBe(200);
+        await accepted.text();
+        expect(runtimeStart).toHaveBeenLastCalledWith(
+          expect.any(String),
+          "Safe question",
+          expect.any(Function),
+          { language },
+        );
+      }
+      expect(runtimeStart).toHaveBeenCalledTimes(3);
     } finally {
       await server.close();
     }

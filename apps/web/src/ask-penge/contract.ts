@@ -7,6 +7,8 @@
 
 import { z } from "zod";
 
+import { supportedLanguages } from "../i18n";
+
 export const ASK_STREAM_PROTOCOL_VERSION = "1.0" as const;
 
 const eventEnvelopeSchema = z.object({
@@ -93,6 +95,8 @@ export type AskStreamErrorEvent = z.infer<typeof errorEventSchema>;
 export const askRequestSchema = z
   .object({
     question: z.string().trim().min(1).max(8_000),
+    /** The UI language at submit time; the chat server answers in it. */
+    language: z.enum(supportedLanguages),
   })
   .strict();
 

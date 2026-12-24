@@ -2,6 +2,7 @@ export * from "./askCli.js";
 export * from "./config.js";
 export * from "./errors.js";
 export * from "./identity.js";
+export * from "./language.js";
 export * from "./mcp.js";
 export * from "./oauth.js";
 export * from "./runtime.js";

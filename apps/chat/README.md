@@ -12,7 +12,10 @@ Ask a one-shot financial question directly from the terminal:
 ```bash
 just ask "What is our current household net worth and monthly savings rate in EUR and DKK?"
 just ask --model claude-sonnet-4.6 "Summarize top merchant categories over the past 12 months"
+just ask --language de "Wie hoch ist unser Nettovermögen in EUR und DKK?"
 ```
+
+`--language de` asks for a German answer; `--language en` (or no flag) keeps the default English answer.
 
 Or run the local Ask Penge HTTP/SSE backend + WebUI on loopback:
 
@@ -55,6 +58,7 @@ Missing, disabled, unconfigured, or ambiguous policy fails closed; no fallback i
 - Unlink removes pending OAuth states and completes after any in-flight callback, then cancels active streams with a terminal event.
 - Database waits are bounded, idle pool failures trigger controlled shutdown, and readiness probes share chat concurrency limits.
 - Copilot session files are bounded process memory, persistent SDK workspaces are disabled, and teardown retains no prompt or transcript.
+- Isolated sessions carry no system message unless the request selects `language: "de"`; then the SDK `append` mode adds only the fixed German answer instruction, keeping SDK-managed safety sections, and caller text never enters it.
 - Audit and request logs use fixed identifiers only; model-controlled argument names, values, and request paths are not retained.
 - The `penge_chat_oauth` database role is checked at startup against the dedicated chat database and may access only the three chat tables.
 - The finance MCP child receives only `PENGE_DB_URL_FILE`; database credentials are never rematerialized into its environment.
@@ -109,6 +113,13 @@ All routes except `/health` require the trusted proxy headers.
 | `DELETE` | `/v1/auth/github`        | Delete the actor's OAuth link and invalidate cached model availability                                                   |
 | `POST`   | `/v1/chat`               | Ask Penge `1.0` SSE; response header `X-Penge-Chat-Session-Id` identifies the immediately registered actor-owned session |
 | `POST`   | `/v1/chat/stop`          | Stop only the authenticated actor's session                                                                              |
+
+`POST /v1/chat` accepts exactly `{"question": string, "language"?: "en" | "de"}`.
+`question` is trimmed and must contain 1 to 8,000 characters.
+`language` is optional: absent or `"en"` keeps the default English session configuration, and `"de"` appends a fixed, server-owned instruction to answer in German.
+The German instruction keeps account names, merchant names, Danish and German product and tax terms, currency codes, and every figure from Penge MCP tool output unchanged; only the prose and the number style follow German conventions.
+Any other `language` value or any extra field returns `400 invalid_request` before a session starts.
+Server-generated texts such as completion summaries, evidence summaries, and error messages stay English.
 
 The schema-only chat migration has its own Alembic configuration at `apps/chat/alembic.ini`.
 Database and role creation, grants, backup, and restore remain deployment-owned; the global finance Alembic chain never creates chat tables or alters chat-role privileges.

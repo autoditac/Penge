@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import { apiUrl } from "../browser-env";
 import {
+  demoAccountOverview,
   demoAccounts,
   demoAllocationByKind,
   demoFreshness,
@@ -18,6 +19,17 @@ test("keeps Overview in one column from the total through the allocation legend"
   await page.clock.setFixedTime(new Date("2026-04-29T12:00:00Z"));
   await page.route(`${apiUrl}/meta/freshness`, (route) => route.fulfill({ json: demoFreshness }));
   await page.route(`${apiUrl}/accounts`, (route) => route.fulfill({ json: demoAccounts }));
+  await page.route(`${apiUrl}/accounts/overview?*`, (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    const compareTo = query.get("compare_to");
+    return route.fulfill({
+      json: demoAccountOverview({
+        since: query.get("since") ?? "",
+        until: query.get("until") ?? "",
+        ...(compareTo === null ? {} : { compare_to: compareTo }),
+      }),
+    });
+  });
   await page.route(`${apiUrl}/allocation/current?*`, (route) =>
     route.fulfill({ json: demoAllocationByKind }),
   );

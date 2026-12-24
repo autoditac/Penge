@@ -7,6 +7,7 @@
  * using them directly.
  */
 
+import { i18n } from "./i18n";
 import type { ColorTokens } from "./theme/tokens";
 import type { AllocationDatum, ColoredAllocationDatum } from "./transforms";
 
@@ -17,7 +18,6 @@ type ChartPalette = ColorTokens["chart"];
 type PaletteIndex = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 type GroupDefinition = {
-  readonly label: string;
   readonly paletteIndex: PaletteIndex;
   readonly kinds: readonly string[];
 };
@@ -25,19 +25,17 @@ type GroupDefinition = {
 // Ordered by liquidity; the list sorts in this order. Red (index 4) is left
 // out because the page uses it for losses; the neutral last colour is Other.
 const groupDefinitions: Readonly<Record<OverviewKindGroup, GroupDefinition>> = {
-  cash: { label: "Cash", paletteIndex: 1, kinds: ["checking", "savings"] },
+  cash: { paletteIndex: 1, kinds: ["checking", "savings"] },
   "investment-funds": {
-    label: "Investment funds",
     paletteIndex: 0,
     kinds: ["aktiedepot", "aktiesparekonto", "investment"],
   },
   "private-pension": {
-    label: "Private pension",
     paletteIndex: 3,
     kinds: ["ratepension", "livrente", "aldersopsparing", "pension"],
   },
-  "real-estate": { label: "Real estate", paletteIndex: 2, kinds: ["real_estate"] },
-  other: { label: "Other", paletteIndex: 7, kinds: [] },
+  "real-estate": { paletteIndex: 2, kinds: ["real_estate"] },
+  other: { paletteIndex: 7, kinds: [] },
 };
 
 export const overviewKindGroupOrder: readonly OverviewKindGroup[] = [
@@ -59,8 +57,9 @@ export function overviewKindGroup(reportingKind: string): OverviewKindGroup {
   return groupByKind.get(reportingKind) ?? "other";
 }
 
+/** The group's name in the active UI language. */
 export function overviewKindGroupLabel(group: OverviewKindGroup): string {
-  return groupDefinitions[group].label;
+  return i18n.t(`overview:groups.${group}`);
 }
 
 export function overviewKindGroupColor(group: OverviewKindGroup, palette: ChartPalette): string {

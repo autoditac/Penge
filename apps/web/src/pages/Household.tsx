@@ -7,6 +7,7 @@ import Button from "@mui/material/Button";
 import Tab from "@mui/material/Tab";
 import Tabs from "@mui/material/Tabs";
 import Stack from "@mui/material/Stack";
+import { useTranslation } from "react-i18next";
 
 import { useAccounts } from "../api/queries";
 import {
@@ -60,8 +61,9 @@ import {
   mapVendorReferenceStatus,
 } from "../household/adapters";
 import { flattenHouseholdCategories } from "../household/categories";
-import { isHouseholdClassificationCurrency } from "../household/money";
+import { formatHouseholdSourceAmount, isHouseholdClassificationCurrency } from "../household/money";
 import { householdReportViewData } from "../household/reporting";
+import { currentLanguage, i18n } from "../i18n";
 import { timeframeRange, timeframeToday } from "../timeframe";
 import type { TimeframeChoice } from "../timeframe";
 import { EmptyState, ErrorState, LoadingState, PageHeader, Panel } from "../components/primitives";
@@ -79,33 +81,31 @@ type ReconciliationLink = components["schemas"]["ReconciliationLink"];
 type SplitInput = components["schemas"]["Split-Input"];
 
 const householdTabs = [
-  { path: "/household/report", label: "Overview" },
-  { path: "/household", label: "Transactions" },
-  { path: "/household/categories", label: "Categories" },
-  { path: "/household/merchants", label: "Merchants" },
-  { path: "/household/rules", label: "Rules" },
+  { path: "/household/report", label: "overview" },
+  { path: "/household", label: "transactions" },
+  { path: "/household/categories", label: "categories" },
+  { path: "/household/merchants", label: "merchants" },
+  { path: "/household/rules", label: "rules" },
 ] as const;
 
 export function HouseholdPage(): React.JSX.Element {
   const location = useLocation();
   const navigate = useNavigate();
+  const { t } = useTranslation("household");
   const selectedTab =
     householdTabs.find(({ path }) => path === location.pathname)?.path ?? "/household/report";
   return (
     <>
-      <PageHeader
-        title="Household income and expenses"
-        description="Review actual household income, expenses, classifications and source coverage."
-      />
+      <PageHeader title={t("page.title")} description={t("page.description")} />
       <Tabs
         value={selectedTab}
         onChange={(_event, value: string) => navigate(value)}
         variant="scrollable"
         scrollButtons="auto"
-        aria-label="Household spending surfaces"
+        aria-label={t("page.tabsLabel")}
       >
         {householdTabs.map(({ path, label }) => (
-          <Tab key={path} value={path} label={label} sx={{ minHeight: 48 }} />
+          <Tab key={path} value={path} label={t(`tabs.${label}`)} sx={{ minHeight: 48 }} />
         ))}
       </Tabs>
       {selectedTab === "/household/categories" ? (
@@ -124,6 +124,7 @@ export function HouseholdPage(): React.JSX.Element {
 }
 
 function HouseholdDashboardPage(): React.JSX.Element {
+  const { t } = useTranslation("household");
   const accounts = useAccounts();
   const categoriesQuery = useHouseholdCategories();
   const [filters, setFilters] = useState<HouseholdFilters>(() => initialHouseholdFilters());
@@ -147,12 +148,12 @@ function HouseholdDashboardPage(): React.JSX.Element {
     report.isPending ||
     categoryReport.isPending
   ) {
-    return <LoadingState label="household income and expense report" />;
+    return <LoadingState label={t("labels.report")} />;
   }
   if (queryError !== null) {
     return (
       <ErrorState
-        label="household income and expense report"
+        label={t("labels.report")}
         error={queryError}
         onRetry={() => {
           void accounts.refetch();
@@ -171,8 +172,8 @@ function HouseholdDashboardPage(): React.JSX.Element {
   ) {
     return (
       <ErrorState
-        label="household income and expense report"
-        error={new Error("Household report data was not returned.")}
+        label={t("labels.report")}
+        error={new Error(t("errors.reportMissing"))}
         onRetry={() => {
           void accounts.refetch();
           void categoriesQuery.refetch();
@@ -251,18 +252,19 @@ function initialHouseholdFilters(): HouseholdFilters {
 }
 
 function HouseholdCategoriesPage(): React.JSX.Element {
+  const { t } = useTranslation("household");
   const categories = useHouseholdCategories();
   const saveCategory = useSaveHouseholdCategory();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const notify = useNotify();
 
   if (categories.isPending) {
-    return <LoadingState label="household categories" />;
+    return <LoadingState label={t("labels.categories")} />;
   }
   if (categories.isError) {
     return (
       <ErrorState
-        label="household categories"
+        label={t("labels.categories")}
         error={categories.error}
         onRetry={() => void categories.refetch()}
       />
@@ -289,7 +291,7 @@ function HouseholdCategoriesPage(): React.JSX.Element {
         saveCategory.mutate(
           { id: categoryId, body },
           {
-            onSuccess: () => notify("Household category saved.", "success"),
+            onSuccess: () => notify(t("notify.categorySaved"), "success"),
             onError: (error) => notify(error.message, "error"),
           },
         );
@@ -299,6 +301,7 @@ function HouseholdCategoriesPage(): React.JSX.Element {
 }
 
 function HouseholdMerchantsPage(): React.JSX.Element {
+  const { t } = useTranslation("household");
   const merchantResponse = useHouseholdMerchants();
   const aliasResponse = useHouseholdAliases();
   const saveMerchant = useSaveHouseholdMerchant();
@@ -310,13 +313,13 @@ function HouseholdMerchantsPage(): React.JSX.Element {
   const notify = useNotify();
 
   if (merchantResponse.isPending || aliasResponse.isPending) {
-    return <LoadingState label="household merchant identities" />;
+    return <LoadingState label={t("labels.merchants")} />;
   }
   const error = merchantResponse.error ?? aliasResponse.error;
   if (error !== null) {
     return (
       <ErrorState
-        label="household merchant identities"
+        label={t("labels.merchants")}
         error={error}
         onRetry={() => {
           void merchantResponse.refetch();
@@ -328,8 +331,8 @@ function HouseholdMerchantsPage(): React.JSX.Element {
   if (merchantResponse.data === undefined || aliasResponse.data === undefined) {
     return (
       <ErrorState
-        label="household merchant identities"
-        error={new Error("Household merchant data was not returned.")}
+        label={t("labels.merchants")}
+        error={new Error(t("errors.merchantsMissing"))}
         onRetry={() => {
           void merchantResponse.refetch();
           void aliasResponse.refetch();
@@ -366,7 +369,7 @@ function HouseholdMerchantsPage(): React.JSX.Element {
       onSelectReference={(candidate) => {
         const merchant = merchantRows.find(({ id }) => id === selectedId);
         if (merchant === undefined) {
-          notify("Select a household merchant before linking a public reference.", "error");
+          notify(t("notify.selectMerchantBeforeLink"), "error");
           return;
         }
         saveMerchant.mutate(
@@ -384,7 +387,7 @@ function HouseholdMerchantsPage(): React.JSX.Element {
             },
           },
           {
-            onSuccess: () => notify("Public reference provenance linked.", "success"),
+            onSuccess: () => notify(t("notify.referenceLinked"), "success"),
             onError: (mutationError) => notify(mutationError.message, "error"),
           },
         );
@@ -404,7 +407,7 @@ function HouseholdMerchantsPage(): React.JSX.Element {
           {
             onSuccess: (merchant) => {
               setSelectedId(merchant.id);
-              notify("Household merchant created.", "success");
+              notify(t("notify.merchantCreated"), "success");
             },
             onError: (mutationError) => notify(mutationError.message, "error"),
           },
@@ -413,7 +416,7 @@ function HouseholdMerchantsPage(): React.JSX.Element {
       onSaveMerchant={(merchantId, expectedRevision, update) => {
         const merchant = merchantRows.find(({ id }) => id === merchantId);
         if (merchant === undefined) {
-          notify("The selected merchant is no longer available. Reload before saving.", "error");
+          notify(t("notify.merchantGoneBeforeSave"), "error");
           return;
         }
         saveMerchant.mutate(
@@ -431,7 +434,7 @@ function HouseholdMerchantsPage(): React.JSX.Element {
             },
           },
           {
-            onSuccess: () => notify("Household merchant identity saved.", "success"),
+            onSuccess: () => notify(t("notify.merchantSaved"), "success"),
             onError: (mutationError) => notify(mutationError.message, "error"),
           },
         );
@@ -439,7 +442,7 @@ function HouseholdMerchantsPage(): React.JSX.Element {
       onArchiveMerchant={(merchantId, expectedRevision) => {
         const merchant = merchantRows.find(({ id }) => id === merchantId);
         if (merchant === undefined) {
-          notify("The selected merchant is no longer available. Reload before archiving.", "error");
+          notify(t("notify.merchantGoneBeforeArchive"), "error");
           return;
         }
         saveMerchant.mutate(
@@ -457,7 +460,7 @@ function HouseholdMerchantsPage(): React.JSX.Element {
             },
           },
           {
-            onSuccess: () => notify("Household merchant archived.", "success"),
+            onSuccess: () => notify(t("notify.merchantArchived"), "success"),
             onError: (mutationError) => notify(mutationError.message, "error"),
           },
         );
@@ -475,7 +478,7 @@ function HouseholdMerchantsPage(): React.JSX.Element {
             },
           },
           {
-            onSuccess: () => notify("Normalized household provider alias saved.", "success"),
+            onSuccess: () => notify(t("notify.aliasSaved"), "success"),
             onError: (mutationError) => notify(mutationError.message, "error"),
           },
         );
@@ -485,6 +488,7 @@ function HouseholdMerchantsPage(): React.JSX.Element {
 }
 
 function HouseholdRulesPage(): React.JSX.Element {
+  const { t } = useTranslation("household");
   const ruleResponse = useHouseholdRules();
   const merchantResponse = useHouseholdMerchants();
   const categoryResponse = useHouseholdCategories();
@@ -498,12 +502,12 @@ function HouseholdRulesPage(): React.JSX.Element {
   const initialError =
     ruleResponse.error ?? merchantResponse.error ?? categoryResponse.error ?? null;
   if (ruleResponse.isPending || merchantResponse.isPending || categoryResponse.isPending) {
-    return <LoadingState label="household rules" />;
+    return <LoadingState label={t("labels.rules")} />;
   }
   if (initialError !== null) {
     return (
       <ErrorState
-        label="household rules"
+        label={t("labels.rules")}
         error={initialError}
         onRetry={() => {
           void ruleResponse.refetch();
@@ -520,8 +524,8 @@ function HouseholdRulesPage(): React.JSX.Element {
   ) {
     return (
       <ErrorState
-        label="household rules"
-        error={new Error("Household rule data was not returned.")}
+        label={t("labels.rules")}
+        error={new Error(t("errors.rulesMissing"))}
         onRetry={() => {
           void ruleResponse.refetch();
           void merchantResponse.refetch();
@@ -551,21 +555,25 @@ function HouseholdRulesPage(): React.JSX.Element {
             transactionId: candidate.transaction_id,
             date: candidate.source_ts.slice(0, 10),
             description:
-              candidate.source_counterparty ?? candidate.normalized_counterparty ?? "Bank movement",
+              candidate.source_counterparty ??
+              candidate.normalized_counterparty ??
+              t("preview.bankMovement"),
             currentCategory: null,
             proposedCategory:
               rawRule?.category_id === null || rawRule?.category_id === undefined
                 ? null
-                : (categoryPaths.get(rawRule.category_id) ?? "Archived category"),
+                : (categoryPaths.get(rawRule.category_id) ?? t("archivedCategory")),
             outcome: "will_change" as const,
             reason: [
-              `Source revision ${candidate.expected_revision}`,
-              `provider ${candidate.provider}`,
-              `kind ${candidate.source_kind}`,
-              `${candidate.source_amount} ${candidate.source_currency}`,
+              t("preview.sourceRevision", { revision: candidate.expected_revision }),
+              t("preview.provider", { provider: candidate.provider }),
+              t("preview.kind", { kind: candidate.source_kind }),
+              currentLanguage() === "de"
+                ? formatHouseholdSourceAmount(candidate.source_amount, candidate.source_currency)
+                : `${candidate.source_amount} ${candidate.source_currency}`,
               candidate.alias_revision === null
-                ? "no alias snapshot"
-                : `alias revision ${candidate.alias_revision}`,
+                ? t("preview.noAliasSnapshot")
+                : t("preview.aliasRevision", { revision: candidate.alias_revision }),
             ].join(" · "),
           })),
         };
@@ -584,8 +592,7 @@ function HouseholdRulesPage(): React.JSX.Element {
           controlRule.mutate(
             { ruleId, body: { disabled: true, expected_version: expectedVersion } },
             {
-              onSuccess: () =>
-                notify("Rule disabled. Manual classifications were not changed.", "success"),
+              onSuccess: () => notify(t("notify.ruleDisabled"), "success"),
               onError: (error) => notify(error.message, "error"),
             },
           );
@@ -594,24 +601,21 @@ function HouseholdRulesPage(): React.JSX.Element {
           createPreview.mutate(ruleId, {
             onSuccess: (created) => {
               setPreviewId(created.id);
-              notify(
-                "Persisted historical preview created; no transactions were changed.",
-                "success",
-              );
+              notify(t("notify.previewCreated"), "success");
             },
             onError: (error) => notify(error.message, "error"),
           });
         }}
         onApplyPreview={(id) => {
           applyPreview.mutate(id, {
-            onSuccess: () => notify("Approved historical preview applied.", "success"),
+            onSuccess: () => notify(t("notify.previewApplied"), "success"),
             onError: (error) => notify(error.message, "error"),
           });
         }}
       />
       {previewId !== null && previewQuery.isError ? (
         <ErrorState
-          label="persisted historical preview"
+          label={t("labels.preview")}
           error={previewQuery.error}
           onRetry={() => void previewQuery.refetch()}
         />
@@ -621,6 +625,7 @@ function HouseholdRulesPage(): React.JSX.Element {
 }
 
 function HouseholdReviewPage(): React.JSX.Element {
+  const { t } = useTranslation(["household", "common"]);
   const navigate = useNavigate();
   const [search, setSearch] = useState("");
   const [selectedTransactionId, setSelectedTransactionId] = useState<string | null>(null);
@@ -653,12 +658,12 @@ function HouseholdReviewPage(): React.JSX.Element {
   const loading = requiredQueries.some((query) => query.isPending);
   const error = requiredQueries.find((query) => query.isError)?.error ?? null;
   if (loading) {
-    return <LoadingState label="household transaction review" />;
+    return <LoadingState label={t("labels.review")} />;
   }
   if (error !== null) {
     return (
       <ErrorState
-        label="household transaction review"
+        label={t("labels.review")}
         error={error}
         onRetry={() => {
           for (const query of requiredQueries) {
@@ -680,8 +685,8 @@ function HouseholdReviewPage(): React.JSX.Element {
   ) {
     return (
       <ErrorState
-        label="household transaction review"
-        error={new Error("Household transaction review data was not returned.")}
+        label={t("labels.review")}
+        error={new Error(t("errors.reviewMissing"))}
         onRetry={() => {
           for (const query of requiredQueries) {
             void query.refetch();
@@ -723,7 +728,7 @@ function HouseholdReviewPage(): React.JSX.Element {
     },
   ): ClassificationWrite {
     if (selectedRow === undefined) {
-      throw new Error("The selected household transaction is not loaded.");
+      throw new Error(t("errors.selectedTransactionNotLoaded"));
     }
     const current = selectedRow.classification;
     return {
@@ -758,7 +763,7 @@ function HouseholdReviewPage(): React.JSX.Element {
         ? [{ category_id: input.categoryId, amount: detail.transaction.amount }]
         : [];
     if (input.categoryId !== null && category === undefined) {
-      notify("The selected category is no longer available. Reload before saving.", "error");
+      notify(t("notify.categoryGoneBeforeSave"), "error");
       return;
     }
     correct.mutate(
@@ -770,7 +775,7 @@ function HouseholdReviewPage(): React.JSX.Element {
         }),
       },
       {
-        onSuccess: () => notify("Transaction correction saved.", "success"),
+        onSuccess: () => notify(t("notify.correctionSaved"), "success"),
         onError: (mutationError) => notify(mutationError.message, "error"),
       },
     );
@@ -792,7 +797,7 @@ function HouseholdReviewPage(): React.JSX.Element {
         ),
       },
       {
-        onSuccess: () => notify("Transaction allocations saved.", "success"),
+        onSuccess: () => notify(t("notify.allocationsSaved"), "success"),
         onError: (mutationError) => notify(mutationError.message, "error"),
       },
     );
@@ -822,7 +827,7 @@ function HouseholdReviewPage(): React.JSX.Element {
         ),
       },
       {
-        onSuccess: () => notify("PayPal details linked to the bank movement.", "success"),
+        onSuccess: () => notify(t("notify.paymentDetailsLinked"), "success"),
         onError: (mutationError) => notify(mutationError.message, "error"),
       },
     );
@@ -831,7 +836,7 @@ function HouseholdReviewPage(): React.JSX.Element {
   function undoOverride(): void {
     const latest = auditQuery.data?.[0];
     if (detail === null || latest === undefined || selectedRow?.classification === null) {
-      notify("No correction history is available to undo. Reload transaction history.", "warning");
+      notify(t("notify.nothingToUndo"), "warning");
       return;
     }
     undo.mutate(
@@ -843,8 +848,7 @@ function HouseholdReviewPage(): React.JSX.Element {
         },
       },
       {
-        onSuccess: () =>
-          notify("The previous classification was restored as a new manual revision.", "success"),
+        onSuccess: () => notify(t("notify.undone"), "success"),
         onError: (mutationError) => notify(mutationError.message, "error"),
       },
     );
@@ -853,14 +857,13 @@ function HouseholdReviewPage(): React.JSX.Element {
   function disableCurrentRule(ruleId: string): void {
     const rule = ruleRows.find((candidate) => candidate.id === ruleId);
     if (rule === undefined) {
-      notify("The current rule is no longer available. Reload before changing it.", "error");
+      notify(t("notify.ruleGone"), "error");
       return;
     }
     controlRule.mutate(
       { ruleId, body: { disabled: true, expected_version: rule.version } },
       {
-        onSuccess: () =>
-          notify("Rule disabled. Manual classifications were not changed.", "success"),
+        onSuccess: () => notify(t("notify.ruleDisabled"), "success"),
         onError: (mutationError) => notify(mutationError.message, "error"),
       },
     );
@@ -868,7 +871,7 @@ function HouseholdReviewPage(): React.JSX.Element {
 
   return (
     <Stack spacing={2}>
-      <Panel title="Review bank transactions">
+      <Panel title={t("review.panelTitle")}>
         <TransactionReviewList
           transactions={reviewRows}
           categories={categoryTree}
@@ -892,17 +895,19 @@ function HouseholdReviewPage(): React.JSX.Element {
       </Panel>
       {transactions.isFetchNextPageError ? (
         <Alert severity="error">
-          More transactions could not be loaded: {transactions.error.message}
-          <Button onClick={() => void transactions.fetchNextPage()}>Retry</Button>
+          {t("review.loadMoreFailed", { message: transactions.error.message })}
+          <Button onClick={() => void transactions.fetchNextPage()}>
+            {t("common:actions.retry")}
+          </Button>
         </Alert>
       ) : null}
       {selectedTransactionId !== null ? (
-        <Panel title="Selected transaction">
+        <Panel title={t("review.selectedTitle")}>
           {detailQuery.isPending ? (
-            <LoadingState label="selected transaction" />
+            <LoadingState label={t("labels.selectedTransaction")} />
           ) : detailError !== null ? (
             <ErrorState
-              label="selected transaction"
+              label={t("labels.selectedTransaction")}
               error={detailError}
               onRetry={() => {
                 void detailQuery.refetch();
@@ -910,7 +915,7 @@ function HouseholdReviewPage(): React.JSX.Element {
               }}
             />
           ) : detail === null ? (
-            <EmptyState label="selected transaction detail" />
+            <EmptyState label={t("labels.selectedTransactionDetail")} />
           ) : (
             <TransactionDetailPanel
               key={`${detail.transaction.id}:${detail.classificationRevision}`}
@@ -955,15 +960,12 @@ function bulkAssignTransactions({
 }): void {
   const category = flattenHouseholdCategories(categories).find(({ id }) => id === categoryId);
   if (category === undefined || category.archived) {
-    notify("Choose an active category before applying the bulk correction.", "error");
+    notify(i18n.t("household:notify.bulkNeedsActiveCategory"), "error");
     return;
   }
   const selectedRows = ids.map((id) => rows.find((row) => row.transaction_id === id));
   if (!selectedRows.every((row) => row !== undefined)) {
-    notify(
-      "Some selected transactions are no longer loaded. Refresh the list before retrying.",
-      "error",
-    );
+    notify(i18n.t("household:notify.bulkRowsMissing"), "error");
     return;
   }
   const writes = selectedRows.map((row) => {
@@ -993,16 +995,12 @@ function bulkAssignTransactions({
     };
   });
   if (!writes.every((write) => write !== null)) {
-    notify(
-      "The selected category and transaction signs are incompatible. Nothing was changed.",
-      "error",
-    );
+    notify(i18n.t("household:notify.bulkSignMismatch"), "error");
     return;
   }
 
   bulkCorrect.mutate(writes, {
-    onSuccess: (saved) =>
-      notify(`${saved} transaction correction${saved === 1 ? "" : "s"} saved.`, "success"),
+    onSuccess: (saved) => notify(i18n.t("household:notify.bulkSaved", { count: saved }), "success"),
     onError: (error) => notify(error.message, "error"),
   });
 }

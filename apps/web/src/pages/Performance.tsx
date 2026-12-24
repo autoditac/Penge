@@ -8,7 +8,9 @@
  */
 
 import { useMemo, useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
 
+import { accountKindLabel, assetClassLabel } from "../accountKinds";
 import { requireCompleteTotals } from "../api/client";
 import {
   useAccounts,
@@ -37,6 +39,8 @@ import {
 import { TimeframeSelector } from "../components/TimeframeSelector";
 import { liquidKinds, targetWeightsByKind } from "../config/targets";
 import { useDisplayCurrency } from "../displayCurrency";
+import { currentLanguage } from "../i18n";
+import { dateTimeFormat, displayIsoDate, numberFormat } from "../i18n/format";
 import { formatCompact, formatMoney, formatShare, isoDaysAgo, parseDecimal } from "../money";
 import type { Currency } from "../money";
 import { chartPalette, chartTextColor } from "../theme";
@@ -70,6 +74,36 @@ const timeframePresets: readonly TimeframePreset[] = [
   "all",
 ];
 
+// English keeps its established axis and tooltip number styles ("12.5%",
+// "104.25") byte-identical; German uses the locale's own ("12,5 %", "104,25").
+function formatPercentAxis(value: number, digits: 0 | 1): string {
+  if (currentLanguage() === "de") {
+    return numberFormat({
+      style: "percent",
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    }).format(value);
+  }
+  return digits === 0 ? `${Math.round(value * 100)}%` : `${(value * 100).toFixed(1)}%`;
+}
+
+function formatIndexValue(value: number): string {
+  if (currentLanguage() === "de") {
+    return numberFormat({ minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
+  }
+  return value.toFixed(2);
+}
+
+/** A YYYY-MM month as shown on the savings chart ("2026-03" / "03/2026"). */
+function displayMonth(month: string): string {
+  if (currentLanguage() !== "de") {
+    return month;
+  }
+  return dateTimeFormat({ month: "2-digit", year: "numeric", timeZone: "UTC" }).format(
+    new Date(`${month}-01T00:00:00Z`),
+  );
+}
+
 /** Series request bounded by the selected timeframe. */
 function timeframeParams(timeframe: Timeframe): {
   readonly since: string;
@@ -83,20 +117,18 @@ export function PerformancePage(): React.JSX.Element {
   const [timeframe, setTimeframe] = useState<Timeframe>(() =>
     presetTimeframe("last-12-months", timeframeToday()),
   );
+  const { t } = useTranslation("performance");
 
   return (
     <>
-      <PageHeader
-        title="Performance"
-        description="Net-worth development, time- and money-weighted returns, benchmark comparison, savings rate, and fee drag from the analytics marts (ADR-0039)."
-      />
+      <PageHeader title={t("title")} description={t("description")} />
       <KpiHeader />
-      <section aria-label="Timeframe">
+      <section aria-label={t("timeframeSection")}>
         <TimeframeSelector
           value={timeframe}
           presets={timeframePresets}
           onChange={setTimeframe}
-          ariaLabel="Performance timeframe"
+          ariaLabel={t("timeframeLabel")}
         />
       </section>
       <TrendSection timeframe={timeframe} />
@@ -118,14 +150,15 @@ function KpiHeader(): React.JSX.Element {
   );
   const netWorth = useNetWorthTotal(params);
   const allocation = useAllocation("kind");
+  const { t } = useTranslation("performance");
 
   if (netWorth.isPending || allocation.isPending) {
-    return <LoadingState label="key figures" />;
+    return <LoadingState label={t("kpi.loadLabel")} />;
   }
   if (netWorth.isError) {
     return (
       <ErrorState
-        label="key figures"
+        label={t("kpi.loadLabel")}
         error={netWorth.error}
         onRetry={() => {
           void netWorth.refetch();
@@ -136,7 +169,7 @@ function KpiHeader(): React.JSX.Element {
   if (allocation.isError) {
     return (
       <ErrorState
-        label="key figures"
+        label={t("kpi.loadLabel")}
         error={allocation.error}
         onRetry={() => {
           void allocation.refetch();
@@ -155,21 +188,21 @@ function KpiHeader(): React.JSX.Element {
   const momChange = monthOverMonthChange(netWorthChartSeries(points, currency));
 
   return (
-    <section aria-label="Key figures">
-      <KpiCard label="Net worth" tone="good">
+    <section aria-label={t("kpi.section")}>
+      <KpiCard label={t("kpi.netWorth")} tone="good">
         {formatMoney(latestBalance, currency)}
       </KpiCard>
       <KpiCard
-        label="Month over month"
+        label={t("kpi.monthOverMonth")}
         tone={momChange !== null && momChange < 0 ? "watch" : "good"}
-        detail={`vs. previous month end, ${currency}`}
+        detail={t("kpi.monthOverMonthDetail", { currency })}
       >
         {formatShare(momChange)}
       </KpiCard>
       <KpiCard
-        label="Liquid share"
+        label={t("kpi.liquidShare")}
         tone={liquid !== null && liquid < 0.1 ? "watch" : "info"}
-        detail={`checking + savings + investment, of ${currency}-converted balances`}
+        detail={t("kpi.liquidShareDetail", { currency })}
       >
         {formatShare(liquid)}
       </KpiCard>
@@ -184,14 +217,15 @@ function TrendSection({ timeframe }: { readonly timeframe: Timeframe }): React.J
     [timeframe, currency],
   );
   const netWorth = useNetWorthTotal(params);
+  const { t } = useTranslation("performance");
 
   if (netWorth.isPending) {
-    return <LoadingState label="net-worth history" />;
+    return <LoadingState label={t("trend.loadLabel")} />;
   }
   if (netWorth.isError) {
     return (
       <ErrorState
-        label="net-worth history"
+        label={t("trend.loadLabel")}
         error={netWorth.error}
         onRetry={() => {
           void netWorth.refetch();
@@ -200,7 +234,7 @@ function TrendSection({ timeframe }: { readonly timeframe: Timeframe }): React.J
     );
   }
   if (netWorth.data.points.length === 0) {
-    return <EmptyState label="net-worth history" />;
+    return <EmptyState label={t("trend.loadLabel")} />;
   }
 
   // Incomplete days stay in both panels as gaps rather than being bridged.
@@ -237,7 +271,7 @@ function TrendSection({ timeframe }: { readonly timeframe: Timeframe }): React.J
         splitNumber: 3,
         axisLabel: {
           color: textColor,
-          formatter: (value: number) => `${(value * 100).toFixed(1)}%`,
+          formatter: (value: number) => formatPercentAxis(value, 1),
         },
         splitLine: { show: false },
       },
@@ -248,7 +282,7 @@ function TrendSection({ timeframe }: { readonly timeframe: Timeframe }): React.J
     ],
     series: [
       {
-        name: `Net worth (${currency})`,
+        name: t("trend.netWorthSeries", { currency }),
         type: "line",
         xAxisIndex: 0,
         yAxisIndex: 0,
@@ -262,7 +296,7 @@ function TrendSection({ timeframe }: { readonly timeframe: Timeframe }): React.J
         },
       },
       {
-        name: `Drawdown (${currency})`,
+        name: t("trend.drawdownSeries", { currency }),
         type: "line",
         xAxisIndex: 1,
         yAxisIndex: 1,
@@ -281,25 +315,21 @@ function TrendSection({ timeframe }: { readonly timeframe: Timeframe }): React.J
 
   return (
     <Panel
-      eyebrow={`Trend — ${describeTimeframe(timeframe)}`}
-      title="Net-worth development"
+      eyebrow={t("trend.eyebrow", { timeframe: describeTimeframe(timeframe) })}
+      title={t("trend.title")}
       actions={
         <div className="panelActions">
           <KpiCard
-            label="Max drawdown"
+            label={t("trend.maxDrawdown")}
             tone={deepest !== null && deepest < -0.1 ? "watch" : "info"}
-            detail={`${currency} series, from running peak`}
+            detail={t("trend.maxDrawdownDetail", { currency })}
           >
             {formatShare(deepest)}
           </KpiCard>
         </div>
       }
     >
-      <EChart
-        option={option}
-        height={460}
-        ariaLabel={`Zoomable net worth trend in ${currency} with drawdown shading`}
-      />
+      <EChart option={option} height={460} ariaLabel={t("trend.chartLabel", { currency })} />
     </Panel>
   );
 }
@@ -310,14 +340,15 @@ function SavingsRateSection(): React.JSX.Element {
   const currency = useDisplayCurrency();
   const params = useMemo(() => ({ since: isoDaysAgo(730), limit: 10000 }), []);
   const cashflow = useCashflowDaily(params);
+  const { t } = useTranslation("performance");
 
   if (cashflow.isPending) {
-    return <LoadingState label="cashflow" />;
+    return <LoadingState label={t("savings.loadLabel")} />;
   }
   if (cashflow.isError) {
     return (
       <ErrorState
-        label="cashflow"
+        label={t("savings.loadLabel")}
         error={cashflow.error}
         onRetry={() => {
           void cashflow.refetch();
@@ -328,7 +359,7 @@ function SavingsRateSection(): React.JSX.Element {
 
   const months = monthlyCashflow(cashflow.data.points, currency);
   if (months.length === 0) {
-    return <EmptyState label="cashflow" />;
+    return <EmptyState label={t("savings.loadLabel")} />;
   }
 
   const rates = savingsRateSeries(months, savingsRateWindowMonths);
@@ -343,7 +374,7 @@ function SavingsRateSection(): React.JSX.Element {
     xAxis: {
       type: "category",
       data: months.map((month) => month.month),
-      axisLabel: { color: textColor },
+      axisLabel: { color: textColor, formatter: (value: string) => displayMonth(value) },
     },
     yAxis: [
       {
@@ -355,20 +386,24 @@ function SavingsRateSection(): React.JSX.Element {
         type: "value",
         axisLabel: {
           color: textColor,
-          formatter: (value: number) => `${Math.round(value * 100)}%`,
+          formatter: (value: number) => formatPercentAxis(value, 0),
         },
         splitLine: { show: false },
       },
     ],
     series: [
-      { name: `Inflow (${currency})`, type: "bar", data: months.map((month) => month.inflow) },
       {
-        name: `Outflow (${currency})`,
+        name: t("savings.inflowSeries", { currency }),
+        type: "bar",
+        data: months.map((month) => month.inflow),
+      },
+      {
+        name: t("savings.outflowSeries", { currency }),
         type: "bar",
         data: months.map((month) => (month.outflow === null ? null : -month.outflow)),
       },
       {
-        name: `Savings rate (${savingsRateWindowMonths}M rolling)`,
+        name: t("savings.rateSeries", { months: savingsRateWindowMonths }),
         type: "line",
         yAxisIndex: 1,
         showSymbol: false,
@@ -381,29 +416,22 @@ function SavingsRateSection(): React.JSX.Element {
 
   return (
     <Panel
-      eyebrow="Savings rate — last 24 months"
-      title={`Monthly in/out and rolling savings rate (${currency})`}
+      eyebrow={t("savings.eyebrow")}
+      title={t("savings.title", { currency })}
       actions={
         latestRate !== undefined ? (
           <KpiCard
-            label={`Rate ${latestRate.month}`}
+            label={t("savings.latestRate", { month: displayMonth(latestRate.month) })}
             tone={latestRate.rate !== null && latestRate.rate < 0 ? "watch" : "good"}
-            detail={`${savingsRateWindowMonths}-month rolling window`}
+            detail={t("savings.latestRateDetail", { months: savingsRateWindowMonths })}
           >
             {formatShare(latestRate.rate)}
           </KpiCard>
         ) : null
       }
     >
-      <EChart
-        option={option}
-        height={300}
-        ariaLabel={`Monthly cashflow bars and rolling savings rate in ${currency}`}
-      />
-      <p className="footnote">
-        Months with a flow that has no {currency} conversion are left blank, and the rolling rate is
-        unavailable for windows that include them.
-      </p>
+      <EChart option={option} height={300} ariaLabel={t("savings.chartLabel", { currency })} />
+      <p className="footnote">{t("savings.footnote", { currency })}</p>
     </Panel>
   );
 }
@@ -413,14 +441,15 @@ function DriftSection({ timeframe }: { readonly timeframe: Timeframe }): React.J
   const params = useMemo(() => timeframeParams(timeframe), [timeframe]);
   const netWorth = useAllNetWorthByAccount(params);
   const accounts = useAccounts();
+  const { t } = useTranslation("performance");
 
   if (netWorth.isPending || accounts.isPending) {
-    return <LoadingState label="allocation history" />;
+    return <LoadingState label={t("drift.loadLabel")} />;
   }
   if (netWorth.isError) {
     return (
       <ErrorState
-        label="allocation history"
+        label={t("drift.loadLabel")}
         error={netWorth.error}
         onRetry={() => {
           void netWorth.refetch();
@@ -431,7 +460,7 @@ function DriftSection({ timeframe }: { readonly timeframe: Timeframe }): React.J
   if (accounts.isError) {
     return (
       <ErrorState
-        label="allocation history"
+        label={t("drift.loadLabel")}
         error={accounts.error}
         onRetry={() => {
           void accounts.refetch();
@@ -440,7 +469,7 @@ function DriftSection({ timeframe }: { readonly timeframe: Timeframe }): React.J
     );
   }
   if (netWorth.data.points.length === 0) {
-    return <EmptyState label="allocation history" />;
+    return <EmptyState label={t("drift.loadLabel")} />;
   }
 
   const history = kindWeightHistory(netWorth.data.points, accounts.data, currency);
@@ -460,17 +489,17 @@ function DriftSection({ timeframe }: { readonly timeframe: Timeframe }): React.J
       type: "category",
       boundaryGap: false,
       data: [...history.dates],
-      axisLabel: { color: textColor },
+      axisLabel: { color: textColor, formatter: (value: string) => displayIsoDate(value) },
     },
     yAxis: {
       type: "value",
       min: 0,
       max: 1,
-      axisLabel: { color: textColor, formatter: (value: number) => `${Math.round(value * 100)}%` },
+      axisLabel: { color: textColor, formatter: (value: number) => formatPercentAxis(value, 0) },
       splitLine: { lineStyle: { opacity: 0.15 } },
     },
     series: history.kinds.map((kind, index) => ({
-      name: kind,
+      name: accountKindLabel(kind),
       type: "line",
       stack: "weights",
       showSymbol: false,
@@ -483,34 +512,30 @@ function DriftSection({ timeframe }: { readonly timeframe: Timeframe }): React.J
 
   return (
     <Panel
-      eyebrow={`Allocation drift — ${describeTimeframe(timeframe)}, ${currency}`}
-      title="Asset-class weights over time"
+      eyebrow={t("drift.eyebrow", { timeframe: describeTimeframe(timeframe), currency })}
+      title={t("drift.title")}
     >
-      <EChart
-        option={option}
-        height={260}
-        ariaLabel={`Asset-class weights over time, ${currency}`}
-      />
+      <EChart option={option} height={260} ariaLabel={t("drift.chartLabel", { currency })} />
       <TableScroll>
         <table className="dataTable">
           <thead>
             <tr>
-              <th scope="col">Asset kind</th>
+              <th scope="col">{t("drift.kindColumn")}</th>
               <th scope="col" className="num">
-                Current
+                {t("drift.currentColumn")}
               </th>
               <th scope="col" className="num">
-                Target
+                {t("drift.targetColumn")}
               </th>
               <th scope="col" className="num">
-                Drift
+                {t("drift.driftColumn")}
               </th>
             </tr>
           </thead>
           <tbody>
             {drift.map((entry) => (
               <tr key={entry.kind}>
-                <td>{entry.kind}</td>
+                <td>{accountKindLabel(entry.kind)}</td>
                 <td className="num">{formatShare(entry.current)}</td>
                 <td className="num">{formatShare(entry.target)}</td>
                 <td className="num">{formatShare(entry.drift)}</td>
@@ -520,8 +545,7 @@ function DriftSection({ timeframe }: { readonly timeframe: Timeframe }): React.J
         </table>
       </TableScroll>
       <p className="footnote">
-        Targets are documented planning defaults (<code>src/config/targets.ts</code>), not a
-        persisted household setting yet.
+        <Trans ns="performance" i18nKey="drift.footnote" components={{ code: <code /> }} />
       </p>
     </Panel>
   );
@@ -535,20 +559,21 @@ function DrilldownSection({ timeframe }: { readonly timeframe: Timeframe }): Rea
   const params = useMemo(() => timeframeParams(timeframe), [timeframe]);
   const netWorth = useAllNetWorthByAccount(params);
   const accounts = useAccounts();
+  const { t } = useTranslation("performance");
 
   return (
     <Panel
-      eyebrow={`Drill-down — ${describeTimeframe(timeframe)}, ${currency}`}
-      title="Per-account and per-asset-class balances"
+      eyebrow={t("drilldown.eyebrow", { timeframe: describeTimeframe(timeframe), currency })}
+      title={t("drilldown.title")}
       actions={
         <SegmentedControl
           options={[
-            { value: "kind", label: "Asset class" },
-            { value: "account", label: "Accounts" },
+            { value: "kind", label: t("scope.kind") },
+            { value: "account", label: t("scope.account") },
           ]}
           value={mode}
           onChange={setMode}
-          ariaLabel="Drill-down dimension"
+          ariaLabel={t("drilldown.dimensionLabel")}
         />
       }
     >
@@ -568,13 +593,14 @@ function DrilldownBody({
   readonly accounts: ReturnType<typeof useAccounts>;
   readonly currency: Currency;
 }): React.JSX.Element {
+  const { t } = useTranslation("performance");
   if (netWorth.isPending || accounts.isPending) {
-    return <LoadingState label="account balances" />;
+    return <LoadingState label={t("drilldown.loadLabel")} />;
   }
   if (netWorth.isError) {
     return (
       <ErrorState
-        label="account balances"
+        label={t("drilldown.loadLabel")}
         error={netWorth.error}
         onRetry={() => {
           void netWorth.refetch();
@@ -585,7 +611,7 @@ function DrilldownBody({
   if (accounts.isError) {
     return (
       <ErrorState
-        label="account balances"
+        label={t("drilldown.loadLabel")}
         error={accounts.error}
         onRetry={() => {
           void accounts.refetch();
@@ -594,16 +620,18 @@ function DrilldownBody({
     );
   }
   if (netWorth.data.points.length === 0) {
-    return <EmptyState label="account balances" />;
+    return <EmptyState label={t("drilldown.loadLabel")} />;
   }
 
   const series: LabelledSeries[] =
     mode === "account"
       ? perAccountSeries(netWorth.data.points, accounts.data, currency)
       : perKindSeries(netWorth.data.points, accounts.data, currency);
+  const displayLabel = (label: string): string =>
+    mode === "kind" ? accountKindLabel(label) : label;
   const latestTotals = series
     .map((entry) => ({
-      label: entry.label,
+      label: displayLabel(entry.label),
       latest: entry.series[entry.series.length - 1]?.[1] ?? null,
     }))
     .sort((a, b) => (b.latest ?? 0) - (a.latest ?? 0));
@@ -622,7 +650,7 @@ function DrilldownBody({
       splitLine: { lineStyle: { opacity: 0.15 } },
     },
     series: series.map((entry) => ({
-      name: entry.label,
+      name: displayLabel(entry.label),
       type: "line",
       showSymbol: false,
       sampling: "lttb",
@@ -635,15 +663,20 @@ function DrilldownBody({
       <EChart
         option={option}
         height={260}
-        ariaLabel={`Balances over time by ${mode === "account" ? "account" : "asset class"}, ${currency}`}
+        ariaLabel={t(
+          mode === "account" ? "drilldown.chartLabelAccount" : "drilldown.chartLabelKind",
+          { currency },
+        )}
       />
       <TableScroll>
         <table className="dataTable">
           <thead>
             <tr>
-              <th scope="col">{mode === "account" ? "Account" : "Asset kind"}</th>
+              <th scope="col">
+                {t(mode === "account" ? "drilldown.accountColumn" : "drilldown.kindColumn")}
+              </th>
               <th scope="col" className="num">
-                Latest ({currency})
+                {t("drilldown.latestColumn", { currency })}
               </th>
             </tr>
           </thead>
@@ -683,21 +716,22 @@ function ReturnsSection({ timeframe }: { readonly timeframe: Timeframe }): React
   const accounts = useAccounts();
   const benchmarks = useBenchmarks();
   const benchmark = useBenchmarkDaily(benchmarkId, benchmarkParams);
+  const { t } = useTranslation("performance");
 
   return (
     <Panel
-      eyebrow={`Returns — ${describeTimeframe(timeframe)}, ${currency}`}
-      title="Time-weighted return (index, start = 100)"
+      eyebrow={t("returns.eyebrow", { timeframe: describeTimeframe(timeframe), currency })}
+      title={t("returns.title")}
       actions={
         <div className="panelActions">
           <SegmentedControl
             options={[
-              { value: "asset_class", label: "Asset class" },
-              { value: "account", label: "Accounts" },
+              { value: "asset_class", label: t("scope.kind") },
+              { value: "account", label: t("scope.account") },
             ]}
             value={scope}
             onChange={setScope}
-            ariaLabel="Returns scope"
+            ariaLabel={t("returns.scopeLabel")}
           />
           <BenchmarkPicker
             benchmarks={benchmarks.data ?? []}
@@ -715,14 +749,11 @@ function ReturnsSection({ timeframe }: { readonly timeframe: Timeframe }): React
         scope={scope}
         benchmark={benchmarkId !== null ? benchmark : null}
         benchmarkName={
-          benchmarks.data?.find((entry) => entry.instrument_id === benchmarkId)?.name ?? "Benchmark"
+          benchmarks.data?.find((entry) => entry.instrument_id === benchmarkId)?.name ??
+          t("returns.benchmarkFallback")
         }
       />
-      <p className="footnote">
-        TWR per ADR-0039: daily factors chain-linked, external flows removed at start-of-day.
-        Benchmark lines are price indexes in the instrument&apos;s native currency — growth shape
-        comparison only, currency effects are not removed.
-      </p>
+      <p className="footnote">{t("returns.footnote")}</p>
     </Panel>
   );
 }
@@ -736,19 +767,20 @@ function BenchmarkPicker({
   readonly selected: string | null;
   readonly onSelect: (id: string | null) => void;
 }): React.JSX.Element | null {
+  const { t } = useTranslation("performance");
   if (benchmarks.length === 0) {
     return null;
   }
   return (
     <label className="fieldLabel">
-      <span>Benchmark</span>
+      <span>{t("returns.benchmarkPicker")}</span>
       <select
         value={selected ?? ""}
         onChange={(event) => {
           onSelect(event.target.value === "" ? null : event.target.value);
         }}
       >
-        <option value="">none</option>
+        <option value="">{t("returns.noBenchmark")}</option>
         {benchmarks.map((entry) => (
           <option key={entry.instrument_id} value={entry.instrument_id}>
             {entry.name}
@@ -766,6 +798,7 @@ function HouseholdSummaryCards({
   readonly summary: ReturnType<typeof useReturnsSummary>;
   readonly currency: Currency;
 }): React.JSX.Element | null {
+  const { t } = useTranslation("performance");
   if (summary.isPending || summary.isError) {
     return null; // cards are an enhancement; the chart carries its own states
   }
@@ -776,18 +809,22 @@ function HouseholdSummaryCards({
   const leg = currency === "EUR" ? household.eur : household.dkk;
   const twr = parseDecimal(leg.cumulative_return);
   return (
-    <div aria-label="Household return summary">
+    <div aria-label={t("returns.summaryLabel")}>
       <KpiCard
-        label={`TWR (${currency})`}
+        label={t("returns.twr", { currency })}
         tone={twr !== null && twr < 0 ? "watch" : "good"}
-        detail={leg.error ?? `${String(household.days)} day window`}
+        detail={leg.error ?? t("returns.windowDays", { count: household.days })}
       >
         {formatShare(twr)}
       </KpiCard>
-      <KpiCard label="TWR annualized" tone="info" detail={`${currency}, windows ≥ 30 days only`}>
+      <KpiCard
+        label={t("returns.twrAnnualized")}
+        tone="info"
+        detail={t("returns.twrAnnualizedDetail", { currency })}
+      >
         {formatShare(leg.annualized_return)}
       </KpiCard>
-      <KpiCard label="MWR / XIRR" tone="info" detail={`${currency}, money-weighted, annualized`}>
+      <KpiCard label={t("returns.mwr")} tone="info" detail={t("returns.mwrDetail", { currency })}>
         {formatShare(leg.mwr_annualized)}
       </KpiCard>
     </div>
@@ -809,13 +846,14 @@ function ReturnsChart({
   readonly benchmark: ReturnType<typeof useBenchmarkDaily> | null;
   readonly benchmarkName: string;
 }): React.JSX.Element {
+  const { t } = useTranslation("performance");
   if (returns.isPending || accounts.isPending) {
-    return <LoadingState label="returns" />;
+    return <LoadingState label={t("returns.loadLabel")} />;
   }
   if (returns.isError) {
     return (
       <ErrorState
-        label="returns"
+        label={t("returns.loadLabel")}
         error={returns.error}
         onRetry={() => {
           void returns.refetch();
@@ -826,7 +864,7 @@ function ReturnsChart({
   if (accounts.isError) {
     return (
       <ErrorState
-        label="returns"
+        label={t("returns.loadLabel")}
         error={accounts.error}
         onRetry={() => {
           void accounts.refetch();
@@ -835,14 +873,14 @@ function ReturnsChart({
     );
   }
   if (returns.data.points.length === 0) {
-    return <EmptyState label="returns" />;
+    return <EmptyState label={t("returns.loadLabel")} />;
   }
 
   const labelFor =
     scope === "account"
       ? (scopeKey: string): string =>
           accounts.data.find((account) => account.account_id === scopeKey)?.name ?? scopeKey
-      : (scopeKey: string): string => scopeKey;
+      : assetClassLabel;
   const lines = twrIndexByKey(returns.data.points, currency, labelFor);
   const textColor = chartTextColor();
 
@@ -855,7 +893,7 @@ function ReturnsChart({
   }));
   if (benchmark !== null && benchmark.isSuccess && benchmark.data.points.length > 0) {
     series.push({
-      name: `${benchmarkName} (price index)`,
+      name: t("returns.benchmarkSeries", { name: benchmarkName }),
       type: "line" as const,
       showSymbol: false,
       sampling: "lttb" as const,
@@ -869,7 +907,8 @@ function ReturnsChart({
     color: [...chartPalette()],
     tooltip: {
       trigger: "axis",
-      valueFormatter: (value) => (typeof value === "number" ? value.toFixed(2) : String(value)),
+      valueFormatter: (value) =>
+        typeof value === "number" ? formatIndexValue(value) : String(value),
     },
     legend: { top: 0, textStyle: { color: textColor } },
     grid: { left: 56, right: 24, top: 44, bottom: 36 },
@@ -888,7 +927,9 @@ function ReturnsChart({
       <EChart
         option={option}
         height={320}
-        ariaLabel={`Time-weighted return index per ${scope === "account" ? "account" : "asset class"}, ${currency}, with optional benchmark overlay`}
+        ariaLabel={t(scope === "account" ? "returns.chartLabelAccount" : "returns.chartLabelKind", {
+          currency,
+        })}
       />
     </>
   );
@@ -901,14 +942,15 @@ function ContributionSection({ timeframe }: { readonly timeframe: Timeframe }): 
     [timeframe],
   );
   const returns = useReturnsDaily(params);
+  const { t } = useTranslation("performance");
 
   if (returns.isPending) {
-    return <LoadingState label="contribution decomposition" />;
+    return <LoadingState label={t("contribution.loadLabel")} />;
   }
   if (returns.isError) {
     return (
       <ErrorState
-        label="contribution decomposition"
+        label={t("contribution.loadLabel")}
         error={returns.error}
         onRetry={() => {
           void returns.refetch();
@@ -919,7 +961,7 @@ function ContributionSection({ timeframe }: { readonly timeframe: Timeframe }): 
 
   const decomposition = contributionGrowthSeries(returns.data.points, currency);
   if (decomposition.length === 0) {
-    return <EmptyState label="contribution decomposition" />;
+    return <EmptyState label={t("contribution.loadLabel")} />;
   }
   const latest = decomposition[decomposition.length - 1];
   const textColor = chartTextColor();
@@ -937,14 +979,14 @@ function ContributionSection({ timeframe }: { readonly timeframe: Timeframe }): 
     },
     series: [
       {
-        name: "Contributions (cum.)",
+        name: t("contribution.flowsSeries"),
         type: "line",
         showSymbol: false,
         areaStyle: { opacity: 0.12 },
         data: decomposition.map((point) => [point.date, point.flowsCum]),
       },
       {
-        name: "Market growth (cum.)",
+        name: t("contribution.growthSeries"),
         type: "line",
         showSymbol: false,
         areaStyle: { opacity: 0.12 },
@@ -955,26 +997,24 @@ function ContributionSection({ timeframe }: { readonly timeframe: Timeframe }): 
 
   return (
     <Panel
-      eyebrow={`Contribution vs growth — ${describeTimeframe(timeframe)}, ${currency}`}
-      title="What moved net worth"
+      eyebrow={t("contribution.eyebrow", { timeframe: describeTimeframe(timeframe), currency })}
+      title={t("contribution.title")}
       actions={
         latest !== undefined ? (
           <KpiCard
-            label="Window split"
+            label={t("contribution.split")}
             tone="info"
-            detail="external flows vs market growth since window start"
+            detail={t("contribution.splitDetail")}
           >
             {formatCompact(latest.flowsCum)} /{" "}
-            {latest.growthCum === null ? "Unavailable" : formatCompact(latest.growthCum)}
+            {latest.growthCum === null
+              ? t("contribution.unavailable")
+              : formatCompact(latest.growthCum)}
           </KpiCard>
         ) : null
       }
     >
-      <EChart
-        option={option}
-        height={280}
-        ariaLabel={`Cumulative external flows versus cumulative market growth, ${currency}`}
-      />
+      <EChart option={option} height={280} ariaLabel={t("contribution.chartLabel", { currency })} />
     </Panel>
   );
 }
@@ -988,14 +1028,15 @@ function FeeDragSection(): React.JSX.Element {
   );
   const fees = useFees(params);
   const netWorth = useNetWorthTotal(netWorthParams);
+  const { t } = useTranslation("performance");
 
   if (fees.isPending || netWorth.isPending) {
-    return <LoadingState label="fee drag" />;
+    return <LoadingState label={t("fees.loadLabel")} />;
   }
   if (fees.isError) {
     return (
       <ErrorState
-        label="fee drag"
+        label={t("fees.loadLabel")}
         error={fees.error}
         onRetry={() => {
           void fees.refetch();
@@ -1006,7 +1047,7 @@ function FeeDragSection(): React.JSX.Element {
   if (netWorth.isError) {
     return (
       <ErrorState
-        label="fee drag"
+        label={t("fees.loadLabel")}
         error={netWorth.error}
         onRetry={() => {
           void netWorth.refetch();
@@ -1018,24 +1059,24 @@ function FeeDragSection(): React.JSX.Element {
   const rows = feeDragByYear(fees.data.rows, netWorth.data.points, currency);
   if (rows.length === 0) {
     return (
-      <Panel eyebrow="Fee drag — last 5 years" title="Recorded fees per year">
-        <EmptyState label="fees" />
+      <Panel eyebrow={t("fees.eyebrow")} title={t("fees.title")}>
+        <EmptyState label={t("fees.emptyLabel")} />
       </Panel>
     );
   }
 
   return (
-    <Panel eyebrow="Fee drag — last 5 years" title="Recorded fees per year">
+    <Panel eyebrow={t("fees.eyebrow")} title={t("fees.title")}>
       <TableScroll>
         <table className="dataTable">
           <thead>
             <tr>
-              <th scope="col">Year</th>
+              <th scope="col">{t("fees.yearColumn")}</th>
               <th scope="col" className="num">
-                Fees ({currency})
+                {t("fees.feesColumn", { currency })}
               </th>
               <th scope="col" className="num">
-                Drag
+                {t("fees.dragColumn")}
               </th>
             </tr>
           </thead>
@@ -1050,12 +1091,7 @@ function FeeDragSection(): React.JSX.Element {
           </tbody>
         </table>
       </TableScroll>
-      <p className="footnote">
-        Fees as recorded on transactions (explicit fee bookings plus trade fee columns). Drag is the
-        year&apos;s fees over that year&apos;s average complete net worth ({currency}) — a planning
-        indicator, not a TER. A year with a fee lacking a {currency} conversion shows no total or
-        drag.
-      </p>
+      <p className="footnote">{t("fees.footnote", { currency })}</p>
     </Panel>
   );
 }

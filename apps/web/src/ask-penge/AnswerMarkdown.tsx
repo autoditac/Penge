@@ -11,11 +11,13 @@
  */
 
 import { memo } from "react";
+import { useTranslation } from "react-i18next";
 import ReactMarkdown from "react-markdown";
 import type { Components, Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import Box from "@mui/material/Box";
 
+import { i18n } from "../i18n";
 import { remarkAlignNumericColumns } from "./markdownTables";
 
 const ALLOWED_ELEMENTS = [
@@ -96,14 +98,25 @@ const components: Components = {
   // tables do not flood the landmark list.
   table({ node: _node, children }) {
     return (
-      <Box className="answerTable answerScroll" tabIndex={0} role="group" aria-label="Table">
+      <Box
+        className="answerTable answerScroll"
+        tabIndex={0}
+        role="group"
+        aria-label={i18n.t("ask:markdown.table")}
+      >
         <table>{children}</table>
       </Box>
     );
   },
   pre({ node: _node, children }) {
     return (
-      <Box component="pre" className="answerScroll" tabIndex={0} role="group" aria-label="Code">
+      <Box
+        component="pre"
+        className="answerScroll"
+        tabIndex={0}
+        role="group"
+        aria-label={i18n.t("ask:markdown.code")}
+      >
         {children}
       </Box>
     );
@@ -143,6 +156,8 @@ export const AnswerMarkdown = memo(function AnswerMarkdown({
 }: {
   readonly text: string;
 }): React.JSX.Element {
+  // Subscribes the memoised answer to language changes so the table/code labels re-render.
+  useTranslation("ask");
   return (
     <Box
       className="answerMarkdown"

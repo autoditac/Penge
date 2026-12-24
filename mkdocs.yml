@@ -169,6 +169,7 @@ nav:
       - "ADR-0066 Overview kind groups": decisions/0066-overview-kind-groups.md
       - "ADR-0067 Ask Penge answer Markdown": decisions/0067-ask-penge-answer-markdown.md
       - "ADR-0068 Blackletter wordmark font": decisions/0068-blackletter-wordmark-font.md
+      - "ADR-0069 Web UI translation": decisions/0069-web-ui-translation-i18next.md
   - Privacy: privacy.md
   - Terms: terms.md
 

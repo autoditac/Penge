@@ -1,3 +1,6 @@
+import { i18n } from "./i18n";
+import { numberFormat } from "./i18n/format";
+
 export type Currency = "DKK" | "EUR";
 
 export type MetricTone = "good" | "watch" | "critical" | "info";
@@ -48,43 +51,62 @@ export type DashboardData = {
   readonly planningQuestions: readonly PlanningQuestion[];
 };
 
+// Display text is read through getters so the synthetic example follows the active UI language.
 export const demoDashboard: DashboardData = {
   generatedAt: "2026-05-17T18:00:00.000Z",
-  householdLabel: "Synthetic DK/DE household",
+  get householdLabel() {
+    return i18n.t("planning:demo.householdLabel");
+  },
   metrics: [
     {
       id: "net-worth",
-      label: "Net worth",
+      get label() {
+        return i18n.t("planning:demo.metrics.netWorth.label");
+      },
       value: 8_740_000,
       unit: "DKK",
-      deltaLabel: "+4.8% year to date",
+      get deltaLabel() {
+        return i18n.t("planning:demo.metrics.netWorth.delta");
+      },
       tone: "good",
       evidence: "analytics_marts.mart_net_worth_daily",
     },
     {
       id: "liquidity-runway",
-      label: "Liquidity runway",
+      get label() {
+        return i18n.t("planning:demo.metrics.liquidityRunway.label");
+      },
       value: 54,
       unit: "months",
-      deltaLabel: "Bridge phase funded",
+      get deltaLabel() {
+        return i18n.t("planning:demo.metrics.liquidityRunway.delta");
+      },
       tone: "good",
       evidence: "penge.sim.balance_sheet",
     },
     {
       id: "fire-readiness",
-      label: "FIRE readiness",
+      get label() {
+        return i18n.t("planning:demo.metrics.fireReadiness.label");
+      },
       value: 82,
       unit: "percent",
-      deltaLabel: "Watch tax drag",
+      get deltaLabel() {
+        return i18n.t("planning:demo.metrics.fireReadiness.delta");
+      },
       tone: "watch",
       evidence: "penge.sim.readiness",
     },
     {
       id: "retire-year",
-      label: "Median FI year",
+      get label() {
+        return i18n.t("planning:demo.metrics.retireYear.label");
+      },
       value: 2034,
       unit: "year",
-      deltaLabel: "Synthetic scenario pack",
+      get deltaLabel() {
+        return i18n.t("planning:demo.metrics.retireYear.delta");
+      },
       tone: "info",
       evidence: "penge.sim.household_scenarios",
     },
@@ -101,43 +123,56 @@ export const demoDashboard: DashboardData = {
     {
       code: "dk-lager-tax-drag",
       severity: "warning",
-      title:
-        "Lagerbeskatning (Danish yearly tax on fund gains, even unsold) can leave us less cash to spend in weak years.",
-      nextAction:
-        "Before changing how much we pay in, compare our ASK (share savings account) with frie midler (normal investment account).",
+      get title() {
+        return i18n.t("planning:demo.risks.dkLagerTaxDrag.title");
+      },
+      get nextAction() {
+        return i18n.t("planning:demo.risks.dkLagerTaxDrag.nextAction");
+      },
     },
     {
       code: "de-vorabpauschale-review",
       severity: "info",
-      title:
-        "Our Vorabpauschale (German yearly advance tax on funds) figures need checking against official sources every year.",
-      nextAction:
-        "Before we close the tax year, update the Basiszins (Germany's yearly base rate) and Teilfreistellung (the tax-free share of fund income).",
+      get title() {
+        return i18n.t("planning:demo.risks.deVorabpauschaleReview.title");
+      },
+      get nextAction() {
+        return i18n.t("planning:demo.risks.deVorabpauschaleReview.nextAction");
+      },
     },
   ],
   planningQuestions: [
     {
       id: "can_we_retire",
-      question: "Can we stop working when we planned?",
+      get question() {
+        return i18n.t("planning:demo.questions.canWeRetire.question");
+      },
       status: "ready",
-      summary:
-        "Our base plan works, as long as we keep the savings for the years before our pensions start set aside.",
+      get summary() {
+        return i18n.t("planning:demo.questions.canWeRetire.summary");
+      },
       evidenceCount: 4,
     },
     {
       id: "what_breaks_first",
-      question: "What goes wrong first if things go badly?",
+      get question() {
+        return i18n.t("planning:demo.questions.whatBreaksFirst.question");
+      },
       status: "watch",
-      summary:
-        "If our investments grow less than expected, the savings for the years before our pensions start run out first.",
+      get summary() {
+        return i18n.t("planning:demo.questions.whatBreaksFirst.summary");
+      },
       evidenceCount: 5,
     },
     {
       id: "how_do_taxes_affect_plan",
-      question: "How do Danish and German taxes change our plan?",
+      get question() {
+        return i18n.t("planning:demo.questions.howDoTaxesAffectPlan.question");
+      },
       status: "watch",
-      summary:
-        "Taxes slow our growth in two places: whether we invest through our ASK (Danish share savings account) or frie midler (normal investment account), and how Germany taxes our funds.",
+      get summary() {
+        return i18n.t("planning:demo.questions.howDoTaxesAffectPlan.summary");
+      },
       evidenceCount: 6,
     },
   ],
@@ -148,11 +183,11 @@ export function formatMetricValue(metric: DashboardMetric): string {
   switch (metric.unit) {
     case "DKK":
     case "EUR":
-      return `${new Intl.NumberFormat("en-DK").format(roundedValue)} ${metric.unit}`;
+      return `${numberFormat().format(roundedValue)} ${metric.unit}`;
     case "months":
-      return `${roundedValue} months`;
+      return i18n.t("planning:units.months", { count: roundedValue });
     case "percent":
-      return `${roundedValue}%`;
+      return i18n.t("planning:units.percent", { value: numberFormat().format(roundedValue) });
     case "year":
       return `${roundedValue}`;
   }

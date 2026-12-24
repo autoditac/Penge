@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { i18n } from "../src/i18n";
 import {
   buildMcpQuestionPayload,
   demoDashboard,
@@ -18,6 +19,20 @@ describe("reporting helpers", () => {
     expect(formatMetricValue(netWorth)).toContain("DKK");
     expect(formatMetricValue(runway)).toBe("54 months");
     expect(formatMetricValue(readiness)).toBe("82%");
+  });
+
+  it("formats metrics and example text for the German UI", async () => {
+    await i18n.changeLanguage("de");
+    const [netWorth, runway, readiness] = demoDashboard.metrics;
+    if (netWorth === undefined || runway === undefined || readiness === undefined) {
+      throw new Error("demo dashboard metrics fixture is incomplete");
+    }
+
+    expect(formatMetricValue(netWorth)).toBe("8.740.000 DKK");
+    expect(formatMetricValue(runway)).toBe("54 Monate");
+    expect(formatMetricValue({ ...runway, value: 1 })).toBe("1 Monat");
+    expect(formatMetricValue(readiness)).toBe("82\u00a0%");
+    expect(netWorth.label).toBe("Nettovermögen");
   });
 
   it("computes liquidity share from deterministic reporting rows", () => {

@@ -235,6 +235,157 @@ export const markdownAnswerStream: ReadonlyArray<AskStreamEvent> = [
   },
 ];
 
+/** German text for one synthetic event; omitted fields keep the English value. */
+type GermanText = {
+  readonly delta?: string;
+  readonly name?: string;
+  readonly detail?: string;
+  readonly title?: string;
+  readonly source?: string;
+  readonly summary?: string;
+  readonly assumptions?: ReadonlyArray<string>;
+};
+
+function translateEvent(event: AskStreamEvent, text: GermanText | undefined): AskStreamEvent {
+  if (text === undefined) {
+    return event;
+  }
+  switch (event.type) {
+    case "text":
+      return { ...event, delta: text.delta ?? event.delta };
+    case "tool":
+      return { ...event, name: text.name ?? event.name, detail: text.detail ?? event.detail };
+    case "evidence":
+      return {
+        ...event,
+        title: text.title ?? event.title,
+        source: text.source ?? event.source,
+        summary: text.summary ?? event.summary,
+      };
+    case "completion":
+      return {
+        ...event,
+        summary: text.summary ?? event.summary,
+        assumptions: [...(text.assumptions ?? event.assumptions)],
+      };
+    case "error":
+      return event;
+  }
+}
+
+function germanTwin(
+  events: ReadonlyArray<AskStreamEvent>,
+  texts: Readonly<Record<string, GermanText>>,
+): ReadonlyArray<AskStreamEvent> {
+  return events.map((event) => translateEvent(event, texts[event.id]));
+}
+
+const germanReportLookup = "Synthetische Penge-Berichtsabfrage";
+const germanLookupCompleted = "Belegabfrage (nur lesend) abgeschlossen.";
+
+const germanDefaultAskStream = germanTwin(defaultAskStream, {
+  "tool-1": {
+    name: germanReportLookup,
+    detail: "Lese die synthetischen Berichtsdaten und ihren Aktualitätszeitraum.",
+  },
+  "tool-2": {
+    detail: "Sammle die neuesten Kontostände des Haushalts und die Zeitstempel der Quellen.",
+  },
+  "text-1": {
+    delta:
+      "Ich habe die neuesten Kontostände des Haushalts geprüft. Das größte Risiko liegt im anstehenden Zeitraum für die Steuerplanung. Die Geldanlagen stehen insgesamt gut da, aber Altersvorsorge und Guthaben sollten noch einmal geprüft werden.",
+  },
+  "evidence-1": {
+    title: "Nettovermögen im Überblick",
+    source: "Synthetischer Penge-Bericht zum Nettovermögen",
+    summary: "DKK 1,42 Mio. und EUR 194.000, vor 18 Minuten aktualisiert.",
+  },
+  "evidence-2": {
+    summary:
+      "Zwei markierte Posten sind vor dem Jahresabschluss fällig; kein Wert wurde außerhalb der Quelldaten geschätzt.",
+  },
+  "tool-1-done": { name: germanReportLookup, detail: germanLookupCompleted },
+  "tool-2-done": { detail: germanLookupCompleted },
+  "tool-3": {
+    name: "Synthetische Penge-Quellenabdeckung",
+    detail:
+      "Die sichtbaren Kontostände sind vollständig abgedeckt, ein Posten bei den Steuerannahmen ist unvollständig.",
+  },
+  "text-2": {
+    delta: [
+      "Der sichere nächste Schritt: die Guthaben in DKK prüfen, die Steuerannahmen bestätigen und die Belege sichtbar lassen, bevor sich am Plan etwas ändert.",
+      "",
+      "**Synthetische Liquidität**",
+      "",
+      "| Konto | DKK | EUR |",
+      "|---|---|---|",
+      "| Girokonto | 183.050 | 24.529 |",
+      "| Sparkonto | 246.595 | 33.044 |",
+      "| **Liquide Summe** | **429.645** | **57.573** |",
+      "",
+      "- Eine Prüfung der `Steuerannahmen` im Kalender behalten.",
+      "- *Unvollständige* Quellen als offene Fragen behandeln, nicht als Fakten.",
+    ].join("\n"),
+  },
+  "complete-1": {
+    summary: "Antwort fertig, mit aktuellen Belegen und begrenzten Quellen.",
+    assumptions: [
+      "Die Zeitstempel des synthetischen Berichts gelten für diesen reinen Testtransport als aktuell.",
+      "Kein Wert ohne Quellenangabe ersetzt eine fehlende Quelle.",
+    ],
+  },
+});
+
+const germanRapidAnswerStream = germanTwin(rapidAnswerStream, {
+  ...Object.fromEntries(
+    Array.from({ length: RAPID_ANSWER_CHUNK_COUNT }, (_, index) => [
+      `rapid-text-${index + 1}`,
+      { delta: `Teil ${index + 1} von ${RAPID_ANSWER_CHUNK_COUNT}. ` },
+    ]),
+  ),
+  "rapid-complete": {
+    summary: "Synthetischer Schnell-Stream beendet.",
+    assumptions: [
+      "Nur eine synthetische Prüfung der Ansagen; es werden keine Haushaltsdaten verwendet.",
+    ],
+  },
+});
+
+const germanMarkdownAnswerStream = germanTwin(markdownAnswerStream, {
+  "markdown-text-1": { delta: "Ich prüfe zuerst die Quellenabdeckung." },
+  "markdown-tool-1": { detail: "Führe eine freigegebene, nur lesende Penge-Belegabfrage aus." },
+  "markdown-tool-1-done": { detail: germanLookupCompleted },
+  "markdown-text-2": {
+    delta: [
+      "Hier ist die synthetische Auswertung.",
+      "",
+      "**Aktuelle Liquidität**",
+      "| Konto | DKK | EUR |",
+      "|---|---|---|",
+      "| Girokonto | 100.000 | 13.400 |",
+      "| Sparkonto | 200.000 | 26.800 |",
+      "| **Liquide Summe** | **300.000** | **40.200** |",
+      "",
+      "**Empfehlung**",
+      "- Aus dem Guthaben bar zahlen, nicht aus den Geldanlagen.",
+      "- Eine Finanzierung kostet Zinsen, die ungenutztes Guthaben selten einbringt (hier ~5 %).",
+      "",
+      "Nutze `run_scenario` für eine bezifferte Auswirkung.",
+      "",
+      "Schädlicher Inhalt: <b>raw html</b> ![tracking pixel](https://tracker.example.test/pixel.png?x=1)",
+      "[Doku](https://example.test/docs) [Unsicher](javascript:window.__askInjected=true)",
+    ].join("\n"),
+  },
+  "markdown-complete": { summary: "Synthetischer Markdown-Stream beendet." },
+});
+
+/** German twins of the synthetic streams, used when the request asks for German answers. */
+const germanStreams = new Map<ReadonlyArray<AskStreamEvent>, ReadonlyArray<AskStreamEvent>>([
+  [defaultAskStream, germanDefaultAskStream],
+  [rapidAnswerStream, germanRapidAnswerStream],
+  [markdownAnswerStream, germanMarkdownAnswerStream],
+]);
+
 export type MockAskTransportOptions = {
   /** Delay between consecutive synthetic events. */
   intervalMs?: number;
@@ -246,17 +397,19 @@ export function createMockAskTransport(
 ): AskTransport {
   return {
     start(request: AskRequest): AskTransportSession {
+      // Like the live server, synthetic answers follow the requested language.
+      const stream = request.language === "de" ? (germanStreams.get(events) ?? events) : events;
       let active = true;
       let index = 0;
       let timer: ReturnType<typeof setTimeout> | null = null;
       const listeners = new Set<(event: unknown) => void>();
 
       const emitNext = (): void => {
-        if (!active || index >= events.length) {
+        if (!active || index >= stream.length) {
           return;
         }
 
-        const event = events[index];
+        const event = stream[index];
         if (event === undefined) {
           return;
         }
@@ -266,7 +419,7 @@ export function createMockAskTransport(
           listener(event);
         }
 
-        if (index < events.length) {
+        if (index < stream.length) {
           timer = setTimeout(emitNext, intervalMs);
         }
       };

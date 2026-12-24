@@ -9,11 +9,12 @@ import Select from "@mui/material/Select";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
+import { Trans, useTranslation } from "react-i18next";
 
 import { formatMoney, parseDecimal } from "../../money";
 import type { Currency } from "../../money";
 import { flattenHouseholdCategories } from "../../household/categories";
-import { splitsMatchTransaction } from "../../household/splits";
+import { normalizeDecimalInput, splitsMatchTransaction } from "../../household/splits";
 import type { HouseholdCategory, TransactionSplitDraft } from "../../household/types";
 import { LineIcon } from "../LineIcon";
 
@@ -32,6 +33,7 @@ export function SplitEditor({
   initialSplits,
   onSave,
 }: SplitEditorProps): React.JSX.Element {
+  const { t } = useTranslation("household");
   const [splits, setSplits] = useState<readonly TransactionSplitDraft[]>(initialSplits);
   const isBalanced =
     splits.length > 0 &&
@@ -66,13 +68,14 @@ export function SplitEditor({
   }
 
   return (
-    <Stack spacing={1.5} aria-label="Transaction split editor">
+    <Stack spacing={1.5} aria-label={t("split.label")}>
       <Typography color="text.secondary">
-        Split the original bank amount of{" "}
-        <Box component="strong" sx={{ color: "text.primary" }}>
-          {formatMoney(parseDecimal(transactionAmount), currency)}
-        </Box>
-        . Amounts must add up exactly in {currency}.
+        <Trans
+          ns="household"
+          i18nKey="split.intro"
+          values={{ amount: formatMoney(parseDecimal(transactionAmount), currency), currency }}
+          components={{ strong: <Box component="strong" sx={{ color: "text.primary" }} /> }}
+        />
       </Typography>
       {splits.map((split, index) => (
         <Stack
@@ -82,10 +85,12 @@ export function SplitEditor({
           sx={{ alignItems: { sm: "flex-end" } }}
         >
           <FormControl size="small" fullWidth>
-            <InputLabel id={`split-category-label-${split.id}`}>Category {index + 1}</InputLabel>
+            <InputLabel id={`split-category-label-${split.id}`}>
+              {t("split.category", { index: index + 1 })}
+            </InputLabel>
             <Select
               labelId={`split-category-label-${split.id}`}
-              label={`Category ${index + 1}`}
+              label={t("split.category", { index: index + 1 })}
               value={split.categoryId}
               onChange={(event) => updateSplit(split.id, { categoryId: event.target.value })}
             >
@@ -99,7 +104,7 @@ export function SplitEditor({
             </Select>
           </FormControl>
           <TextField
-            label={`Amount ${index + 1} (${currency})`}
+            label={t("split.amount", { index: index + 1, currency })}
             size="small"
             inputMode="decimal"
             value={split.amount}
@@ -107,11 +112,11 @@ export function SplitEditor({
             sx={{ width: { xs: "100%", sm: 220 } }}
           />
           <Button
-            aria-label={`Remove split ${index + 1}`}
+            aria-label={t("split.removeLabel", { index: index + 1 })}
             color="inherit"
             onClick={() => removeSplit(split.id)}
           >
-            Remove
+            {t("split.remove")}
           </Button>
         </Stack>
       ))}
@@ -120,12 +125,10 @@ export function SplitEditor({
         startIcon={<LineIcon name="add" />}
         sx={{ alignSelf: "flex-start" }}
       >
-        Add split
+        {t("split.add")}
       </Button>
       <Alert severity={isBalanced ? "success" : "warning"} role="status">
-        {isBalanced
-          ? "Split amounts match the original bank amount exactly."
-          : "Split amounts must match the original bank amount exactly before saving."}
+        {isBalanced ? t("split.balanced") : t("split.unbalanced")}
       </Alert>
       <Button
         variant="contained"
@@ -135,10 +138,12 @@ export function SplitEditor({
             (split) => split.categoryId === "" || !canKeepCategory(split, split.categoryId),
           )
         }
-        onClick={() => onSave(splits)}
+        onClick={() =>
+          onSave(splits.map((split) => ({ ...split, amount: normalizeDecimalInput(split.amount) })))
+        }
         sx={{ alignSelf: "flex-start" }}
       >
-        Save split
+        {t("split.save")}
       </Button>
     </Stack>
   );

@@ -61,9 +61,9 @@ import {
   mapVendorReferenceStatus,
 } from "../household/adapters";
 import { flattenHouseholdCategories } from "../household/categories";
-import { formatHouseholdSourceAmount, isHouseholdClassificationCurrency } from "../household/money";
+import { formatExactSourceAmount, isHouseholdClassificationCurrency } from "../household/money";
 import { householdReportViewData } from "../household/reporting";
-import { currentLanguage, i18n } from "../i18n";
+import { i18n } from "../i18n";
 import { timeframeRange, timeframeToday } from "../timeframe";
 import type { TimeframeChoice } from "../timeframe";
 import { EmptyState, ErrorState, LoadingState, PageHeader, Panel } from "../components/primitives";
@@ -568,9 +568,7 @@ function HouseholdRulesPage(): React.JSX.Element {
               t("preview.sourceRevision", { revision: candidate.expected_revision }),
               t("preview.provider", { provider: candidate.provider }),
               t("preview.kind", { kind: candidate.source_kind }),
-              currentLanguage() === "de"
-                ? formatHouseholdSourceAmount(candidate.source_amount, candidate.source_currency)
-                : `${candidate.source_amount} ${candidate.source_currency}`,
+              formatExactSourceAmount(candidate.source_amount, candidate.source_currency),
               candidate.alias_revision === null
                 ? t("preview.noAliasSnapshot")
                 : t("preview.aliasRevision", { revision: candidate.alias_revision }),

@@ -797,7 +797,11 @@ function DonePanel({ state, dispatch }: StepProps): React.JSX.Element {
         </span>
       </div>
       <p className="supporting">
-        <Trans ns="imports" i18nKey="done.refreshHint" components={{ link: <Link to="/" /> }} />
+        <Trans
+          ns="imports"
+          i18nKey="done.refreshHint"
+          components={{ overviewLink: <Link to="/" /> }}
+        />
       </p>
       <Box sx={{ mt: 2 }}>
         <MetaRefreshButton />

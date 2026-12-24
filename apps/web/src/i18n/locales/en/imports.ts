@@ -138,7 +138,7 @@ const imports = {
     title: "Import committed",
     writtenPill: "written via connector loaders",
     refreshHint:
-      "Refresh analytics to update the dashboards, then check the affected accounts on the <link>overview</link>.",
+      "Refresh analytics to update the dashboards, then check the affected accounts on the <overviewLink>overview</overviewLink>.",
   },
   history: {
     eyebrow: "History",

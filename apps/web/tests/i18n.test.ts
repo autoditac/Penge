@@ -7,6 +7,7 @@ import { accountKindLabel, assetClassLabel } from "../src/accountKinds";
 import { i18n } from "../src/i18n";
 import { displayIsoDate } from "../src/i18n/format";
 import { browserLanguage } from "../src/i18n/languageSetting";
+import { formatExactSourceAmount } from "../src/household/money";
 import { de, en } from "../src/i18n/resources";
 import { formatMoney, formatShare, formatSignedMoney } from "../src/money";
 
@@ -45,6 +46,20 @@ describe("translation catalogues", () => {
       }
     },
   );
+
+  it("never names a Trans placeholder after an HTML void element", () => {
+    // Trans parses <link>…</link> as a childless void element and drops its text.
+    const voidElements = new Set(
+      "area base br col embed hr img input link meta param source track wbr".split(" "),
+    );
+    for (const [key, text] of Object.keys(en).flatMap((namespace) =>
+      entries(en[namespace as keyof typeof en] as Catalog, `${namespace}:`),
+    )) {
+      for (const [, tag = ""] of text.matchAll(/<\/?(\w+)/g)) {
+        expect(voidElements.has(tag.toLowerCase()), `${key} uses <${tag}>`).toBe(false);
+      }
+    }
+  });
 });
 
 describe("language detection", () => {
@@ -108,5 +123,20 @@ describe("kind labels", () => {
     expect(assetClassLabel("fund")).toBe("Fonds");
     expect(accountKindLabel("opsparingskonto")).toBe("opsparingskonto");
     expect(assetClassLabel("crypto")).toBe("crypto");
+  });
+});
+
+describe("exact source amounts", () => {
+  afterEach(async () => {
+    await i18n.changeLanguage("en");
+  });
+
+  it("keeps every stored digit, in German number style when German", async () => {
+    expect(formatExactSourceAmount("-12.50", "EUR")).toBe("-12.50 EUR");
+    await i18n.changeLanguage("de");
+    expect(formatExactSourceAmount("-12.50", "EUR")).toBe("-12,50 EUR");
+    expect(formatExactSourceAmount("-0.01", "DKK")).toBe("-0,01 DKK");
+    expect(formatExactSourceAmount("1234567.891", "EUR")).toBe("1.234.567,891 EUR");
+    expect(formatExactSourceAmount("not-a-number", "EUR")).toBe("not-a-number EUR");
   });
 });

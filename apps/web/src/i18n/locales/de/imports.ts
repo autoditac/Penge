@@ -143,7 +143,7 @@ const imports: Translation<typeof en> = {
     title: "Import übernommen",
     writtenPill: "über die Connector-Loader gespeichert",
     refreshHint:
-      "Aktualisiere die Auswertungen, damit die Dashboards stimmen, und prüfe dann die betroffenen Konten in der <link>Übersicht</link>.",
+      "Aktualisiere die Auswertungen, damit die Dashboards stimmen, und prüfe dann die betroffenen Konten in der <overviewLink>Übersicht</overviewLink>.",
   },
   history: {
     eyebrow: "Verlauf",

@@ -334,6 +334,25 @@ describe("CategoryTree", () => {
 
       expect(onSelect).toHaveBeenCalledWith("utilities");
     });
+
+    it("labels the picker's own buttons in German", async () => {
+      await i18n.changeLanguage("de");
+      const user = userEvent.setup();
+      renderWithTheme(
+        <CategoryPicker
+          categories={syntheticCategories}
+          selectedId={syntheticCategories[0]!.id}
+          onSelect={vi.fn()}
+        />,
+      );
+
+      const picker = screen.getByRole("combobox", { name: "Kategorie" });
+      expect(screen.getByRole("button", { name: "Öffnen" })).toBeInTheDocument();
+      // MUI hides the clear button until hover, which empties its computed accessible name.
+      expect(screen.getByTitle("Leeren")).toHaveAttribute("aria-label", "Leeren");
+      await user.click(picker);
+      expect(screen.getByRole("button", { name: "Schließen" })).toBeInTheDocument();
+    });
   });
 });
 

@@ -339,7 +339,8 @@ The WebUI is available in English and German
 - **Formats**: `src/i18n/format.ts` provides cached `Intl` formatters —
   `en-DK` in English (`€1,250,819`, ISO dates) and `de-DE` in German
   (`1.250.819 €`, `46,9 %`, `29.04.2026`). Chart time axes use ECharts' German
-  locale. Currency codes never change with the language. Typed split and
+  locale, and MUI's own control texts ("Öffnen", "Leeren") use MUI's `deDE`
+  theme locale. Currency codes never change with the language. Typed split and
   payment-detail amounts accept one decimal comma (`-12,50`); thousands
   separators are still rejected.
 - **Data stays as stored**: account, merchant and counterparty names, renamed

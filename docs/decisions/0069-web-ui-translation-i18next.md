@@ -61,7 +61,8 @@ We chose **i18next** (`i18next` 27.2.16, `react-i18next` 18.0.4,
 - `src/i18n/format.ts` gives cached `Intl` formatters: `en-DK` for English (as
   before) and `de-DE` for German. Calendar dates in running text stay ISO in
   English and use `29.04.2026` in German. Chart time axes use ECharts' bundled
-  German locale. Typed amounts accept one decimal comma (`-12,50`), never
+  German locale; MUI's built-in button labels and tooltips use MUI's bundled
+  `deDE` theme locale. Typed amounts accept one decimal comma (`-12,50`), never
   thousands separators.
 - Default spending categories keep their stored English names. The UI shows a
   German name only while a category still has its seeded id and default name,

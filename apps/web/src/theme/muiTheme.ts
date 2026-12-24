@@ -1,9 +1,12 @@
 /** Shared Penge controls and typography (ADR-0045). */
 
+import { deDE } from "@mui/material/locale";
 import { createTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 
 import { alertIcons } from "../components/LineIcon";
+import { currentLanguage } from "../i18n";
+import type { Language } from "../i18n";
 import type { ThemeMode } from "./tokens";
 import { paletteTokens } from "./tokens";
 
@@ -20,10 +23,15 @@ const prefersReducedMotion =
     ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
     : false;
 
-export function buildMuiTheme(mode: ThemeMode): Theme {
-  const tokens = paletteTokens[mode];
+/** MUI's own control texts ("Open", "Clear", "Rows per page" …) in the UI language. */
+const muiLocales: Readonly<Record<Language, Parameters<typeof createTheme>[1] | undefined>> = {
+  en: undefined,
+  de: deDE,
+};
 
-  return createTheme({
+export function buildMuiTheme(mode: ThemeMode, language: Language = currentLanguage()): Theme {
+  const tokens = paletteTokens[mode];
+  const options: Parameters<typeof createTheme>[0] = {
     palette: {
       mode,
       background: {
@@ -127,5 +135,7 @@ export function buildMuiTheme(mode: ThemeMode): Theme {
         },
       },
     },
-  });
+  };
+  const locale = muiLocales[language];
+  return locale === undefined ? createTheme(options) : createTheme(options, locale);
 }

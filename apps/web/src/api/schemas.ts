@@ -59,10 +59,16 @@ export const allocationResponseSchema = z.object({
 });
 export type AllocationResponse = z.infer<typeof allocationResponseSchema>;
 
+export const netWorthValuationSchema = z.enum(["statement", "chart"]);
+export type NetWorthValuation = z.infer<typeof netWorthValuationSchema>;
+
 export const netWorthTotalPointSchema = z.object({
   as_of: isoDateString,
   balance_dkk: decimalString.nullable(),
   balance_eur: decimalString.nullable(),
+  estimated: z.boolean(),
+  statement_balance_dkk: decimalString.nullable(),
+  statement_balance_eur: decimalString.nullable(),
 });
 export type NetWorthTotalPoint = z.infer<typeof netWorthTotalPointSchema>;
 
@@ -82,6 +88,10 @@ export const netWorthPointSchema = z.object({
   balance_dkk: decimalString.nullable(),
   balance_eur: decimalString.nullable(),
   entity_id: z.string(),
+  estimated: z.boolean(),
+  statement_balance_acct_ccy: decimalString,
+  statement_balance_dkk: decimalString.nullable(),
+  statement_balance_eur: decimalString.nullable(),
 });
 export type NetWorthPoint = z.infer<typeof netWorthPointSchema>;
 
@@ -848,6 +858,9 @@ type _CheckAllocationSlice = Assert<
 >;
 type _CheckAllocationResponse = Assert<
   MutuallyAssignable<AllocationResponse, Generated["AllocationResponse"]>
+>;
+type _CheckNetWorthValuation = Assert<
+  MutuallyAssignable<NetWorthValuation, Generated["NetWorthValuation"]>
 >;
 type _CheckNetWorthTotalPoint = Assert<
   MutuallyAssignable<NetWorthTotalPoint, Generated["NetWorthTotalPoint"]>

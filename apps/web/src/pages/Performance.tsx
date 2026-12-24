@@ -87,6 +87,31 @@ function formatPercentAxis(value: number, digits: 0 | 1): string {
   return digits === 0 ? `${Math.round(value * 100)}%` : `${(value * 100).toFixed(1)}%`;
 }
 
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+function axisDateFromTooltipItem(item: {
+  readonly axisValueLabel?: string | undefined;
+  readonly axisValue?: string | number | undefined;
+  readonly value?: unknown;
+}): string {
+  if (Array.isArray(item.value) && typeof item.value[0] === "string") {
+    return item.value[0];
+  }
+  if (typeof item.axisValue === "string") {
+    return item.axisValue;
+  }
+  if (typeof item.axisValue === "number") {
+    return new Date(item.axisValue).toISOString().slice(0, 10);
+  }
+  return item.axisValueLabel ?? "";
+}
+
 function formatIndexValue(value: number): string {
   if (currentLanguage() === "de") {
     return numberFormat({ minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
@@ -213,7 +238,11 @@ function KpiHeader(): React.JSX.Element {
 function TrendSection({ timeframe }: { readonly timeframe: Timeframe }): React.JSX.Element {
   const currency = useDisplayCurrency();
   const params = useMemo(
-    () => ({ ...timeframeParams(timeframe), ...requireCompleteTotals(currency) }),
+    () => ({
+      ...timeframeParams(timeframe),
+      valuation: "chart" as const,
+      ...requireCompleteTotals(currency),
+    }),
     [timeframe, currency],
   );
   const netWorth = useNetWorthTotal(params);
@@ -238,14 +267,59 @@ function TrendSection({ timeframe }: { readonly timeframe: Timeframe }): React.J
   }
 
   // Incomplete days stay in both panels as gaps rather than being bridged.
-  const series = netWorthChartSeries(netWorth.data.points, currency);
-  const drawdown = drawdownSeries(series);
-  const deepest = maxDrawdown(series);
+  // The top line follows chart valuation; drawdown and its KPI stay on reported statements.
+  const chartSeries = netWorthChartSeries(netWorth.data.points, currency, "chart");
+  const statementSeries = netWorthChartSeries(netWorth.data.points, currency, "statement");
+  const drawdown = drawdownSeries(statementSeries);
+  const deepest = maxDrawdown(statementSeries);
+  const byDate = new Map(netWorth.data.points.map((point) => [point.as_of, point]));
+  const hasEstimated = netWorth.data.points.some((point) => point.estimated);
   const textColor = chartTextColor();
 
   const option: EChartOption = {
     color: [...chartPalette()],
-    tooltip: { trigger: "axis" },
+    tooltip: {
+      trigger: "axis",
+      formatter: (rawParams) => {
+        const items = Array.isArray(rawParams) ? rawParams : [rawParams];
+        const first = items[0];
+        if (first === undefined) {
+          return "";
+        }
+        const dateKey = axisDateFromTooltipItem(first);
+        const point = byDate.get(dateKey);
+        const headerDate = dateKey ? displayIsoDate(dateKey) : "";
+        const header = point?.estimated
+          ? `${escapeHtml(headerDate)} · ${escapeHtml(t("trend.estimatedTag"))}`
+          : escapeHtml(headerDate);
+        const lines = [`<div>${header}</div>`];
+        for (const item of items) {
+          const rawValue = Array.isArray(item.value) ? item.value[1] : item.value;
+          const numeric =
+            rawValue === null || rawValue === undefined || Number.isNaN(Number(rawValue))
+              ? null
+              : Number(rawValue);
+          const marker = typeof item.marker === "string" ? item.marker : "";
+          const name = escapeHtml(item.seriesName ?? "");
+          if (item.seriesIndex === 0) {
+            lines.push(
+              `<div>${marker}${name}: ${escapeHtml(formatMoney(numeric, currency))}</div>`,
+            );
+            if (point?.estimated) {
+              const reportedRaw =
+                currency === "EUR" ? point.statement_balance_eur : point.statement_balance_dkk;
+              const reported = parseDecimal(reportedRaw);
+              lines.push(
+                `<div style="opacity:0.75">${escapeHtml(t("trend.reportedValue", { value: formatMoney(reported, currency) }))}</div>`,
+              );
+            }
+          } else {
+            lines.push(`<div>${marker}${name}: ${escapeHtml(formatShare(numeric))}</div>`);
+          }
+        }
+        return lines.join("");
+      },
+    },
     legend: { top: 0, textStyle: { color: textColor } },
     axisPointer: { link: [{ xAxisIndex: "all" }] },
     grid: [
@@ -288,12 +362,8 @@ function TrendSection({ timeframe }: { readonly timeframe: Timeframe }): React.J
         yAxisIndex: 0,
         showSymbol: false,
         connectNulls: false,
-        data: series.map((point) => [...point]),
+        data: chartSeries.map((point) => [...point]),
         areaStyle: { opacity: 0.06 },
-        tooltip: {
-          valueFormatter: (value) =>
-            formatMoney(value === null || value === undefined ? null : Number(value), currency),
-        },
       },
       {
         name: t("trend.drawdownSeries", { currency }),
@@ -305,10 +375,6 @@ function TrendSection({ timeframe }: { readonly timeframe: Timeframe }): React.J
         connectNulls: false,
         data: drawdown.map((point) => [...point]),
         areaStyle: { opacity: 0.25 },
-        tooltip: {
-          valueFormatter: (value) =>
-            formatShare(value === null || value === undefined ? null : Number(value)),
-        },
       },
     ],
   };
@@ -330,6 +396,7 @@ function TrendSection({ timeframe }: { readonly timeframe: Timeframe }): React.J
       }
     >
       <EChart option={option} height={460} ariaLabel={t("trend.chartLabel", { currency })} />
+      {hasEstimated ? <p className="footnote">{t("trend.estimatedNote")}</p> : null}
     </Panel>
   );
 }
@@ -438,7 +505,10 @@ function SavingsRateSection(): React.JSX.Element {
 
 function DriftSection({ timeframe }: { readonly timeframe: Timeframe }): React.JSX.Element {
   const currency = useDisplayCurrency();
-  const params = useMemo(() => timeframeParams(timeframe), [timeframe]);
+  const params = useMemo(
+    () => ({ ...timeframeParams(timeframe), valuation: "chart" as const }),
+    [timeframe],
+  );
   const netWorth = useAllNetWorthByAccount(params);
   const accounts = useAccounts();
   const { t } = useTranslation("performance");
@@ -472,16 +542,63 @@ function DriftSection({ timeframe }: { readonly timeframe: Timeframe }): React.J
     return <EmptyState label={t("drift.loadLabel")} />;
   }
 
-  const history = kindWeightHistory(netWorth.data.points, accounts.data, currency);
-  const drift = allocationDrift(history, targetWeightsByKind);
+  const history = kindWeightHistory(netWorth.data.points, accounts.data, currency, "chart");
+  const statementHistory = kindWeightHistory(
+    netWorth.data.points,
+    accounts.data,
+    currency,
+    "statement",
+  );
+  const drift = allocationDrift(statementHistory, targetWeightsByKind);
+  const statementDateIndex = new Map(statementHistory.dates.map((date, index) => [date, index]));
+  const statementWeightByKind = new Map(
+    statementHistory.kinds.map((kind, index) => [kind, statementHistory.weights[index] ?? []]),
+  );
+  const estimatedDates = new Set(
+    netWorth.data.points.filter((point) => point.estimated).map((point) => point.as_of),
+  );
   const textColor = chartTextColor();
 
   const option: EChartOption = {
     color: [...chartPalette()],
     tooltip: {
       trigger: "axis",
-      valueFormatter: (value) =>
-        formatShare(value === null || value === undefined ? null : Number(value)),
+      formatter: (rawParams) => {
+        const items = Array.isArray(rawParams) ? rawParams : [rawParams];
+        const first = items[0];
+        if (first === undefined) {
+          return "";
+        }
+        const dateKey = axisDateFromTooltipItem(first);
+        const headerDate = dateKey ? displayIsoDate(dateKey) : "";
+        const isEstDay = estimatedDates.has(dateKey);
+        const stmtIdx = statementDateIndex.get(dateKey);
+        const header = isEstDay
+          ? `${escapeHtml(headerDate)} · ${escapeHtml(t("trend.estimatedTag"))}`
+          : escapeHtml(headerDate);
+        const lines = [`<div>${header}</div>`];
+        for (const item of items) {
+          const numeric =
+            item.value === null || item.value === undefined || Number.isNaN(Number(item.value))
+              ? null
+              : Number(item.value);
+          const marker = typeof item.marker === "string" ? item.marker : "";
+          const name = escapeHtml(item.seriesName ?? "");
+          const kind =
+            typeof item.seriesIndex === "number" ? history.kinds[item.seriesIndex] : undefined;
+          const stmtShare =
+            kind !== undefined && stmtIdx !== undefined
+              ? (statementWeightByKind.get(kind)?.[stmtIdx] ?? null)
+              : null;
+          const reportedSuffix = isEstDay
+            ? ` <span style="opacity:0.75">(${escapeHtml(t("trend.reportedValue", { value: formatShare(stmtShare) }))})</span>`
+            : "";
+          lines.push(
+            `<div>${marker}${name}: ${escapeHtml(formatShare(numeric))}${reportedSuffix}</div>`,
+          );
+        }
+        return lines.join("");
+      },
     },
     legend: { top: 0, textStyle: { color: textColor } },
     grid: { left: 56, right: 24, top: 44, bottom: 36 },
@@ -547,6 +664,7 @@ function DriftSection({ timeframe }: { readonly timeframe: Timeframe }): React.J
       <p className="footnote">
         <Trans ns="performance" i18nKey="drift.footnote" components={{ code: <code /> }} />
       </p>
+      {estimatedDates.size > 0 ? <p className="footnote">{t("drift.estimatedFootnote")}</p> : null}
     </Panel>
   );
 }
@@ -556,7 +674,10 @@ type DrilldownMode = "account" | "kind";
 function DrilldownSection({ timeframe }: { readonly timeframe: Timeframe }): React.JSX.Element {
   const currency = useDisplayCurrency();
   const [mode, setMode] = useState<DrilldownMode>("kind");
-  const params = useMemo(() => timeframeParams(timeframe), [timeframe]);
+  const params = useMemo(
+    () => ({ ...timeframeParams(timeframe), valuation: "chart" as const }),
+    [timeframe],
+  );
   const netWorth = useAllNetWorthByAccount(params);
   const accounts = useAccounts();
   const { t } = useTranslation("performance");
@@ -625,11 +746,19 @@ function DrilldownBody({
 
   const series: LabelledSeries[] =
     mode === "account"
-      ? perAccountSeries(netWorth.data.points, accounts.data, currency)
-      : perKindSeries(netWorth.data.points, accounts.data, currency);
+      ? perAccountSeries(netWorth.data.points, accounts.data, currency, "chart")
+      : perKindSeries(netWorth.data.points, accounts.data, currency, "chart");
+  const statementSeries: LabelledSeries[] =
+    mode === "account"
+      ? perAccountSeries(netWorth.data.points, accounts.data, currency, "statement")
+      : perKindSeries(netWorth.data.points, accounts.data, currency, "statement");
   const displayLabel = (label: string): string =>
     mode === "kind" ? accountKindLabel(label) : label;
-  const latestTotals = series
+  const statementBySeriesIndex = statementSeries.map((entry) => new Map(entry.series));
+  const estimatedDates = new Set(
+    netWorth.data.points.filter((point) => point.estimated).map((point) => point.as_of),
+  );
+  const latestTotals = statementSeries
     .map((entry) => ({
       label: displayLabel(entry.label),
       latest: entry.series[entry.series.length - 1]?.[1] ?? null,
@@ -639,7 +768,48 @@ function DrilldownBody({
 
   const option: EChartOption = {
     color: [...chartPalette()],
-    tooltip: { trigger: "axis" },
+    tooltip: {
+      trigger: "axis",
+      formatter: (rawParams) => {
+        const items = Array.isArray(rawParams) ? rawParams : [rawParams];
+        const first = items[0];
+        if (first === undefined) {
+          return "";
+        }
+        const dateKey = axisDateFromTooltipItem(first);
+        const headerDate = dateKey ? displayIsoDate(dateKey) : "";
+        const isEstDay = estimatedDates.has(dateKey);
+        const header = isEstDay
+          ? `${escapeHtml(headerDate)} · ${escapeHtml(t("trend.estimatedTag"))}`
+          : escapeHtml(headerDate);
+        const lines = [`<div>${header}</div>`];
+        for (const item of items) {
+          const rawValue = Array.isArray(item.value) ? item.value[1] : item.value;
+          const numeric =
+            rawValue === null || rawValue === undefined || Number.isNaN(Number(rawValue))
+              ? null
+              : Number(rawValue);
+          const marker = typeof item.marker === "string" ? item.marker : "";
+          const name = item.seriesName ?? "";
+          const stmtValue =
+            typeof item.seriesIndex === "number"
+              ? (statementBySeriesIndex[item.seriesIndex]?.get(dateKey) ?? null)
+              : null;
+          const differs =
+            isEstDay &&
+            numeric !== null &&
+            stmtValue !== null &&
+            Math.abs(numeric - stmtValue) >= 0.005;
+          const reportedSuffix = differs
+            ? ` <span style="opacity:0.75">(${escapeHtml(t("trend.reportedValue", { value: formatMoney(stmtValue, currency) }))})</span>`
+            : "";
+          lines.push(
+            `<div>${marker}${escapeHtml(name)}: ${escapeHtml(formatMoney(numeric, currency))}${reportedSuffix}</div>`,
+          );
+        }
+        return lines.join("");
+      },
+    },
     legend: { top: 0, textStyle: { color: textColor } },
     grid: { left: 70, right: 24, top: 44, bottom: 36 },
     xAxis: { type: "time", axisLabel: { color: textColor } },
@@ -692,6 +862,9 @@ function DrilldownBody({
           </tbody>
         </table>
       </TableScroll>
+      {estimatedDates.size > 0 ? (
+        <p className="footnote">{t("drilldown.estimatedFootnote")}</p>
+      ) : null}
     </>
   );
 }

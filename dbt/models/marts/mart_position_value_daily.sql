@@ -11,9 +11,10 @@
 --      date. Days before the first snapshot of a pair carry 0. Cash is
 --      a synthetic instrument with `kind = 'cash'` per ADR-0008, so the
 --      panel covers cash and securities alike.
---   3. Convert to EUR and DKK with the spine-date ECB FX rate
---      (`raw.fx_rate`, base_ccy = 'EUR'), forward-filled across
---      weekends/holidays, using the account currency.
+--   3. Convert to EUR and DKK with the spine-date ECB FX rate from
+--      `int_fx_eur_daily` (`raw.fx_rate`, base_ccy = 'EUR', forward-filled
+--      across weekends/holidays), using the account currency. The chart
+--      mart (ADR-0070) converts through the same model.
 --
 -- `mart_net_worth_daily` aggregates this mart per account;
 -- `mart_returns_daily` aggregates it per return scope. Keeping one
@@ -135,35 +136,6 @@ panel as (
     where
         (w.until_date is null or ds.as_of < w.until_date)
         and (w.from_date is null or ds.as_of >= w.from_date)
-),
-
-currencies as (
-    select distinct currency as code from {{ source('raw', 'account') }}
-    union
-    select 'EUR' as code
-    union
-    select 'DKK' as code
-),
-
-fx_eur_panel as (
-    select
-        ds.as_of,
-        ccy.code as currency,
-        case
-            when ccy.code = 'EUR' then 1::numeric(20, 8)
-            else (
-                select fx.rate
-                from {{ source('raw', 'fx_rate') }} as fx
-                where
-                    fx.base_ccy = 'EUR'
-                    and fx.quote_ccy = ccy.code
-                    and fx.as_of <= ds.as_of
-                order by fx.as_of desc
-                limit 1
-            )
-        end as eur_to_ccy
-    from date_spine as ds
-    cross join currencies as ccy
 )
 
 select
@@ -186,11 +158,11 @@ select
 from panel as p
 inner join {{ source('raw', 'account') }} as a on p.account_id = a.id
 inner join {{ source('raw', 'instrument') }} as i on p.instrument_id = i.id
-left join fx_eur_panel as fx_acct
+left join {{ ref('int_fx_eur_daily') }} as fx_acct
     on
         p.as_of = fx_acct.as_of
         and a.currency = fx_acct.currency
-left join fx_eur_panel as fx_dkk
+left join {{ ref('int_fx_eur_daily') }} as fx_dkk
     on
         p.as_of = fx_dkk.as_of
         and fx_dkk.currency = 'DKK'

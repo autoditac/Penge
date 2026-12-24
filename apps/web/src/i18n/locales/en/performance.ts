@@ -23,6 +23,10 @@ const performance = {
     maxDrawdown: "Max drawdown",
     maxDrawdownDetail: "{{currency}} series, from running peak",
     chartLabel: "Zoomable net worth trend in {{currency}} with drawdown shading",
+    estimatedTag: "estimated",
+    reportedValue: "Reported: {{value}}",
+    estimatedNote:
+      "Between monthly statements, the net-worth line estimates changes for accounts updated less often. Drawdown and all figures use reported values.",
   },
   savings: {
     loadLabel: "cashflow",
@@ -48,6 +52,8 @@ const performance = {
     driftColumn: "Drift",
     footnote:
       "Targets are documented planning defaults (<code>src/config/targets.ts</code>), not a persisted household setting yet.",
+    estimatedFootnote:
+      "Between monthly statements, chart shares estimate changes for accounts updated less often; table figures remain reported values.",
   },
   drilldown: {
     eyebrow: "Drill-down — {{timeframe}}, {{currency}}",
@@ -59,6 +65,8 @@ const performance = {
     accountColumn: "Account",
     kindColumn: "Asset kind",
     latestColumn: "Latest ({{currency}})",
+    estimatedFootnote:
+      "Between monthly statements, chart lines estimate changes for accounts updated less often; table figures remain reported values.",
   },
   scope: {
     kind: "Asset class",

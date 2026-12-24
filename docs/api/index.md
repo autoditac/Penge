@@ -53,6 +53,14 @@ Database resolution follows the same rules as every other component:
 
 All series endpoints accept `since`, `until`, `account_id`, `entity_id`,
 `limit`, and `offset`; the default window is one year.
+`/net-worth/daily` accepts `valuation=statement|chart` (default `statement`).
+In `statement` mode it reads `mart_net_worth_daily` (forward-filled reported
+snapshots), and `statement_balance_*` equals `balance_*` with `estimated: false`.
+In `chart` mode it reads `mart_net_worth_chart_daily`
+([ADR-0070](../decisions/0070-chart-valuation-between-statements.md)), returning
+smoothed chart values in `balance_*`, the reported statement values in
+`statement_balance_*`, and `estimated: true` whenever the day lies between two
+reports of a non-cash position.
 `/net-worth/daily?group=total` preserves the legacy partial EUR and DKK sums by
 default; Overview opts into `require_complete_eur=true` or
 `require_complete_dkk=true` for the selected display currency, so incomplete

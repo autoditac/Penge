@@ -56,6 +56,7 @@ import type {
   MetaRefreshResponse,
   NetWorthSeriesResponse,
   NetWorthTotalSeriesResponse,
+  NetWorthValuation,
   ReturnsScope,
   ReturnsSeriesResponse,
   ReturnsSummaryResponse,
@@ -91,6 +92,10 @@ export type SeriesParams = {
   readonly since?: string;
   readonly until?: string;
   readonly limit?: number;
+};
+
+export type NetWorthSeriesParams = SeriesParams & {
+  readonly valuation?: NetWorthValuation;
 };
 
 export type QueryValue = boolean | string | number | readonly string[] | undefined;
@@ -261,7 +266,9 @@ export function fetchAllocation(by: AllocationDimension): Promise<AllocationResp
   return getJson("/allocation/current", { by }, allocationResponseSchema);
 }
 
-export function fetchNetWorthTotal(params: SeriesParams): Promise<NetWorthTotalSeriesResponse> {
+export function fetchNetWorthTotal(
+  params: NetWorthSeriesParams,
+): Promise<NetWorthTotalSeriesResponse> {
   return getAllPages(
     "/net-worth/daily",
     { group: "total", ...params },
@@ -271,7 +278,9 @@ export function fetchNetWorthTotal(params: SeriesParams): Promise<NetWorthTotalS
 }
 
 /** Fetch every account-level point, following the API's offset pagination. */
-export function fetchAllNetWorthByAccount(params: SeriesParams): Promise<NetWorthSeriesResponse> {
+export function fetchAllNetWorthByAccount(
+  params: NetWorthSeriesParams,
+): Promise<NetWorthSeriesResponse> {
   return getAllPages(
     "/net-worth/daily",
     { group: "account", ...params },

@@ -24,7 +24,7 @@ pytestmark = pytest.mark.skipif(
 
 
 def _build_dbt(*selectors: str) -> None:
-    build = run_dbt("build", "--select", *selectors)
+    build = run_dbt("build", "--indirect-selection=cautious", "--select", *selectors)
     assert build.returncode == 0, build.stdout + build.stderr
 
 

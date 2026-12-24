@@ -31,8 +31,21 @@ function money(value: number | null, currency: "DKK" | "EUR"): string {
   return formatMoney(value, currency).replace(/\s+/g, " ");
 }
 
-function point(asOf: string, dkk: string | null, eur: string | null): NetWorthTotalPoint {
-  return { as_of: asOf, balance_dkk: dkk, balance_eur: eur };
+function point(
+  asOf: string,
+  dkk: string | null,
+  eur: string | null,
+  overrides: Partial<NetWorthTotalPoint> = {},
+): NetWorthTotalPoint {
+  return {
+    as_of: asOf,
+    balance_dkk: dkk,
+    balance_eur: eur,
+    estimated: false,
+    statement_balance_dkk: dkk,
+    statement_balance_eur: eur,
+    ...overrides,
+  };
 }
 
 describe("Overview history", () => {
@@ -139,6 +152,7 @@ describe("Overview history", () => {
     expect(query).toHaveBeenCalledWith({
       since: "2024-02-29",
       until: "2024-05-31",
+      valuation: "chart",
       require_complete_eur: true,
     });
     expect(chart.mock.calls[0]?.[0].option.series).toMatchObject([
@@ -180,6 +194,7 @@ describe("Overview history", () => {
     expect(query).toHaveBeenLastCalledWith({
       since: "2026-01-29",
       until: "2026-04-29",
+      valuation: "chart",
       require_complete_dkk: true,
     });
     expect(screen.getByText(money(825, "DKK"))).toBeInTheDocument();
@@ -190,6 +205,7 @@ describe("Overview history", () => {
     expect(query).toHaveBeenLastCalledWith({
       since: "2026-04-01",
       until: "2026-04-29",
+      valuation: "chart",
       require_complete_dkk: true,
     });
     expect(chart.mock.lastCall?.[0].option.series).toMatchObject([
@@ -233,6 +249,41 @@ describe("Overview history", () => {
     ]);
     expect(screen.getByText(money(110, "EUR"))).toBeInTheDocument();
     expect(screen.getByText(/^\+10\s?%$/)).toBeInTheDocument();
+  });
+
+  it("keeps the headline total and period change on statement values while plotting chart values", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-04-29T12:00:00Z"));
+    query.mockReturnValue({
+      data: {
+        points: [
+          point("2026-04-01", "787.5", "105", {
+            estimated: true,
+            statement_balance_dkk: "750",
+            statement_balance_eur: "100",
+          }),
+          point("2026-04-29", "825", "110"),
+        ],
+      },
+    });
+    renderWithTheme(<OverviewPage />);
+
+    // Chart plots the estimated start value (105), while the baseline and
+    // headline % change measure from the reported statement value (100 -> 110 = +10%).
+    expect(chart.mock.calls[0]?.[0].option.series).toMatchObject([
+      {
+        data: [
+          ["2026-04-01", 105],
+          ["2026-04-29", 110],
+        ],
+        markLine: { data: [{ yAxis: 100 }] },
+      },
+      { name: "Latest", data: [["2026-04-29", 110]] },
+    ]);
+    expect(screen.getByText(/^\+10\s?%$/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Between monthly statements, the line estimates changes/),
+    ).toBeInTheDocument();
   });
 });
 

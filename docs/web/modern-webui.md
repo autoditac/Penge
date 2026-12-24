@@ -36,9 +36,14 @@ adapt to the available space, and tables keep their columns for comparison.
   **Last 3 months** (default), **This month**, **Last month**, **This year**,
   and **Custom**. It sets the period for both the trend and the tracked-account
   balances and changes; allocation stays a current snapshot.
-  The trend requests `require_complete_eur` or `require_complete_dkk` for the
-  selected currency, so a day with any non-zero account balance missing that
-  conversion is incomplete: its total is unavailable and the chart shows a gap.
+  The trend requests `valuation=chart` ([ADR-0070](../decisions/0070-chart-valuation-between-statements.md))
+  and `require_complete_eur` or `require_complete_dkk` for the
+  selected currency, so monthly-reported positions (Nordnet, PFA, real estate)
+  move smoothly between statements while a day with any non-zero account
+  balance missing that conversion stays a gap. Tooltips mark estimated points
+  and show the reported statement value next to the estimate, and a short note
+  below the chart explains the convention. The headline total, the percentage
+  change, and its dotted baseline always use reported statement values.
   The percentage starts at the first complete observation after the latest
   incomplete day, with its date shown. Gaps stay empty and
   isolated observations remain visible. The total and conversion coverage are
@@ -116,7 +121,11 @@ adapt to the available space, and tables keep their columns for comparison.
   forward.
   Historical weights and drill-down use the same reporting-kind
   categories as current allocation, including combining `opsparingskonto`
-  with `savings`. Returns methodology lives in the
+  with `savings`. The trend line, asset-class weight chart, and drill-down
+  lines use `valuation=chart` ([ADR-0070](../decisions/0070-chart-valuation-between-statements.md))
+  with estimated tooltips and footnotes, while the KPI header, drawdown series
+  and max-drawdown figure, drift table, drill-down latest column, returns, and
+  fee drag stay on reported statement values. Returns methodology lives in the
   [returns engine docs](../analytics/returns.md) (ADR-0039).
 
   ![Performance dashboard v1 rendering synthetic demo data](img/performance-dashboard-v1.png)

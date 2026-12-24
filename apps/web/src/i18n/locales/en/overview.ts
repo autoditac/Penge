@@ -12,6 +12,10 @@ const overview = {
     value: "Net worth in {{currency}}",
     changeSince: "<change>{{change}}</change> since <date>{{date}}</date>",
     changeUnavailable: "Change over this window unavailable",
+    estimatedTag: "estimated",
+    reportedValue: "Reported: {{value}}",
+    estimatedNote:
+      "Between monthly statements, the line estimates changes for accounts updated less often. All figures remain reported values.",
   },
   allocation: {
     title: "Allocation",

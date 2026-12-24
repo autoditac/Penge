@@ -1,0 +1,57 @@
+version: 2
+
+models:
+  - name: mart_net_worth_chart_daily
+    description: >
+      Daily chart values per account next to the statement values (ADR-0070).
+      Same grain and statement columns as `mart_net_worth_daily`. Between two
+      reports of a non-cash position, chart values follow daily prices where
+      they exist and otherwise spread the change evenly; cash, report dates,
+      and days after the last report keep the statement value. Charts only:
+      figures, returns, and tax use the statement values.
+    columns:
+      - name: entity_id
+        description: Owning entity, copied from `raw.account.entity_id`.
+        data_tests:
+          - not_null
+      - name: account_id
+        description: Account the values are reported for.
+        data_tests:
+          - not_null
+          - relationships:
+              to: source('raw', 'account')
+              field: id
+      - name: account_currency
+        description: ISO 4217 currency of the underlying account.
+        data_tests:
+          - not_null
+      - name: as_of
+        description: Calendar date of the daily value.
+        data_tests:
+          - not_null
+      - name: balance_acct_ccy
+        description: Chart value on `as_of` in `account_currency`.
+        data_tests:
+          - not_null
+      - name: balance_eur
+        description: >
+          Chart value in EUR: the statement EUR value plus the chart
+          adjustment converted with the same ECB rate.
+      - name: balance_dkk
+        description: >
+          Chart value in DKK: the statement DKK value plus the chart
+          adjustment converted via EUR.
+      - name: statement_balance_acct_ccy
+        description: Statement value, equal to `mart_net_worth_daily.balance_acct_ccy`.
+        data_tests:
+          - not_null
+      - name: statement_balance_eur
+        description: Statement value in EUR, equal to `mart_net_worth_daily.balance_eur`.
+      - name: statement_balance_dkk
+        description: Statement value in DKK, equal to `mart_net_worth_daily.balance_dkk`.
+      - name: is_estimated
+        description: >
+          True when the chart value differs from the statement value, i.e. the
+          day lies between two reports of a non-cash position.
+        data_tests:
+          - not_null

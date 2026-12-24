@@ -2345,6 +2345,8 @@
       
         
       
+        
+      
     
     
     
@@ -4051,6 +4053,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../decisions/0070-chart-valuation-between-statements/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0070 Chart valuation between statements
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -4328,6 +4358,14 @@ Database resolution follows the same rules as every other component:
 </table>
 <p>All series endpoints accept <code>since</code>, <code>until</code>, <code>account_id</code>, <code>entity_id</code>,
 <code>limit</code>, and <code>offset</code>; the default window is one year.
+<code>/net-worth/daily</code> accepts <code>valuation=statement|chart</code> (default <code>statement</code>).
+In <code>statement</code> mode it reads <code>mart_net_worth_daily</code> (forward-filled reported
+snapshots), and <code>statement_balance_*</code> equals <code>balance_*</code> with <code>estimated: false</code>.
+In <code>chart</code> mode it reads <code>mart_net_worth_chart_daily</code>
+(<a href="../decisions/0070-chart-valuation-between-statements/">ADR-0070</a>), returning
+smoothed chart values in <code>balance_*</code>, the reported statement values in
+<code>statement_balance_*</code>, and <code>estimated: true</code> whenever the day lies between two
+reports of a non-cash position.
 <code>/net-worth/daily?group=total</code> preserves the legacy partial EUR and DKK sums by
 default; Overview opts into <code>require_complete_eur=true</code> or
 <code>require_complete_dkk=true</code> for the selected display currency, so incomplete

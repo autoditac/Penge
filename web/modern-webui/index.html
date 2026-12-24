@@ -2503,6 +2503,8 @@
       
         
       
+        
+      
     
     
     
@@ -4209,6 +4211,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0070-chart-valuation-between-statements/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0070 Chart valuation between statements
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -4466,9 +4496,14 @@ adapt to the available space, and tables keep their columns for comparison.</p>
   <strong>Last 3 months</strong> (default), <strong>This month</strong>, <strong>Last month</strong>, <strong>This year</strong>,
   and <strong>Custom</strong>. It sets the period for both the trend and the tracked-account
   balances and changes; allocation stays a current snapshot.
-  The trend requests <code>require_complete_eur</code> or <code>require_complete_dkk</code> for the
-  selected currency, so a day with any non-zero account balance missing that
-  conversion is incomplete: its total is unavailable and the chart shows a gap.
+  The trend requests <code>valuation=chart</code> (<a href="../../decisions/0070-chart-valuation-between-statements/">ADR-0070</a>)
+  and <code>require_complete_eur</code> or <code>require_complete_dkk</code> for the
+  selected currency, so monthly-reported positions (Nordnet, PFA, real estate)
+  move smoothly between statements while a day with any non-zero account
+  balance missing that conversion stays a gap. Tooltips mark estimated points
+  and show the reported statement value next to the estimate, and a short note
+  below the chart explains the convention. The headline total, the percentage
+  change, and its dotted baseline always use reported statement values.
   The percentage starts at the first complete observation after the latest
   incomplete day, with its date shown. Gaps stay empty and
   isolated observations remain visible. The total and conversion coverage are
@@ -4546,7 +4581,11 @@ adapt to the available space, and tables keep their columns for comparison.</p>
   forward.
   Historical weights and drill-down use the same reporting-kind
   categories as current allocation, including combining <code>opsparingskonto</code>
-  with <code>savings</code>. Returns methodology lives in the
+  with <code>savings</code>. The trend line, asset-class weight chart, and drill-down
+  lines use <code>valuation=chart</code> (<a href="../../decisions/0070-chart-valuation-between-statements/">ADR-0070</a>)
+  with estimated tooltips and footnotes, while the KPI header, drawdown series
+  and max-drawdown figure, drift table, drill-down latest column, returns, and
+  fee drag stay on reported statement values. Returns methodology lives in the
   <a href="../../analytics/returns/">returns engine docs</a> (ADR-0039).</li>
 </ul>
 <p><img alt="Performance dashboard v1 rendering synthetic demo data" src="../img/performance-dashboard-v1.png" /></p>

@@ -61,6 +61,10 @@ function ConfiguredAskPengePage({
   const [serviceError, setServiceError] = useState<string | null>(null);
   const statusRequestId = useRef(0);
   const unlinkPending = useRef(false);
+  // A failed sign-out keeps asking blocked until sign-out succeeds, so a
+  // status refresh cannot re-enable asking for an account that is still linked.
+  const unlinkFailed = useRef(false);
+  const [retrySignOut, setRetrySignOut] = useState(false);
 
   const refreshStatus = useCallback(async (): Promise<void> => {
     const requestId = ++statusRequestId.current;
@@ -78,7 +82,7 @@ function ConfiguredAskPengePage({
         return;
       }
       setStatus(null);
-      setServiceError("Ask Penge could not be reached. Nothing was sent.");
+      setServiceError("Ask Penge could not be reached, so asking is paused.");
       setServiceState("error");
     }
   }, [client]);
@@ -88,7 +92,7 @@ function ConfiguredAskPengePage({
   }, [refreshStatus]);
 
   const refreshStatusUnlessUnlinking = (): void => {
-    if (!unlinkPending.current) {
+    if (!unlinkPending.current && !unlinkFailed.current) {
       void refreshStatus();
     }
   };
@@ -104,9 +108,13 @@ function ConfiguredAskPengePage({
       setServiceError(null);
       try {
         await client.unlinkGitHub();
+        unlinkFailed.current = false;
+        setRetrySignOut(false);
         await refreshStatus();
       } catch {
-        setServiceError("Signing out did not finish. Retry before asking again.");
+        unlinkFailed.current = true;
+        setRetrySignOut(true);
+        setServiceError("Signing out did not finish, so asking is paused.");
         setServiceState("error");
       } finally {
         unlinkPending.current = false;
@@ -125,7 +133,8 @@ function ConfiguredAskPengePage({
       featureEnabled={status?.featureEnabled ?? false}
       serviceState={serviceState}
       serviceError={serviceError}
-      onRetryStatus={refreshStatusUnlessUnlinking}
+      onRetryStatus={retrySignOut ? unlinkGitHub : refreshStatusUnlessUnlinking}
+      {...(retrySignOut ? { retryLabel: "Retry sign-out" } : {})}
       onAuthExpired={refreshStatusUnlessUnlinking}
       onModelUnavailable={refreshStatusUnlessUnlinking}
       {...(!isLocalAuth ? { onLinkGitHub: () => navigate(client.githubStartUrl) } : {})}

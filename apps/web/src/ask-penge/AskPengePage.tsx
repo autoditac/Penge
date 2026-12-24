@@ -36,6 +36,8 @@ type AskPengePageProps = {
   readonly onLinkGitHub?: () => void;
   readonly onUnlinkGitHub?: () => void;
   readonly onRetryStatus?: () => void;
+  /** Names what the service-error Retry action repeats; defaults to "Retry". */
+  readonly retryLabel?: string;
   readonly onAuthExpired?: () => void;
   readonly onModelUnavailable?: () => void;
 };
@@ -60,6 +62,7 @@ function chatNotice({
   serviceError,
   onLinkGitHub,
   onRetryStatus,
+  retryLabel,
 }: {
   readonly authMode: AuthMode;
   readonly authState: AuthState;
@@ -69,6 +72,7 @@ function chatNotice({
   readonly serviceError: string | null;
   readonly onLinkGitHub: (() => void) | undefined;
   readonly onRetryStatus: (() => void) | undefined;
+  readonly retryLabel: string;
 }): ChatNotice {
   const retry = onRetryStatus ? { label: "Retry", onClick: onRetryStatus } : undefined;
   const withAction = (text: string, action: ChatNotice["action"]): ChatNotice =>
@@ -80,7 +84,10 @@ function chatNotice({
     case "loading":
       return { text: "Connecting…" };
     case "error":
-      return withAction(serviceError ?? "Ask Penge could not be reached.", retry);
+      return withAction(
+        serviceError ?? "Ask Penge could not be reached.",
+        onRetryStatus ? { label: retryLabel, onClick: onRetryStatus } : undefined,
+      );
     case "ready":
       break;
   }
@@ -122,6 +129,7 @@ export function AskPengePage({
   onLinkGitHub,
   onUnlinkGitHub,
   onRetryStatus,
+  retryLabel = "Retry",
   onAuthExpired,
   onModelUnavailable,
 }: AskPengePageProps): React.JSX.Element {
@@ -426,6 +434,7 @@ export function AskPengePage({
     serviceError,
     onLinkGitHub,
     onRetryStatus,
+    retryLabel,
   });
   const textAction = {
     minHeight: "2.25rem",
@@ -543,7 +552,11 @@ export function AskPengePage({
           actionRef={composerActionRef}
           note={
             <>
-              {notice.text}
+              {/* Persistent so screen readers hear every availability change;
+                  the action stays outside so it is not read as part of it. */}
+              <Box component="span" role="status" aria-live="polite" aria-atomic="true">
+                {notice.text}
+              </Box>
               {notice.action ? (
                 <>
                   {" "}

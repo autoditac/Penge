@@ -1045,7 +1045,7 @@ describe("Ask Penge live page", () => {
       />,
     );
     expect(
-      await screen.findByText("Ask Penge could not be reached. Nothing was sent."),
+      await screen.findByText("Ask Penge could not be reached, so asking is paused."),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("Your sign-in expired.")).toBeInTheDocument();
@@ -1101,7 +1101,7 @@ describe("Ask Penge live page", () => {
     expect(screen.queryByText(/Signing out did not finish/i)).not.toBeInTheDocument();
   });
 
-  it("allows unlinking to be retried after a failure", async () => {
+  it("retries the failed sign-out from the notice instead of only refreshing status", async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(statusResponse())
@@ -1113,8 +1113,31 @@ describe("Ask Penge live page", () => {
     await screen.findByText(READY_NOTICE);
     await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
     expect(
-      await screen.findByText("Signing out did not finish. Retry before asking again."),
+      await screen.findByText("Signing out did not finish, so asking is paused."),
     ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+    await userEvent.type(screen.getByRole("textbox", { name: "Ask Penge" }), "Synthetic question");
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Retry sign-out" }));
+    expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(String(fetchMock.mock.calls[2]?.[0])).toBe("http://localhost:3000/chat/v1/auth/github");
+    expect(fetchMock.mock.calls[2]?.[1]).toMatchObject({ method: "DELETE" });
+  });
+
+  it("still signs out from the header after a failed sign-out", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(statusResponse())
+      .mockRejectedValueOnce(new TypeError("synthetic unlink failure"))
+      .mockResolvedValueOnce(jsonResponse({ status: "unlinked" }))
+      .mockResolvedValueOnce(statusResponse({ state: "not-linked", login: null }));
+    render(<AskPengeLivePage configuredBaseUrl="/chat" fetchFn={asFetch(fetchMock)} />);
+
+    await screen.findByText(READY_NOTICE);
+    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await screen.findByText("Signing out did not finish, so asking is paused.");
     await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
     expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(4);
@@ -1255,7 +1278,7 @@ describe("Ask Penge live page", () => {
       await screen.findByText(READY_NOTICE);
       await askQuestion();
       expect(
-        await screen.findByText("Ask Penge could not be reached. Nothing was sent."),
+        await screen.findByText("Ask Penge could not be reached, so asking is paused."),
       ).toBeInTheDocument();
       await userEvent.type(screen.getByRole("textbox", { name: "Ask Penge" }), "Another question");
       expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();

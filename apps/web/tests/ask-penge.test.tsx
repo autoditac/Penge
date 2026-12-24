@@ -270,7 +270,11 @@ describe("AskPengePage", () => {
       />,
     );
 
-    const line = screen.getByText(notice);
+    const status = screen.getByText(notice);
+    expect(status).toHaveAttribute("role", "status");
+    expect(status).toHaveAttribute("aria-live", "polite");
+    expect(within(status).queryByRole("button")).not.toBeInTheDocument();
+    const line = status.parentElement as HTMLElement;
     expect(line).toBe(composer().closest("form")?.lastElementChild);
     if (action === null) {
       expect(within(line).queryByRole("button")).not.toBeInTheDocument();

@@ -5,9 +5,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { accountKindLabel, assetClassLabel } from "../src/accountKinds";
 import { i18n } from "../src/i18n";
+import { localizeChartOption } from "../src/components/EChart";
 import { displayIsoDate } from "../src/i18n/format";
 import { browserLanguage } from "../src/i18n/languageSetting";
-import { formatExactSourceAmount } from "../src/household/money";
+import type { TooltipComponentOption } from "echarts/components";
+import type { EChartOption } from "../src/components/EChart";
+import { formatExactSourceAmount, formatHouseholdSourceAmount } from "../src/household/money";
 import { de, en } from "../src/i18n/resources";
 import { formatMoney, formatShare, formatSignedMoney } from "../src/money";
 
@@ -138,5 +141,47 @@ describe("exact source amounts", () => {
     expect(formatExactSourceAmount("-0.01", "DKK")).toBe("-0,01 DKK");
     expect(formatExactSourceAmount("1234567.891", "EUR")).toBe("1.234.567,891 EUR");
     expect(formatExactSourceAmount("not-a-number", "EUR")).toBe("not-a-number EUR");
+  });
+
+  it("formats foreign-currency household amounts exactly too", async () => {
+    expect(formatHouseholdSourceAmount("1234.5", "USD")).toBe("1234.5 USD");
+    await i18n.changeLanguage("de");
+    expect(formatHouseholdSourceAmount("1234.5", "USD")).toBe("1.234,5 USD");
+  });
+});
+
+describe("chart tooltips", () => {
+  afterEach(async () => {
+    await i18n.changeLanguage("en");
+  });
+
+  const tooltipOf = (option: EChartOption): TooltipComponentOption => {
+    const { tooltip } = localizeChartOption(option);
+    if (tooltip === undefined || Array.isArray(tooltip)) {
+      throw new Error("expected a single tooltip");
+    }
+    return tooltip;
+  };
+
+  it("leaves English chart options untouched", () => {
+    const option: EChartOption = { tooltip: { trigger: "axis" } };
+    expect(localizeChartOption(option)).toBe(option);
+  });
+
+  it("gives German tooltips German separators with every digit ECharts shows", async () => {
+    await i18n.changeLanguage("de");
+    const valueFormatter = tooltipOf({ tooltip: { trigger: "axis" } }).valueFormatter;
+
+    expect(valueFormatter?.(1234567.891, 0)).toBe("1.234.567,891");
+    expect(valueFormatter?.(-0.5, 0)).toBe("-0,5");
+    expect(valueFormatter?.(null, 0)).toBe("-");
+  });
+
+  it("keeps a chart's own tooltip formatters in German", async () => {
+    await i18n.changeLanguage("de");
+    const own = (): string => "own";
+
+    expect(tooltipOf({ tooltip: { valueFormatter: own } }).valueFormatter).toBe(own);
+    expect(tooltipOf({ tooltip: { formatter: own } }).valueFormatter).toBeUndefined();
   });
 });

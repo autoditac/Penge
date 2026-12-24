@@ -2,7 +2,7 @@
 
 import type { ImportRow, RowIssue } from "../api/schemas";
 import { i18n } from "../i18n";
-import { dateTimeFormat } from "../i18n/format";
+import { dateTimeFormat, formatExactDecimal } from "../i18n/format";
 
 /** Import sources the wizard offers, in picker order. */
 export const SOURCE_IDS = [
@@ -58,17 +58,19 @@ export function rowSummary(row: Pick<ImportRow, "kind" | "payload" | "issues">):
     return issueText;
   }
   if (row.kind === "product" && typeof row.payload["balance_dkk"] === "string") {
-    return `${String(row.payload["scheme_kind"])} · ${row.payload["balance_dkk"]} DKK`;
+    return `${String(row.payload["scheme_kind"])} · ${formatExactDecimal(row.payload["balance_dkk"])} DKK`;
   }
   if (row.kind === "policy_summary" && typeof row.payload["closing_balance_dkk"] === "string") {
-    return i18n.t("imports:rows.policyBalance", { balance: row.payload["closing_balance_dkk"] });
+    return i18n.t("imports:rows.policyBalance", {
+      balance: formatExactDecimal(row.payload["closing_balance_dkk"]),
+    });
   }
   if (row.kind === "holding" && typeof row.payload["market_value_dkk"] === "string") {
     const { name, quantity, market_value_dkk: marketValue } = row.payload;
     return i18n.t("imports:rows.holding", {
       name: String(name ?? i18n.t("imports:rows.unknownHolding")),
-      quantity: String(quantity ?? "—"),
-      value: String(marketValue ?? "—"),
+      quantity: formatExactDecimal(String(quantity ?? "—")),
+      value: formatExactDecimal(String(marketValue ?? "—")),
     });
   }
   return editableFields(row.payload)

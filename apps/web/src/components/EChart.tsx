@@ -22,6 +22,7 @@ import type { ComposeOption } from "echarts/core";
 import type { ECElementEvent } from "echarts/core";
 import type { BarSeriesOption, LineSeriesOption, PieSeriesOption } from "echarts/charts";
 import { currentLanguage } from "../i18n";
+import { formatChartTooltipValue } from "../i18n/format";
 import type {
   AxisPointerComponentOption,
   DataZoomComponentOption,
@@ -70,6 +71,25 @@ export type EChartOption = ComposeOption<
   | TooltipComponentOption
 >;
 
+function withDefaultValueFormatter(tooltip: TooltipComponentOption): TooltipComponentOption {
+  if (tooltip.formatter !== undefined || tooltip.valueFormatter !== undefined) {
+    return tooltip;
+  }
+  return { ...tooltip, valueFormatter: (value) => formatChartTooltipValue(value) };
+}
+
+/** German charts get German number separators in tooltips that set no formatter of
+ * their own. Series-level formatters still win, and English options pass unchanged. */
+export function localizeChartOption(option: EChartOption): EChartOption {
+  if (currentLanguage() !== "de" || option.tooltip === undefined) {
+    return option;
+  }
+  const tooltip = Array.isArray(option.tooltip)
+    ? option.tooltip.map(withDefaultValueFormatter)
+    : withDefaultValueFormatter(option.tooltip);
+  return { ...option, tooltip };
+}
+
 type EChartProps = {
   readonly option: EChartOption;
   readonly height: number;
@@ -108,7 +128,7 @@ export function EChart({
   }, []);
 
   useEffect(() => {
-    chartRef.current?.setOption(option, { notMerge: true });
+    chartRef.current?.setOption(localizeChartOption(option), { notMerge: true });
   }, [option]);
 
   useEffect(() => {

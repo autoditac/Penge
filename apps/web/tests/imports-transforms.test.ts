@@ -217,10 +217,24 @@ describe("German labels", () => {
     expect(
       rowSummary({
         kind: "holding",
-        payload: { name: "Synthetic Fund", quantity: "345", market_value_dkk: "49888.76" },
+        payload: { name: "Synthetic Fund", quantity: "1.5", market_value_dkk: "49888.76" },
         issues: [],
       }),
-    ).toBe("Synthetic Fund · 345 Stück · 49888.76 DKK");
+    ).toBe("Synthetic Fund · 1,5 Stück · 49.888,76 DKK");
+    expect(
+      rowSummary({
+        kind: "product",
+        payload: { scheme_kind: "livrente", balance_dkk: "1250.01" },
+        issues: [],
+      }),
+    ).toBe("livrente · 1.250,01 DKK");
+    expect(
+      rowSummary({
+        kind: "policy_summary",
+        payload: { closing_balance_dkk: "485.98" },
+        issues: [],
+      }),
+    ).toMatch(/^Policenguthaben: 485,98 DKK/);
     expect(formatTimestamp("2026-06-01T09:00:00Z")).toMatch(/^01\.06\.2026, \d{2}:\d{2}$/);
   });
 

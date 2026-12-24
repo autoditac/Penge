@@ -90,7 +90,7 @@
       },
       "AccountOverviewSnapshot": {
         "additionalProperties": false,
-        "description": "Latest and one-month-prior balances for one account.",
+        "description": "Latest balance and its comparison balance for one account.\n\nThe comparison is the last balance on or before the requested\n``compare_to`` day, or one calendar month before the latest balance.",
         "properties": {
           "account_id": {
             "title": "Account Id",
@@ -5336,6 +5336,25 @@
               ],
               "description": "Last day of the window (inclusive). Default: today.",
               "title": "Until"
+            }
+          },
+          {
+            "description": "Compare each latest balance with the last balance on or before this day (within since..until). Default: one calendar month before each latest balance.",
+            "in": "query",
+            "name": "compare_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Compare each latest balance with the last balance on or before this day (within since..until). Default: one calendar month before each latest balance.",
+              "title": "Compare To"
             }
           }
         ],

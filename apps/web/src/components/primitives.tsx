@@ -12,6 +12,7 @@ import Stack from "@mui/material/Stack";
 import ToggleButton from "@mui/material/ToggleButton";
 import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
 import Typography from "@mui/material/Typography";
+import { alpha } from "@mui/material/styles";
 
 export type Tone = "good" | "watch" | "critical" | "info" | "neutral";
 
@@ -187,8 +188,12 @@ type PageHeaderProps = {
 /** Page-level heading used at the top of every route (#271). */
 export function PageHeader({ title, description, badge }: PageHeaderProps): React.JSX.Element {
   return (
-    <Box component="section" sx={{ mb: 0.5 }}>
-      <Typography component="h1" variant="h4" sx={{ fontWeight: 600, mb: 0.5 }}>
+    <Box component="section">
+      <Typography
+        component="h1"
+        variant="h4"
+        sx={{ fontSize: { xs: "1.875rem", md: "2.25rem" }, textWrap: "balance", mb: 0.5 }}
+      >
         {title}
       </Typography>
       {description !== undefined ? (
@@ -208,7 +213,7 @@ type PanelProps = {
   readonly children: React.ReactNode;
 };
 
-/** A raised, bordered content panel with a consistent title/actions header. */
+/** A report section introduced by a fine rule, with a title/actions header. */
 export function Panel({ eyebrow, title, actions, children }: PanelProps): React.JSX.Element {
   return (
     <Paper
@@ -216,11 +221,11 @@ export function Panel({ eyebrow, title, actions, children }: PanelProps): React.
       variant="outlined"
       sx={{
         p: 0,
-        pb: 1.5,
+        pt: { xs: 1.5, md: 2 },
         border: 0,
-        borderBottom: "1px solid",
+        borderTop: "1px solid",
         borderRadius: 0,
-        borderColor: "divider",
+        borderColor: (theme) => alpha(theme.palette.text.primary, 0.55),
         bgcolor: "background.default",
         // Prevent intrinsic content (e.g. a segmented control row) from
         // pushing this panel wider than its grid/flex track, which would
@@ -235,11 +240,15 @@ export function Panel({ eyebrow, title, actions, children }: PanelProps): React.
           alignItems: "flex-start",
           justifyContent: "space-between",
           gap: 1.5,
-          mb: 1.25,
+          mb: 1.5,
         }}
       >
-        <Box>
-          <Typography component="h2" sx={{ m: 0, fontSize: "1.0625rem", fontWeight: 600 }}>
+        <Box sx={{ minWidth: 0 }}>
+          <Typography
+            component="h2"
+            variant="h6"
+            sx={{ m: 0, fontSize: { xs: "1.25rem", md: "1.375rem" }, textWrap: "balance" }}
+          >
             {title}
           </Typography>
           {eyebrow !== undefined ? (
@@ -331,7 +340,7 @@ export function SegmentedControl<T extends string>({
             minWidth: "2.75rem",
             px: 1.4,
             textTransform: "none",
-            fontWeight: 600,
+            fontWeight: 500,
             color: "text.secondary",
             border: "1px solid",
             borderColor: "divider",
@@ -339,8 +348,7 @@ export function SegmentedControl<T extends string>({
           },
           "& .Mui-selected": {
             color: "text.primary",
-            bgcolor: (theme) =>
-              `color-mix(in srgb, ${theme.palette.primary.main} 20%, transparent)`,
+            bgcolor: (theme) => `color-mix(in srgb, ${theme.palette.primary.main} 9%, transparent)`,
           },
         }}
       >

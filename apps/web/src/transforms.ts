@@ -24,7 +24,7 @@ export type AccountBalanceSnapshot = {
   readonly asOf: string;
   readonly balance: number;
   readonly comparisonAsOf: string | null;
-  readonly monthDelta: number | null;
+  readonly change: number | null;
 };
 
 /** Shift a UTC calendar date back, clamping to the target month's last day. */
@@ -69,18 +69,31 @@ export function accountBalanceSnapshots(
       asOf: snapshot.as_of,
       balance,
       comparisonAsOf: snapshot.comparison_as_of,
-      monthDelta: comparisonBalance === null ? null : balance - comparisonBalance,
+      change: comparisonBalance === null ? null : balance - comparisonBalance,
     });
   }
   return results;
 }
 
-/** Build one current and prior-month observation per account for demo data. */
+/** Build one latest and one comparison observation per account for demo data,
+ * mirroring `/accounts/overview`: the latest balance in `since..until`, compared
+ * with the last one on or before `compare_to` (default: one month earlier). */
 export function accountOverviewSnapshots(
   points: readonly NetWorthPoint[],
+  window: {
+    readonly since?: string;
+    readonly until?: string;
+    readonly compare_to?: string;
+  } = {},
 ): AccountOverviewSnapshot[] {
   const byAccount = new Map<string, NetWorthPoint[]>();
   for (const point of points) {
+    if (
+      (window.since !== undefined && point.as_of < window.since) ||
+      (window.until !== undefined && point.as_of > window.until)
+    ) {
+      continue;
+    }
     const accountPoints = byAccount.get(point.account_id) ?? [];
     accountPoints.push(point);
     byAccount.set(point.account_id, accountPoints);
@@ -93,7 +106,7 @@ export function accountOverviewSnapshots(
     if (latest === undefined) {
       continue;
     }
-    const targetDate = calendarMonthsAgo(latest.as_of, 1);
+    const targetDate = window.compare_to ?? calendarMonthsAgo(latest.as_of, 1);
     const comparison = sorted.findLast(
       (point) => point.as_of <= targetDate && parseDecimal(point.balance_acct_ccy) !== null,
     );
@@ -211,6 +224,55 @@ function convertedAmount(converted: string | null, native: string): number | nul
 /** Sum that stays unknown once any part is unknown. */
 function addKnown(sum: number | null, value: number | null): number | null {
   return sum === null || value === null ? null : sum + value;
+}
+
+export type AccountGroupTotal = {
+  /** Null when any member's latest balance is unknown in `currency`. */
+  readonly balance: number | null;
+  /** Null when the balance or any member's comparison balance is unknown. */
+  readonly change: number | null;
+};
+
+/** Latest balance and change since the comparison day, summed over one account group.
+ *
+ * Totals never mix currencies, so they always use a converted leg, even when
+ * rows show account currencies. A missing snapshot, missing comparison, or
+ * non-zero native amount without that conversion makes the part unknown.
+ */
+export function accountGroupTotal(
+  accountIds: readonly string[],
+  snapshots: readonly AccountOverviewSnapshot[],
+  currency: Currency,
+): AccountGroupTotal {
+  const byId = new Map(snapshots.map((snapshot) => [snapshot.account_id, snapshot]));
+  let balance: number | null = 0;
+  let comparison: number | null = 0;
+  for (const accountId of accountIds) {
+    const snapshot = byId.get(accountId);
+    if (snapshot === undefined) {
+      return { balance: null, change: null };
+    }
+    balance = addKnown(
+      balance,
+      convertedAmount(
+        currency === "EUR" ? snapshot.balance_eur : snapshot.balance_dkk,
+        snapshot.balance_acct_ccy,
+      ),
+    );
+    comparison = addKnown(
+      comparison,
+      snapshot.comparison_balance_acct_ccy === null
+        ? null
+        : convertedAmount(
+            currency === "EUR" ? snapshot.comparison_balance_eur : snapshot.comparison_balance_dkk,
+            snapshot.comparison_balance_acct_ccy,
+          ),
+    );
+  }
+  return {
+    balance,
+    change: balance === null || comparison === null ? null : balance - comparison,
+  };
 }
 
 export type MonthlyCashflow = {

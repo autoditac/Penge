@@ -78,9 +78,7 @@ function ConfiguredAskPengePage({
         return;
       }
       setStatus(null);
-      setServiceError(
-        "The trusted GitHub, feature, and model status could not be loaded. No request will be sent.",
-      );
+      setServiceError("Ask Penge could not be reached. Nothing was sent.");
       setServiceState("error");
     }
   }, [client]);
@@ -108,9 +106,7 @@ function ConfiguredAskPengePage({
         await client.unlinkGitHub();
         await refreshStatus();
       } catch {
-        setServiceError(
-          "The GitHub account could not be unlinked. Refresh status before asking again.",
-        );
+        setServiceError("Signing out did not finish. Retry before asking again.");
         setServiceState("error");
       } finally {
         unlinkPending.current = false;
@@ -125,8 +121,6 @@ function ConfiguredAskPengePage({
       transport={client.transport}
       authMode={isLocalAuth ? "local" : "oauth"}
       authState={status?.github.state ?? "not-configured"}
-      githubLogin={status?.github.login ?? null}
-      modelId={status?.model.id ?? "hydrafusion"}
       modelAvailable={status?.model.available ?? false}
       featureEnabled={status?.featureEnabled ?? false}
       serviceState={serviceState}

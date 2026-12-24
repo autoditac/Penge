@@ -27,13 +27,15 @@
     --chart-6: #aace96;
     --chart-7: #91c7dc;
     --chart-8: #a3a3a3;
+    --font-display:
+        "Iowan Old Style", Charter, "Bitstream Charter", "Sitka Text", Cambria, Georgia, serif;
     color-scheme: dark;
 }
 
 :root[data-theme="light"] {
-    --bg: #f4f4f2;
+    --bg: #fafaf8;
     --bg-raised: #ffffff;
-    --bg-inset: #eeeeeb;
+    --bg-inset: #f1f1ee;
     --border: rgba(0, 0, 0, 0.12);
     --text: #191919;
     --text-muted: #5c5c5a;
@@ -112,13 +114,27 @@ button {
     width: 100%;
 }
 
+/* Chomsky (SIL OFL 1.1, ADR-0068): a blackletter nameplate face, bundled so
+   it is served from our own origin. Only the wordmark uses it. */
+@font-face {
+    font-family: "Chomsky";
+    src: url("./assets/fonts/Chomsky.woff2") format("woff2");
+    font-weight: 400;
+    font-style: normal;
+    font-display: block;
+}
+
 .wordmark {
     display: flex;
     align-items: center;
     min-height: 3.5rem;
-    font-size: 1.4375rem;
-    letter-spacing: -0.04em;
-    font-weight: 720;
+    font-family: "Chomsky", var(--font-display);
+    font-size: 2.75rem;
+    font-weight: 400;
+    font-synthesis: none;
+    line-height: 1;
+    letter-spacing: 0;
+    white-space: nowrap;
     color: var(--text);
     text-decoration: none;
 }
@@ -231,15 +247,24 @@ button {
     }
 
     .wordmark {
-        font-size: 1.25rem;
+        font-size: 2rem;
     }
 
     .shellActions {
         font-size: 0.75rem;
+        white-space: nowrap;
     }
 
     .demoLabel {
         margin-inline: 0.5rem 0;
+    }
+}
+
+/* A 1.75rem nameplate still leads the bar on the narrowest phones without
+   pushing the freshness date and controls onto a second line. */
+@media (width < 400px) {
+    .wordmark {
+        font-size: 1.75rem;
     }
 }
 

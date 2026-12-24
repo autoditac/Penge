@@ -347,6 +347,7 @@ def test_account_overview_returns_latest_and_comparison_snapshot(
                     "(entity_id, account_id, account_currency, as_of, balance_acct_ccy, "
                     "balance_eur, balance_dkk) values "
                     "(:entity, :account, 'EUR', '2026-01-15', 100, 100, 746), "
+                    "(:entity, :account, 'EUR', '2026-02-01', 110, 110, 820.6), "
                     "(:entity, :account, 'EUR', '2026-02-15', 125, 125, 932.5)"
                 ),
                 {"entity": entity_id, "account": account_id},
@@ -372,6 +373,16 @@ def test_account_overview_returns_latest_and_comparison_snapshot(
                 "comparison_balance_dkk": Decimal("746"),
             }
         ]
+
+        # A requested comparison day replaces the one-month rule.
+        _, period_snapshots = data.fetch_account_overview(
+            since=date(2026, 1, 1),
+            until=date(2026, 2, 28),
+            compare_to=date(2026, 2, 10),
+        )
+        assert [
+            (row["comparison_as_of"], row["comparison_balance_eur"]) for row in period_snapshots
+        ] == [(date(2026, 2, 1), Decimal("110"))]
     finally:
         with engine.begin() as conn:
             conn.execute(text("drop table if exists analytics_marts.mart_net_worth_daily"))

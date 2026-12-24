@@ -38,6 +38,7 @@ import {
   uploadImport,
 } from "./client";
 import type {
+  AccountOverviewParams,
   AuthorizeConnectionInput,
   CommitOptions,
   ReturnsParams,
@@ -90,15 +91,15 @@ export function useAccounts(): UseQueryResult<readonly AccountSummary[], Error> 
 }
 
 export function useAccountOverview(
-  params: SeriesParams,
+  params: AccountOverviewParams,
 ): UseQueryResult<AccountOverviewResponse, Error> {
   return useQuery({
-    queryKey: ["account-overview", params.since ?? null, params.until ?? null],
+    queryKey: ["account-overview", params.since, params.until, params.compare_to ?? null],
     staleTime: staleTimeMs,
     queryFn: async () => {
       if (demoMode) {
         const fixtures = await import("../demo/fixtures");
-        return fixtures.demoAccountOverview;
+        return fixtures.demoAccountOverview(params);
       }
       return fetchAccountOverview(params);
     },

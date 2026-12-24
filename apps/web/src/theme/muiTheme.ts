@@ -9,6 +9,12 @@ import { paletteTokens } from "./tokens";
 
 export const uiFont = 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
 
+/** Editorial serif for the wordmark, headings and headline figures. Installed
+ * system faces only, so no font download: Iowan/Charter on Apple, Bitstream
+ * Charter on Linux, Sitka/Cambria on Windows, then Georgia or any serif. */
+export const displayFont =
+  '"Iowan Old Style", Charter, "Bitstream Charter", "Sitka Text", Cambria, Georgia, serif';
+
 const prefersReducedMotion =
   typeof window !== "undefined" && "matchMedia" in window
     ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -45,8 +51,20 @@ export function buildMuiTheme(mode: ThemeMode): Theme {
       fontFamily: uiFont,
       body1: { fontSize: "0.9375rem", lineHeight: 1.5 },
       body2: { fontSize: "0.875rem", lineHeight: 1.45 },
-      h4: { fontSize: "1.625rem", fontWeight: 650, lineHeight: 1.25, letterSpacing: "-0.03em" },
-      h6: { fontSize: "1.0625rem", fontWeight: 600, lineHeight: 1.35, letterSpacing: "-0.015em" },
+      h4: {
+        fontFamily: displayFont,
+        fontSize: "2.25rem",
+        fontWeight: 400,
+        lineHeight: 1.15,
+        letterSpacing: "-0.01em",
+      },
+      h6: {
+        fontFamily: displayFont,
+        fontSize: "1.375rem",
+        fontWeight: 400,
+        lineHeight: 1.25,
+        letterSpacing: "-0.005em",
+      },
       button: { textTransform: "none", fontWeight: 550, letterSpacing: "normal" },
     },
     transitions: prefersReducedMotion

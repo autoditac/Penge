@@ -101,36 +101,43 @@ export const demoDashboard: DashboardData = {
     {
       code: "dk-lager-tax-drag",
       severity: "warning",
-      title: "DK lager taxation lowers spendable liquidity in weak years.",
-      nextAction: "Compare ASK/frie midler routing before changing contributions.",
+      title:
+        "Lagerbeskatning (Danish yearly tax on fund gains, even unsold) can leave us less cash to spend in weak years.",
+      nextAction:
+        "Before changing how much we pay in, compare our ASK (share savings account) with frie midler (normal investment account).",
     },
     {
       code: "de-vorabpauschale-review",
       severity: "info",
-      title: "DE Vorabpauschale assumptions need yearly source review.",
-      nextAction: "Refresh basiszins and Teilfreistellung assumptions before tax close.",
+      title:
+        "Our Vorabpauschale (German yearly advance tax on funds) figures need checking against official sources every year.",
+      nextAction:
+        "Before we close the tax year, update the Basiszins (Germany's yearly base rate) and Teilfreistellung (the tax-free share of fund income).",
     },
   ],
   planningQuestions: [
     {
       id: "can_we_retire",
-      question: "Can we retire on the planned timeline?",
+      question: "Can we stop working when we planned?",
       status: "ready",
-      summary: "Baseline is ready if the liquidity bridge remains ring-fenced.",
+      summary:
+        "Our base plan works, as long as we keep the savings for the years before our pensions start set aside.",
       evidenceCount: 4,
     },
     {
       id: "what_breaks_first",
-      question: "What breaks first if the plan fails?",
+      question: "What goes wrong first if things go badly?",
       status: "watch",
-      summary: "First weak point is liquid bridge depletion under lower-return stress.",
+      summary:
+        "If our investments grow less than expected, the savings for the years before our pensions start run out first.",
       evidenceCount: 5,
     },
     {
       id: "how_do_taxes_affect_plan",
-      question: "How do DK/DE taxes affect this plan?",
+      question: "How do Danish and German taxes change our plan?",
       status: "watch",
-      summary: "Tax drag is visible in both ASK/frie midler routing and DE fund taxation.",
+      summary:
+        "Taxes slow our growth in two places: whether we invest through our ASK (Danish share savings account) or frie midler (normal investment account), and how Germany taxes our funds.",
       evidenceCount: 6,
     },
   ],

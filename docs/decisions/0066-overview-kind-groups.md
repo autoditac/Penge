@@ -38,15 +38,16 @@ Choose option 1.
 
 The tracked-accounts list sorts by this order and keeps the API order within a group.
 Each group has one fixed colour from the theme's chart palette.
-Rows carry a faint wash of that colour, and the asset-kind donut sums kinds per group and uses the same colour for each slice.
+Each group is its own list under a heading with a dot in that colour, and its rows share a soft wash of the colour.
+The asset-kind donut sums kinds per group and uses the same colour for each slice.
 Red is not used for a group because the page uses it for losses.
-Rows still show the original source kind, and screen readers hear the group name before each account name.
+Rows still show the original source kind, and each group list is named by its heading for screen readers.
 
 ## Consequences
 
 ### Positive
 
-- Related accounts sit together, and a row's tint matches its donut slice.
+- Related accounts sit together, and a group's wash matches its donut slice.
 - Group colours stay stable when balances change rank.
 
 ### Negative

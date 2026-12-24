@@ -19,7 +19,7 @@ type ComposerProps = {
   readonly inputRef: React.RefObject<HTMLTextAreaElement | null>;
   /** The Send or Stop button, whichever is shown. */
   readonly actionRef: React.RefObject<HTMLButtonElement | null>;
-  readonly note: string;
+  readonly note: React.ReactNode;
 };
 
 /** On touch devices Enter inserts a newline; the send button submits. */

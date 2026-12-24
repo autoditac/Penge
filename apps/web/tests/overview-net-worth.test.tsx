@@ -10,13 +10,16 @@ import { DisplayCurrencyProvider } from "../src/displayCurrency";
 import { formatMoney } from "../src/money";
 import { renderWithTheme } from "./test-utils";
 
-const { query, chart } = vi.hoisted(() => ({
+const { query, chart, accountQuery } = vi.hoisted(() => ({
   query: vi.fn(),
   chart: vi.fn<(props: { option: EChartOption }) => null>(() => null),
+  accountQuery: vi.fn<(params: unknown) => unknown>(() => ({
+    data: { accounts: [], snapshots: [] },
+  })),
 }));
 vi.mock("../src/api/queries", () => ({
   useNetWorthTotal: query,
-  useAccountOverview: () => ({ data: { accounts: [], snapshots: [] } }),
+  useAccountOverview: accountQuery,
   useAllocation: () => ({ data: { slices: [] } }),
 }));
 vi.mock("../src/components/EChart", () => ({ EChart: chart }));
@@ -37,6 +40,52 @@ describe("Overview history", () => {
     window.localStorage.clear();
     query.mockClear();
     chart.mockClear();
+    accountQuery.mockClear();
+  });
+
+  it("applies the page timeframe to tracked-account balances and changes", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-04-29T12:00:00Z"));
+    query.mockReturnValue({ data: { points: [point("2026-04-29", "825", "110")] } });
+    accountQuery.mockReturnValue({
+      data: {
+        accounts: [
+          {
+            account_id: "cash",
+            currency: "EUR",
+            entity_id: "person-a",
+            entity_name: "Person A",
+            iban_masked: "",
+            kind: "checking",
+            reporting_kind: "checking",
+            last_updated_at: null,
+            balance_changed_on: null,
+            name: "Cash account",
+            provider: "bank",
+          },
+        ],
+        snapshots: [],
+      },
+    });
+    renderWithTheme(<OverviewPage />);
+
+    expect(accountQuery).toHaveBeenLastCalledWith({
+      since: "2026-01-29",
+      until: "2026-04-29",
+      compare_to: "2026-01-29",
+    });
+    expect(screen.getByText("Balance · Change since 29 Jan 2026")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Last month" }));
+
+    expect(accountQuery).toHaveBeenLastCalledWith({
+      since: "2026-03-01",
+      until: "2026-03-31",
+      compare_to: "2026-03-01",
+    });
+    expect(
+      screen.getByText("Balance on 31 Mar 2026 · Change since 1 Mar 2026"),
+    ).toBeInTheDocument();
   });
 
   it("bounds the chart and change to the same three calendar months, clamped to month end", () => {
@@ -65,6 +114,7 @@ describe("Overview history", () => {
           ["2024-05-31", 110],
         ],
       },
+      { name: "Latest", data: [["2024-05-31", 110]] },
     ]);
     expect(screen.getByText(/^\+10\s?%$/)).toBeInTheDocument();
     expect(screen.getByText("29 Feb 2024")).toBeInTheDocument();
@@ -116,6 +166,7 @@ describe("Overview history", () => {
           ["2026-04-29", 825],
         ],
       },
+      { name: "Latest", data: [["2026-04-29", 825]] },
     ]);
     expect(screen.getByText(/^\+10\s?%$/)).toBeInTheDocument();
   });
@@ -141,7 +192,10 @@ describe("Overview history", () => {
           ["2026-04-28", 100],
           ["2026-04-29", 110],
         ],
+        // The baseline is where the change is measured from: after recovery.
+        markLine: { data: [{ yAxis: 100 }] },
       },
+      { name: "Latest", data: [["2026-04-29", 110]] },
     ]);
     expect(screen.getByText(money(110, "EUR"))).toBeInTheDocument();
     expect(screen.getByText(/^\+10\s?%$/)).toBeInTheDocument();

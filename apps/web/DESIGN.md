@@ -5,9 +5,9 @@ colors:
   graphite: "#111111"
   graphite-raised: "#1c1c1c"
   graphite-inset: "#090909"
-  paper: "#f4f4f2"
+  paper: "#fafaf8"
   paper-raised: "#ffffff"
-  paper-inset: "#eeeeeb"
+  paper-inset: "#f1f1ee"
   text-dark: "#f5f5f4"
   text-light: "#191919"
   muted-dark: "#adadad"
@@ -22,21 +22,21 @@ colors:
   critical-light: "#ac2440"
 typography:
   display:
-    fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
-    fontSize: "1.625rem"
-    fontWeight: 600
-    lineHeight: 1.25
-    letterSpacing: "-0.03em"
+    fontFamily: '"Iowan Old Style", Charter, "Bitstream Charter", "Sitka Text", Cambria, Georgia, serif'
+    fontSize: "2.25rem"
+    fontWeight: 400
+    lineHeight: 1.15
+    letterSpacing: "-0.01em"
   wordmark:
-    fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
-    fontSize: "1.4375rem"
-    fontWeight: 700
-    letterSpacing: "-0.04em"
+    fontFamily: 'Chomsky, "Iowan Old Style", Charter, "Bitstream Charter", "Sitka Text", Cambria, Georgia, serif'
+    fontSize: "2.75rem"
+    fontWeight: 400
+    letterSpacing: "0"
   title:
-    fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
-    fontSize: "1.0625rem"
-    fontWeight: 600
-    lineHeight: 1.35
+    fontFamily: '"Iowan Old Style", Charter, "Bitstream Charter", "Sitka Text", Cambria, Georgia, serif'
+    fontSize: "1.375rem"
+    fontWeight: 400
+    lineHeight: 1.25
   body:
     fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
     fontSize: "0.9375rem"
@@ -76,6 +76,9 @@ The Working Ledger.
 Penge turns household reporting into a readable ledger: native-currency values,
 their timelines, accounts, and provenance stay together. The interface favors
 quiet surfaces and compact, aligned information over stacks of oversized cards.
+It reads like a well-set financial page: serif headings and headline figures,
+light paper, generous space between sections, and hairline rules doing the work
+that boxes would otherwise do.
 Its visual identity belongs to Penge; Nordic finance products inform clarity and
 density, never their branding or page composition.
 
@@ -109,7 +112,7 @@ Both themes share semantic roles; values change with the selected mode.
 
 - **Graphite** (#111111): Dark page background.
 - **Raised graphite** (#1c1c1c): Dark raised surfaces and mobile navigation.
-- **Paper** (#f4f4f2): Light page background.
+- **Paper** (#fafaf8): Light page background.
 - **White paper** (#ffffff): Light raised surfaces.
 - **Primary text** (#f5f5f4 dark, #191919 light): Main labels and values.
 - **Muted text** (#adadad dark, #5c5c5a light): Secondary labels and context.
@@ -122,17 +125,23 @@ meaningful states; don't add colorful decoration to neutral controls.
 
 ## Typography
 
-**Display Font:** system UI stack
-**Wordmark Font:** system UI stack
+**Display Font:** installed editorial serif (Iowan Old Style, Charter, Bitstream
+Charter, Sitka Text, Cambria, Georgia, then any serif); never downloaded
+**Wordmark Font:** Chomsky, a bundled OFL blackletter nameplate face
+([ADR-0068](../../docs/decisions/0068-blackletter-wordmark-font.md)); the only
+downloaded font, used for nothing else
 **Body Font:** system UI stack
 **Label/Mono Font:** system UI stack for labels; monospace only for code and
 machine-like identifiers.
 
 ### Hierarchy
 
-- **Display** (600, 1.625rem, 1.25): Route heading, close to the data.
-- **Wordmark** (700, 1.4375rem): Compact product identifier in the navigation shell.
-- **Title** (600, 1.0625rem, 1.35): Section and panel headings.
+- **Display** (serif 400, 2.25rem / 1.875rem on phones, 1.15): Route heading.
+- **Figure** (serif 400, 2.75rem / 2.25rem on phones): The one headline amount
+  on a page, with lining tabular numerals.
+- **Wordmark** (Chomsky 400, 2.75rem / 2rem below 680px / 1.75rem below 400px):
+  "The Penge" nameplate in the navigation shell; never wraps.
+- **Title** (serif 400, 1.375rem / 1.25rem on phones, 1.25): Section and panel headings.
 - **Body** (400, 0.9375rem, 1.5): Explanations and ordinary content.
 - **Label** (500, 0.8125rem, 1.45): Controls, metadata, and table headings.
 
@@ -140,6 +149,9 @@ machine-like identifiers.
 
 **The Measure Rule.** Use tabular numerals for money, dates, and other values
 that readers compare across rows or time.
+
+**The Serif Is For Reading Rule.** The serif sets headings and headline figures.
+Controls, labels, row values and chart text stay in the system UI stack.
 
 ## Layout
 
@@ -165,7 +177,8 @@ reserve filled surfaces for controls or states that need separation.
 
 ## Shapes
 
-Panels are square-edged and separated by a fine bottom rule. Repeated rows use
+Panels are square-edged and introduced by a fine top rule in muted text colour.
+Repeated rows use
 1–2px corners; compact containers use 3–3.5px. Buttons and inputs use 4px,
 while alerts may use 6px. Avoid large pill-like radii on content surfaces.
 
@@ -205,10 +218,37 @@ secondary routes. Active text and underline indicate the current location.
 
 ### Financial overview
 
-Overview pairs one EUR total with one trailing twelve-month EUR trend.
-Aligned account rows start in EUR. A remembered EUR / Account currency control
-switches balances and monthly changes together. Native currency and freshness
-stay in the disclosure. The allocation table doubles as the donut's legend.
+Overview pairs one serif total in the display currency with its trend.
+The trend is a single fine line over a fill that fades into the paper. A dotted
+baseline marks the value the headline change is measured from, and a ringed dot
+marks the latest day. Value labels sit inside the plot above hairline gridlines,
+and the time axis reads by month or week, never by crowded days.
+Accounts are grouped under small serif headings with a colour dot. Each group's
+rows share one soft wash of the group's donut colour that fades out to the right,
+with hairline separators in the same hue. A remembered display-currency /
+Account currency control switches balances and monthly changes together. Native
+currency and freshness stay in the disclosure. The allocation table doubles as
+the donut's legend.
+One timeframe control beside the page title sets the period for the trend and
+the account list: each account shows its balance at the end of the period and
+its change since the period's first day, and each group heading sums both in
+the display currency. Allocation stays a current snapshot.
+
+### Plain language
+
+Penge is written for the two people who own the money, not for financial
+professionals. Say "our savings" and "can we stop working when we planned?",
+not "liquidity" or "retirement timeline". Official tax and product terms
+(lagerbeskatning, ASK, ratepension, Vorabpauschale, Teilfreistellung) stay
+as they are, because they are what our tax papers say, and get a short
+explanation in brackets the first time they appear in a block.
+Status chips use words ("Looks good", "Needs attention"), never internal codes.
+
+### Ask Penge
+
+The chat is the whole page: transcript and composer, no model or provider
+branding, no intro panel. Whatever blocks asking is one quiet line under the
+composer with the one action that unblocks it.
 
 ## Do's and Don'ts
 
@@ -223,5 +263,7 @@ stay in the disclosure. The allocation table doubles as the donut's legend.
 
 - **Don't** use oversized rounded cards as the default page structure.
 - **Don't** make color the only carrier of financial meaning.
-- **Don't** imitate another provider's brand, copy, or page composition.
+- **Don't** imitate another provider's brand, copy, or page composition. The one
+  deliberate exception is the owners' newspaper-style "The Penge" nameplate,
+  set in an openly licensed font rather than copied lettering (ADR-0068).
 - **Don't** shorten financial amounts to make them fit.

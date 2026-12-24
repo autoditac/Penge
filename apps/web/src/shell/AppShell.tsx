@@ -58,7 +58,7 @@ export function AppShell(): React.JSX.Element {
       >
         <Box className="shellBar" sx={shellBounds}>
           <Link to="/" className="wordmark">
-            Penge
+            The Penge
           </Link>
           {topNavigation ? (
             <nav className="topNav" aria-label="Primary">
@@ -90,10 +90,10 @@ export function AppShell(): React.JSX.Element {
           ...shellBounds,
           display: "flex",
           flexDirection: "column",
-          gap: 2,
+          gap: { xs: 4, md: 5 },
           width: "100%",
           mx: "auto",
-          pt: { xs: 2, md: 3 },
+          pt: { xs: 2.5, md: 4 },
           pb: topNavigation ? 6 : "calc(5rem + env(safe-area-inset-bottom))",
         }}
       >

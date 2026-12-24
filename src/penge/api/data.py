@@ -787,7 +787,8 @@ _ACCOUNT_OVERVIEW_SNAPSHOTS_SQL = """
         where
             n.account_id::text = latest.account_id
             and n.as_of >= :since
-            and n.as_of <= (
+            and n.as_of <= coalesce(
+                cast(:compare_to as date),
                 (date_trunc('month', latest.as_of)::date - interval '1 month')::date
                 + least(
                     extract(day from latest.as_of)::integer,
@@ -808,8 +809,14 @@ def fetch_account_overview(
     *,
     since: date,
     until: date,
+    compare_to: date | None = None,
 ) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
-    """Return accounts and bounded balance snapshots from one repeatable-read snapshot."""
+    """Return accounts and bounded balance snapshots from one repeatable-read snapshot.
+
+    Each snapshot pairs the latest balance in ``since..until`` with the last
+    balance on or before ``compare_to``, or one calendar month before that
+    latest balance when ``compare_to`` is omitted.
+    """
     with get_engine().connect() as connection:
         snapshot_connection = connection.execution_options(isolation_level="REPEATABLE READ")
         with snapshot_connection.begin():
@@ -823,7 +830,12 @@ def fetch_account_overview(
                 dict(row)
                 for row in snapshot_connection.execute(
                     text(_ACCOUNT_OVERVIEW_SNAPSHOTS_SQL),
-                    {"account_ids": account_ids, "since": since, "until": until},
+                    {
+                        "account_ids": account_ids,
+                        "since": since,
+                        "until": until,
+                        "compare_to": compare_to,
+                    },
                 ).mappings()
             ]
     return account_rows, snapshot_rows

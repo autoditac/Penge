@@ -61,3 +61,4 @@ We use the [MADR](https://adr.github.io/madr/) template — see [`adr-template.m
 | [0065](0065-global-display-currency.md) | Choose one display currency for converted reporting values | Proposed |
 | [0066](0066-overview-kind-groups.md) | Group Overview account kinds into household categories | Proposed |
 | [0067](0067-ask-penge-answer-markdown.md) | Render Ask Penge answers as Markdown with react-markdown | Proposed |
+| [0068](0068-blackletter-wordmark-font.md) | Bundle the Chomsky blackletter font for the wordmark | Proposed |

@@ -545,14 +545,14 @@ async function mapChatHttpError(
   if (publicCode === "hydrafusion_unavailable") {
     return {
       code: publicCode,
-      message: "Exact Copilot Fusion (hydrafusion) is unavailable for the linked GitHub account.",
+      message: "The answer model is not available for this account. Try again later.",
       retryable: false,
     };
   }
   if (publicCode === "auth_expired") {
     return {
       code: "auth_expired",
-      message: "The linked GitHub authorization expired. Reauthenticate to continue.",
+      message: "Your sign-in expired. Sign in again to continue.",
       retryable: false,
     };
   }
@@ -584,7 +584,7 @@ async function mapChatHttpError(
   if (response.status === 401 || response.status === 403) {
     return {
       code: "auth_expired",
-      message: "The linked GitHub authorization could not be verified. Reauthenticate to continue.",
+      message: "Your sign-in could not be verified. Sign in again to continue.",
       retryable: false,
     };
   }

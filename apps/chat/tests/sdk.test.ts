@@ -135,6 +135,34 @@ describe("Copilot SDK policy", () => {
     expect(GERMAN_ANSWER_INSTRUCTION).toContain("Penge MCP tool outputs");
   });
 
+  it("keeps every managed prompt section and strips environment context for German in the pinned SDK", () => {
+    // The pinned SDK's own empty-mode rewrite (private in its types), on a client that never starts.
+    const client = new CopilotClient({
+      connection: RuntimeConnection.forStdio({ env: {} }),
+      mode: "empty",
+      logLevel: "none",
+      sessionFs: { initialCwd: "/work", sessionStatePath: "/sessions", conventions: "posix" },
+    });
+    const transform: unknown = Reflect.get(client, "getSystemMessageConfigForMode");
+    if (typeof transform !== "function") {
+      throw new Error("the pinned SDK no longer rewrites system messages for empty mode");
+    }
+    const effective = (session: SessionConfig): unknown =>
+      transform.call(client, session.systemMessage);
+    const config = syntheticConfig();
+    const stripEnvironment = { environment_context: { action: "remove" } };
+
+    expect(effective(buildSessionConfig(config, "actor-1", "session-1", provider))).toEqual({
+      mode: "customize",
+      sections: stripEnvironment,
+    });
+    expect(effective(buildSessionConfig(config, "actor-1", "session-1", provider, "de"))).toEqual({
+      mode: "customize",
+      content: GERMAN_ANSWER_INSTRUCTION,
+      sections: stripEnvironment,
+    });
+  });
+
   it("approves only individual reviewed Penge MCP lookups without overriding managed approval", async () => {
     const session = buildSessionConfig(syntheticConfig(), "actor-1", "session-1", provider);
     const handle = session.onPermissionRequest;

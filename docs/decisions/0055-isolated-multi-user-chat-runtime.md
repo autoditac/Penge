@@ -51,7 +51,7 @@ This amendment is proposed and does not constitute owner approval.
 An absent `language` or `"en"` produces exactly the previous session configuration, which carries no system message in this mode.
 For `"de"`, the session adds one fixed, server-owned instruction through the SDK system message in `append` mode.
 The instruction asks for German prose with German number style, keeps account, merchant, and counterparty names, Danish and German product and tax terms, and currency codes unchanged, and requires every figure to come unchanged from Penge MCP tool output.
-`append` keeps every SDK-managed system section, including its safety guidance, and keeps the same `environment_context` removal that `mode: "empty"` applies without a system message; `replace` and section overrides stay forbidden.
+`append` keeps every SDK-managed system section, including its safety guidance, and keeps the same `environment_context` removal that `mode: "empty"` applies without a system message; `replace` and section overrides stay forbidden. `apps/chat/tests/sdk.test.ts` runs the pinned SDK's own empty-mode rewrite on both session configs to keep this true across SDK upgrades.
 Caller text never enters the system message, because the closed enum only selects a constant.
 Prompt bounds and checks, the model pin, tool allowlists and permission handling, identity binding, storage, and log redaction are unchanged.
 Prefixing the instruction to the user prompt was rejected because it mixes server instructions into caller text and consumes the 8,000-character question bound.

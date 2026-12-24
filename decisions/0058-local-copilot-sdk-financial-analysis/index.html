@@ -2343,6 +2343,8 @@
       
         
       
+        
+      
     
     
     
@@ -4251,6 +4253,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0069-web-ui-translation-i18next/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0069 Web UI translation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -4642,6 +4672,11 @@ default <code>isolated</code> mode across <code>@penge/mcp</code>, <code>@penge/
     analysis system message requiring <code>get_source_coverage</code> first for
     household-wide questions, side-by-side EUR and DKK reporting, and zero
     invented arithmetic.</li>
+<li>When a request selects <code>language: "de"</code> (see
+    <a href="../0069-web-ui-translation-i18next/">ADR-0069</a> and the response language
+    amendment in <a href="../0055-isolated-multi-user-chat-runtime/">ADR-0055</a>), the
+    same <code>append</code> system message is followed by a fixed German answer
+    instruction; an absent <code>language</code> or <code>"en"</code> leaves it unchanged.</li>
 </ul>
 <h3 id="2-unredacted-local-mcp-text-and-wider-transaction-search-bounds">2. Unredacted local MCP text and wider transaction search bounds<a class="headerlink" href="#2-unredacted-local-mcp-text-and-wider-transaction-search-bounds" title="Permanent link">&para;</a></h3>
 <ul>
@@ -4661,7 +4696,8 @@ default <code>isolated</code> mode across <code>@penge/mcp</code>, <code>@penge/
 <ul>
 <li><code>@penge/chat</code> exposes <code>pnpm --filter @penge/chat ask</code> (wrapped as
   <code>just ask "&lt;question&gt;"</code>), streaming tool progress and the Copilot SDK's
-  grounded answer directly in the terminal (or structured JSON with <code>--json</code>).</li>
+  grounded answer directly in the terminal (or structured JSON with <code>--json</code>).
+  <code>--language de</code> requests a German answer through the same fixed instruction.</li>
 <li><code>GET /v1/auth/status</code> includes <code>authMode: "local"</code> in local mode; <code>@penge/web</code>
   accepts any non-empty <code>model.id</code> when <code>authMode === "local"</code> while continuing
   to require <code>model.id === "hydrafusion"</code> when <code>authMode</code> is <code>"oauth"</code> or

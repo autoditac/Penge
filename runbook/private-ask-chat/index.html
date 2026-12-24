@@ -2337,6 +2337,8 @@
       
         
       
+        
+      
     
     
     
@@ -4015,6 +4017,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0069-web-ui-translation-i18next/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0069 Web UI translation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -4156,7 +4186,7 @@ See <a href="../../decisions/0054-private-ask-chat-deployment/">ADR-0054</a>.</p
 <h1 id="346-has-fixed-the-backend-environment-and-credential-file-names-recorded-below-immutable-oauth2-proxy-subject-extraction-and-the-nginx-mounted-secret-include-mechanism-remain-unproven-so-their-activation-tokens-stay-unresolved">346 has fixed the backend environment and credential-file names recorded below; immutable oauth2-proxy subject extraction and the nginx mounted-secret include mechanism remain unproven, so their activation tokens stay unresolved.<a class="headerlink" href="#346-has-fixed-the-backend-environment-and-credential-file-names-recorded-below-immutable-oauth2-proxy-subject-extraction-and-the-nginx-mounted-secret-include-mechanism-remain-unproven-so-their-activation-tokens-stay-unresolved" title="Permanent link">&para;</a></h1>
 </li>
 <li>The agreed external API base is <code>/ask/api/</code>, with <code>VITE_PENGE_CHAT_BASE_URL=/ask/api/</code>; <code>PENGE_CHAT_PUBLIC_API_BASE</code> is the external HTTPS URL ending in <code>/ask/api/</code>, while <code>PENGE_CHAT_PUBLIC_APP_ORIGIN</code> is the HTTPS origin only.</li>
-<li>Internal routes are <code>GET /v1/auth/status</code>, <code>GET /oauth/github/start</code>, <code>GET /oauth/github/callback</code>, <code>DELETE /v1/auth/github</code>, <code>POST /v1/chat</code> (SSE), <code>POST /v1/chat/stop</code>, and quota-free <code>/health</code>.</li>
+<li>Internal routes are <code>GET /v1/auth/status</code>, <code>GET /oauth/github/start</code>, <code>GET /oauth/github/callback</code>, <code>DELETE /v1/auth/github</code>, <code>POST /v1/chat</code> (SSE, body <code>{"question", "language"?: "en" | "de"}</code>), <code>POST /v1/chat/stop</code>, and quota-free <code>/health</code>.</li>
 <li>The external OAuth callback must remain <code>/ask/api/oauth/github/callback</code>; the web SPA retains <code>/ask</code>, only <code>/ask/api/</code> proxies to chat with the prefix stripped, and no root-level OAuth route may be exposed.</li>
 <li>Nginx must overwrite lowercase-equivalent <code>x-penge-auth-issuer</code>, <code>x-penge-auth-subject</code>, and <code>x-penge-proxy-secret</code>; mutable user, email, login, and client-ID forwarding is not an identity contract. Keep immutable-subject extraction and proxy-secret include tokens unresolved until the integrated proxy, backend, and WebUI behavior is demonstrated and reviewed.</li>
 <li>No multi-user host deployment or authorized two-account live acceptance has been performed for this deployment seam.</li>

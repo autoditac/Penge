@@ -1066,6 +1066,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#language-and-formats-adr-0069" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Language and formats (ADR-0069)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#architecture" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2372,6 +2383,8 @@
       
         
           
+        
+      
         
       
         
@@ -4168,6 +4181,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0069-web-ui-translation-i18next/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0069 Web UI translation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -4299,6 +4340,17 @@
     <span class="md-ellipsis">
       
         Design system (ADR-0045)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#language-and-formats-adr-0069" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Language and formats (ADR-0069)
       
     </span>
   </a>
@@ -4573,7 +4625,8 @@ adapt to the available space, and tables keep their columns for comparison.</p>
   selected model), asks the owner to sign in with <code>gh auth login</code> without
   OAuth redirect actions, and connects over Vite's same-origin <code>/ask/api/</code>
   loopback proxy via <code>just chat-local</code> + <code>just web-ui-ask-local</code>. Bounded
-  questions (maximum 8,000 characters) stream from <code>POST &lt;base&gt;/v1/chat</code>.
+  questions (maximum 8,000 characters) stream from <code>POST &lt;base&gt;/v1/chat</code>; the
+  optional body field <code>language</code> (<code>"en"</code> or <code>"de"</code>) selects the answer language.
   Concurrent status refreshes
   cannot overwrite a newer unlink result. Unlink requests cannot overlap, and
   a successful unlink is followed by a status refresh. A failed unlink keeps
@@ -4671,8 +4724,9 @@ foundation only; the visual language stays Penge's own.</p>
   and Spending remain directly reachable in a bottom bar, with secondary
   destinations in a labelled More menu. Freshness, demo status, refresh,
   and theme controls remain available across breakpoints. A settings button
-  in the header opens <strong>Display currency</strong> (EUR or DKK, stored in the browser)
-  and <strong>Data sources</strong> (Imports, Connections); their routes are unchanged.</li>
+  in the header opens <strong>Display currency</strong> (EUR or DKK, stored in the browser),
+  <strong>Language</strong> (Automatic, Deutsch, English; see below) and <strong>Data sources</strong>
+  (Imports, Connections); their routes are unchanged.</li>
 <li><strong>Primitives</strong>: <code>src/components/primitives.tsx</code> provides the shared
   building blocks used by every page: <code>PageHeader</code>, <code>Panel</code> (a flat,
   ruled section with title, supporting label, and actions), <code>MetricCard</code>/<code>KpiCard</code>,
@@ -4693,6 +4747,47 @@ foundation only; the visual language stays Penge's own.</p>
   the primitives, <code>AppShell</code> responsive behaviour, and the notifications
   queue. Existing <code>*.test.ts</code> unit tests for data/transform logic are
   unaffected.</li>
+</ul>
+<h2 id="language-and-formats-adr-0069">Language and formats (ADR-0069)<a class="headerlink" href="#language-and-formats-adr-0069" title="Permanent link">&para;</a></h2>
+<p>The WebUI is available in English and German
+(<a href="../../decisions/0069-web-ui-translation-i18next/">ADR-0069</a>).</p>
+<ul>
+<li><strong>Choosing the language</strong>: a German browser (any <code>de-*</code> in
+  <code>navigator.languages</code> ahead of English) gets German; every other browser gets
+  English. <strong>Settings → Language</strong> can pin Deutsch or English for this browser
+  (<code>localStorage</code> key <code>penge-webui-language</code>); <strong>Automatic</strong> removes the pin
+  and names the language it resolves to. <code>&lt;html lang&gt;</code> follows the choice.
+  Switching remounts the routed pages; state that must survive it, such as Ask
+  Penge's sign-out guard, lives in providers above the router.</li>
+<li><strong>Texts</strong>: <code>src/i18n/</code> holds the i18next setup and one file per area
+  namespace (<code>common</code>, <code>shell</code>, <code>overview</code>, <code>performance</code>, <code>household</code>,
+  <code>imports</code>, <code>connections</code>, <code>ask</code>, <code>planning</code>) under <code>locales/en</code> and
+  <code>locales/de</code>. Keys are type-checked, German files must contain exactly the
+  English keys, and <code>tests/i18n.test.ts</code> checks placeholders and markup.
+  Every new visible string needs both languages.</li>
+<li><strong>Formats</strong>: <code>src/i18n/format.ts</code> provides cached <code>Intl</code> formatters —
+  <code>en-DK</code> in English (<code>€1,250,819</code>, ISO dates) and <code>de-DE</code> in German
+  (<code>1.250.819 €</code>, <code>46,9 %</code>, <code>29.04.2026</code>). Chart time axes use ECharts' German
+  locale; chart tooltips without their own formatter get German separators
+  (<code>EChart.tsx</code>), and MUI's own control texts ("Öffnen", "Leeren") use MUI's
+  <code>deDE</code> theme locale. Stored decimals shown as is (source amounts, imported
+  holding quantities and values) keep every digit and only swap separators
+  (<code>formatExactDecimal</code>: <code>1234.5</code> → <code>1.234,5</code>). Currency codes never change with the language. Typed split and
+  payment-detail amounts accept one decimal comma (<code>-12,50</code>); thousands
+  separators are still rejected.</li>
+<li><strong>Data stays as stored</strong>: account, merchant and counterparty names, renamed
+  categories, server error details and audit texts are not translated.
+  Account and instrument kinds get readable names in both languages
+  (<code>src/accountKinds.ts</code>); unknown kinds show their identifier. Default
+  spending categories show a German name only while they keep their seeded id
+  and default English name (<code>src/household/defaultCategories.ts</code>); saving an
+  untouched default keeps the stored English name.</li>
+<li><strong>Ask Penge</strong> sends the UI language with each question, and the chat runtime
+  asks the model to answer in German for <code>de</code> (see the response language
+  amendment in <a href="../../decisions/0055-isolated-multi-user-chat-runtime/">ADR-0055</a>).</li>
+<li><strong>Tests</strong> render in English by default (<code>tests/setup-dom.ts</code>); Playwright
+  pins <code>en-US</code>, and <code>e2e/german.spec.ts</code> covers a German browser and the
+  manual switch.</li>
 </ul>
 <h2 id="architecture">Architecture<a class="headerlink" href="#architecture" title="Permanent link">&para;</a></h2>
 <ul>

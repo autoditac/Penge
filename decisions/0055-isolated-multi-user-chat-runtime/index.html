@@ -2343,6 +2343,8 @@
       
         
       
+        
+      
     
     
     
@@ -3780,6 +3782,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#response-language-amendment-2026-12-24" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Response language amendment — 2026-12-24
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#existing-decision" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4201,6 +4214,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../0069-web-ui-translation-i18next/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0069 Web UI translation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -4338,6 +4379,17 @@
     <span class="md-ellipsis">
       
         Proposed transport amendment — 2026-11-19
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#response-language-amendment-2026-12-24" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Response language amendment — 2026-12-24
       
     </span>
   </a>
@@ -4487,6 +4539,17 @@ The service rejects any existing socket path, including a live or stale socket, 
 Actual rootless UID/GID mapping, nginx group access, SELinux policy, no published port or host networking, and denial of same-network peer TCP access require explicit verification.
 The proxy-secret and immutable identity-header boundary, owner decision, human security/privacy review, and live entitlement and isolation gates are unchanged.
 This amendment is proposed and does not constitute owner approval.</p>
+<h3 id="response-language-amendment-2026-12-24">Response language amendment — 2026-12-24<a class="headerlink" href="#response-language-amendment-2026-12-24" title="Permanent link">&para;</a></h3>
+<p><a href="../0069-web-ui-translation-i18next/">ADR-0069</a> translates the web UI and lets Ask Penge answer in German.
+<code>POST /v1/chat</code> therefore accepts an optional <code>language</code> field limited by a strict schema to <code>"en"</code> or <code>"de"</code>; any other value or extra field is still rejected before a session starts.
+An absent <code>language</code> or <code>"en"</code> produces exactly the previous session configuration, which carries no system message in this mode.
+For <code>"de"</code>, the session adds one fixed, server-owned instruction through the SDK system message in <code>append</code> mode.
+The instruction asks for German prose with German number style, keeps account, merchant, and counterparty names, Danish and German product and tax terms, and currency codes unchanged, and requires every figure to come unchanged from Penge MCP tool output.
+<code>append</code> keeps every SDK-managed system section, including its safety guidance, and keeps the same <code>environment_context</code> removal that <code>mode: "empty"</code> applies without a system message; <code>replace</code> and section overrides stay forbidden. <code>apps/chat/tests/sdk.test.ts</code> runs the pinned SDK's own empty-mode rewrite on both session configs to keep this true across SDK upgrades.
+Caller text never enters the system message, because the closed enum only selects a constant.
+Prompt bounds and checks, the model pin, tool allowlists and permission handling, identity binding, storage, and log redaction are unchanged.
+Prefixing the instruction to the user prompt was rejected because it mixes server instructions into caller text and consumes the 8,000-character question bound.
+Server-generated completion, evidence, and error texts remain English.</p>
 <h3 id="existing-decision">Existing decision<a class="headerlink" href="#existing-decision" title="Permanent link">&para;</a></h3>
 <p><code>apps/chat</code> is a strict TypeScript service listening only on a configured loopback address.
 The authenticated external browser origin is separate from the listener and must use HTTPS outside local development.
@@ -4563,6 +4626,7 @@ The official Copilot and MCP SDK dependencies are required to execute and verify
 <li>Architecture issue #345 and ADR-0053</li>
 <li>Local single-owner mode: <a href="../0058-local-copilot-sdk-financial-analysis/">ADR-0058</a> (<code>PENGE_CHAT_RUNTIME_MODE=local</code>; default <code>isolated</code> mode continues to enforce all rules in this ADR)</li>
 <li>MCP source coverage issue #344</li>
+<li>Response language for German Ask Penge answers: <a href="../0069-web-ui-translation-i18next/">ADR-0069</a></li>
 <li>Web stream contract issue #343 and PR #349</li>
 <li>Infrastructure issue #342</li>
 <li><a href="../../runbook/chat-runtime/">Chat runtime operations</a></li>

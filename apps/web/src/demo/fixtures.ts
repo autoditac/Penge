@@ -217,7 +217,7 @@ export function demoNetWorthByAccountFor(valuation: NetWorthValuation): NetWorth
 export function demoAccountOverview(params: AccountOverviewParams): AccountOverviewResponse {
   return {
     accounts: [...demoAccounts],
-    snapshots: accountOverviewSnapshots(demoNetWorthByAccount.points, params),
+    snapshots: accountOverviewSnapshots(demoNetWorthByAccountFor("statement").points, params),
   };
 }
 

@@ -550,6 +550,10 @@ function DriftSection({ timeframe }: { readonly timeframe: Timeframe }): React.J
     "statement",
   );
   const drift = allocationDrift(statementHistory, targetWeightsByKind);
+  const statementDateIndex = new Map(statementHistory.dates.map((date, index) => [date, index]));
+  const statementWeightByKind = new Map(
+    statementHistory.kinds.map((kind, index) => [kind, statementHistory.weights[index] ?? []]),
+  );
   const estimatedDates = new Set(
     netWorth.data.points.filter((point) => point.estimated).map((point) => point.as_of),
   );
@@ -567,7 +571,9 @@ function DriftSection({ timeframe }: { readonly timeframe: Timeframe }): React.J
         }
         const dateKey = axisDateFromTooltipItem(first);
         const headerDate = dateKey ? displayIsoDate(dateKey) : "";
-        const header = estimatedDates.has(dateKey)
+        const isEstDay = estimatedDates.has(dateKey);
+        const stmtIdx = statementDateIndex.get(dateKey);
+        const header = isEstDay
           ? `${escapeHtml(headerDate)} · ${escapeHtml(t("trend.estimatedTag"))}`
           : escapeHtml(headerDate);
         const lines = [`<div>${header}</div>`];
@@ -578,7 +584,18 @@ function DriftSection({ timeframe }: { readonly timeframe: Timeframe }): React.J
               : Number(item.value);
           const marker = typeof item.marker === "string" ? item.marker : "";
           const name = escapeHtml(item.seriesName ?? "");
-          lines.push(`<div>${marker}${name}: ${escapeHtml(formatShare(numeric))}</div>`);
+          const kind =
+            typeof item.seriesIndex === "number" ? history.kinds[item.seriesIndex] : undefined;
+          const stmtShare =
+            kind !== undefined && stmtIdx !== undefined
+              ? (statementWeightByKind.get(kind)?.[stmtIdx] ?? null)
+              : null;
+          const reportedSuffix = isEstDay
+            ? ` <span style="opacity:0.75">(${escapeHtml(t("trend.reportedValue", { value: formatShare(stmtShare) }))})</span>`
+            : "";
+          lines.push(
+            `<div>${marker}${name}: ${escapeHtml(formatShare(numeric))}${reportedSuffix}</div>`,
+          );
         }
         return lines.join("");
       },
@@ -737,9 +754,7 @@ function DrilldownBody({
       : perKindSeries(netWorth.data.points, accounts.data, currency, "statement");
   const displayLabel = (label: string): string =>
     mode === "kind" ? accountKindLabel(label) : label;
-  const statementByLabelAndDate = new Map(
-    statementSeries.map((entry) => [displayLabel(entry.label), new Map(entry.series)]),
-  );
+  const statementBySeriesIndex = statementSeries.map((entry) => new Map(entry.series));
   const estimatedDates = new Set(
     netWorth.data.points.filter((point) => point.estimated).map((point) => point.as_of),
   );
@@ -776,7 +791,10 @@ function DrilldownBody({
               : Number(rawValue);
           const marker = typeof item.marker === "string" ? item.marker : "";
           const name = item.seriesName ?? "";
-          const stmtValue = statementByLabelAndDate.get(name)?.get(dateKey) ?? null;
+          const stmtValue =
+            typeof item.seriesIndex === "number"
+              ? (statementBySeriesIndex[item.seriesIndex]?.get(dateKey) ?? null)
+              : null;
           const differs =
             isEstDay &&
             numeric !== null &&

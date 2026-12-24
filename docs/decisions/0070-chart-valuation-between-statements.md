@@ -40,8 +40,8 @@ Per account and day, the chart value is built from the statement panel.
 An account's report dates are the days with at least one non-cash holding snapshot.
 Every non-cash part below is anchored at all of them, so a position bought or sold between two reports fades in or out instead of stepping on the next report.
 
-- **Cash** (`instrument.kind = 'cash'`) is used as reported.
-  Cash moves in real steps, such as a deposit or a card payment.
+- **Cash** (`instrument.kind = 'cash'`) is used as reported, except linked manual PFA history recorded via `record_cash_balance`, which bridges into the imported pension.
+  Genuine cash moves in real steps, such as a deposit or a card payment.
 - **Securities with daily prices** are valued per instrument between two report dates.
   The value on the earlier report is scaled by the price change since then, converted to the account currency.
   The part the price does not explain (purchases, sales, fees, the provider's own rounding) is spread evenly up to the next report.

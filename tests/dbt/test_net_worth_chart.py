@@ -11,6 +11,8 @@ import pytest
 from sqlalchemy import text
 
 from penge.api import data
+from penge.manual.entries import BalanceEntry
+from penge.manual.service import record_cash_balance
 from tests.dbt.conftest import DB_URL, DBT_AVAILABLE, run_dbt
 
 if TYPE_CHECKING:
@@ -390,6 +392,90 @@ def test_pfa_manual_to_imported_handover_bridges_smoothly(engine: Engine, _trunc
     assert rows[date(2026, 1, 3)]["is_estimated"] is True
     assert rows[date(2026, 1, 5)]["balance_acct_ccy"] == Decimal("1400.0000")
     assert rows[date(2026, 1, 5)]["is_estimated"] is False
+
+
+def test_pfa_manual_cash_balance_handover_bridges_smoothly(engine: Engine, _truncate: None) -> None:
+    """Manual PFA history created via record_cash_balance uses a cash instrument."""
+    record_cash_balance(
+        engine,
+        BalanceEntry(
+            entity="Synthetic",
+            account_name="PFA Ratepension 98-765-432",
+            currency="DKK",
+            as_of=date(2026, 1, 1),
+            balance=Decimal("1000"),
+        ),
+    )
+    record_cash_balance(
+        engine,
+        BalanceEntry(
+            entity="Synthetic",
+            account_name="Genuine Checking",
+            currency="DKK",
+            as_of=date(2026, 1, 1),
+            balance=Decimal("500"),
+        ),
+    )
+    record_cash_balance(
+        engine,
+        BalanceEntry(
+            entity="Synthetic",
+            account_name="Genuine Checking",
+            currency="DKK",
+            as_of=date(2026, 1, 5),
+            balance=Decimal("900"),
+        ),
+    )
+
+    with engine.begin() as conn:
+        owner = conn.scalar(text("select id from entity where name = 'Synthetic'"))
+        checking_id = conn.scalar(
+            text("select id from account where provider = 'manual' and name = 'Genuine Checking'")
+        )
+        assert owner is not None
+        assert checking_id is not None
+        imported_id = conn.scalar(
+            text(
+                "insert into account (entity_id, provider, external_id, name, kind, currency) "
+                "values (:owner, 'pfa', '98765432:ratepension:1', "
+                "'PFA Ratepension 98765432', 'ratepension', 'DKK') returning id"
+            ),
+            {"owner": owner},
+        )
+        imported_inst = conn.scalar(
+            text(
+                "insert into instrument (name, kind, currency, ticker) "
+                "values ('PFA Ratepension Product', 'fund', 'DKK', 'PFA:PRODUCT:RATEPENSION') "
+                "returning id"
+            )
+        )
+        assert imported_id is not None
+        assert imported_inst is not None
+
+    _insert_fx(engine, as_of=date(2026, 1, 1), quote_ccy="DKK", rate=Decimal("7.5"))
+    _insert_snapshot(
+        engine,
+        account_id=str(imported_id),
+        instrument_id=str(imported_inst),
+        as_of=date(2026, 1, 5),
+        market_value=Decimal("1400"),
+    )
+
+    _build_chart_mart()
+
+    pfa_rows = _fetch_account_chart(engine, str(imported_id))
+    assert pfa_rows[date(2026, 1, 1)]["balance_acct_ccy"] == Decimal("1000.0000")
+    assert pfa_rows[date(2026, 1, 1)]["is_estimated"] is False
+    assert pfa_rows[date(2026, 1, 3)]["balance_acct_ccy"] == Decimal("1200.0000")
+    assert pfa_rows[date(2026, 1, 3)]["statement_balance_acct_ccy"] == Decimal("1000.0000")
+    assert pfa_rows[date(2026, 1, 3)]["is_estimated"] is True
+    assert pfa_rows[date(2026, 1, 5)]["balance_acct_ccy"] == Decimal("1400.0000")
+    assert pfa_rows[date(2026, 1, 5)]["is_estimated"] is False
+
+    # Genuine cash account still steps without smoothing.
+    cash_rows = _fetch_account_chart(engine, str(checking_id))
+    assert cash_rows[date(2026, 1, 3)]["balance_acct_ccy"] == Decimal("500.0000")
+    assert cash_rows[date(2026, 1, 3)]["is_estimated"] is False
 
 
 def test_api_data_queries_chart_valuation_and_completeness(

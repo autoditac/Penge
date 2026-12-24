@@ -6,7 +6,9 @@
 -- Statement values carry each holding snapshot forward until the next one,
 -- which draws monthly reports as steps. Chart values follow the change
 -- between two reports instead:
---   * Cash (`instrument.kind = 'cash'`) stays as reported.
+--   * Cash (`instrument.kind = 'cash'`) stays as reported, except linked
+--     manual PFA history recorded via `record_cash_balance`, which bridges
+--     into the imported pension.
 --   * An account's report dates are the days with at least one non-cash
 --     holding snapshot. Every non-cash component is anchored at all of
 --     them, so a position bought or sold between two reports fades in or
@@ -23,6 +25,11 @@
 -- Charts only: figures, returns, and tax keep the statement values.
 
 with
+pfa_manual_sources as (
+    select distinct s.manual_id as account_id
+    from {{ ref('int_pfa_source_snapshot') }} as s
+),
+
 positions as (
     select
         p.account_id,
@@ -37,7 +44,13 @@ positions as (
             p.source_account_id = hs.account_id
             and p.instrument_id = hs.instrument_id
             and p.as_of = hs.as_of
-    where p.instrument_kind <> 'cash'
+    where
+        p.instrument_kind <> 'cash'
+        or exists (
+            select 1
+            from pfa_manual_sources as ms
+            where ms.account_id = p.source_account_id
+        )
 ),
 
 priced_instruments as (

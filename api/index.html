@@ -2341,6 +2341,8 @@
       
         
       
+        
+      
     
     
     
@@ -3991,6 +3993,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../decisions/0068-blackletter-wordmark-font/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0068 Blackletter wordmark font
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -4246,7 +4276,7 @@ Database resolution follows the same rules as every other component:
 </tr>
 <tr>
 <td><code>/accounts/overview</code></td>
-<td>Account directory and one-month balance snapshots from one consistent database view</td>
+<td>Account directory and balance-change snapshots from one consistent database view</td>
 </tr>
 <tr>
 <td><code>/meta/freshness</code></td>
@@ -4273,10 +4303,14 @@ default; Overview opts into <code>require_complete_eur=true</code> or
 <code>require_complete_dkk=true</code> for the selected display currency, so incomplete
 days are gaps (<a href="../decisions/0065-global-display-currency/">ADR-0065</a>).
 <code>/allocation/current</code> returns <code>weight_eur</code> and <code>weight_dkk</code>, each a share of
-the total converted to that currency. <code>/accounts/overview</code> accepts <code>since</code> and <code>until</code> and returns
-account metadata with each account's latest balance and one-month comparison
-(<code>balance_*</code> and <code>comparison_balance_*</code> in account currency, EUR and DKK)
-from the same repeatable-read database snapshot.</p>
+the total converted to that currency. <code>/accounts/overview</code> accepts <code>since</code>,
+<code>until</code> and an optional <code>compare_to</code> day within that window. It returns account
+metadata with each account's latest balance in the window and a comparison
+balance (<code>balance_*</code> and <code>comparison_balance_*</code> in account currency, EUR and DKK)
+from the same repeatable-read database snapshot. The comparison is the last
+balance on or before <code>compare_to</code>, or one calendar month before the latest
+balance when <code>compare_to</code> is omitted. Overview passes the selected period's
+first day.</p>
 <p>Household income and expense reports use the isolated projection described in
 <a href="household-reporting/">Household reporting</a> and
 <a href="../decisions/0052-household-reporting-projection/">ADR-0052</a>.

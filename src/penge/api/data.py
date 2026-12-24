@@ -15,7 +15,7 @@ this module never opens a network connection (mirrors
 from __future__ import annotations
 
 from functools import lru_cache
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from sqlalchemy import text
 
@@ -86,7 +86,11 @@ _NET_WORTH_SQL = f"""
         account_currency,
         balance_acct_ccy,
         balance_eur,
-        balance_dkk
+        balance_dkk,
+        balance_acct_ccy as statement_balance_acct_ccy,
+        balance_eur as statement_balance_eur,
+        balance_dkk as statement_balance_dkk,
+        false as estimated
     from analytics_marts.mart_net_worth_daily
     {_SERIES_FILTER}
     order by as_of, account_id
@@ -99,7 +103,74 @@ _NET_WORTH_COUNT_SQL = f"""
     {_SERIES_FILTER}
 """
 
+_NET_WORTH_CHART_SQL = f"""
+    select
+        as_of,
+        entity_id::text as entity_id,
+        account_id::text as account_id,
+        account_currency,
+        balance_acct_ccy,
+        balance_eur,
+        balance_dkk,
+        statement_balance_acct_ccy,
+        statement_balance_eur,
+        statement_balance_dkk,
+        is_estimated as estimated
+    from analytics_marts.mart_net_worth_chart_daily
+    {_SERIES_FILTER}
+    order by as_of, account_id
+    limit :limit offset :offset
+"""
+
+_NET_WORTH_CHART_COUNT_SQL = f"""
+    select count(*)
+    from analytics_marts.mart_net_worth_chart_daily
+    {_SERIES_FILTER}
+"""
+
 _NET_WORTH_TOTAL_SQL = f"""
+    with totals as (
+        select
+            as_of,
+            case
+                when :require_complete_eur and count(*) filter (
+                    where balance_acct_ccy <> 0 and balance_eur is null
+                ) = 0
+                    then coalesce(sum(balance_eur), 0::numeric)
+                when :require_complete_eur then null
+                else sum(balance_eur)
+            end as balance_eur,
+            case
+                when :require_complete_dkk and count(*) filter (
+                    where balance_acct_ccy <> 0 and balance_dkk is null
+                ) = 0
+                    then coalesce(sum(balance_dkk), 0::numeric)
+                when :require_complete_dkk then null
+                else sum(balance_dkk)
+            end as balance_dkk
+        from analytics_marts.mart_net_worth_daily
+        {_SERIES_FILTER}
+        group by as_of
+    )
+    select
+        as_of,
+        balance_eur,
+        balance_dkk,
+        balance_eur as statement_balance_eur,
+        balance_dkk as statement_balance_dkk,
+        false as estimated
+    from totals
+    order by as_of
+    limit :limit offset :offset
+"""
+
+_NET_WORTH_TOTAL_COUNT_SQL = f"""
+    select count(distinct as_of)
+    from analytics_marts.mart_net_worth_daily
+    {_SERIES_FILTER}
+"""
+
+_NET_WORTH_CHART_TOTAL_SQL = f"""
     select
         as_of,
         case
@@ -117,17 +188,34 @@ _NET_WORTH_TOTAL_SQL = f"""
                 then coalesce(sum(balance_dkk), 0::numeric)
             when :require_complete_dkk then null
             else sum(balance_dkk)
-        end as balance_dkk
-    from analytics_marts.mart_net_worth_daily
+        end as balance_dkk,
+        case
+            when :require_complete_eur and count(*) filter (
+                where statement_balance_acct_ccy <> 0 and statement_balance_eur is null
+            ) = 0
+                then coalesce(sum(statement_balance_eur), 0::numeric)
+            when :require_complete_eur then null
+            else sum(statement_balance_eur)
+        end as statement_balance_eur,
+        case
+            when :require_complete_dkk and count(*) filter (
+                where statement_balance_acct_ccy <> 0 and statement_balance_dkk is null
+            ) = 0
+                then coalesce(sum(statement_balance_dkk), 0::numeric)
+            when :require_complete_dkk then null
+            else sum(statement_balance_dkk)
+        end as statement_balance_dkk,
+        coalesce(bool_or(is_estimated), false) as estimated
+    from analytics_marts.mart_net_worth_chart_daily
     {_SERIES_FILTER}
     group by as_of
     order by as_of
     limit :limit offset :offset
 """
 
-_NET_WORTH_TOTAL_COUNT_SQL = f"""
+_NET_WORTH_CHART_TOTAL_COUNT_SQL = f"""
     select count(distinct as_of)
-    from analytics_marts.mart_net_worth_daily
+    from analytics_marts.mart_net_worth_chart_daily
     {_SERIES_FILTER}
 """
 
@@ -158,11 +246,14 @@ def fetch_net_worth(
     entity_id: str | None,
     limit: int,
     offset: int,
+    valuation: Literal["statement", "chart"] = "statement",
 ) -> tuple[list[dict[str, object]], int]:
     """Return one page of account-day net-worth rows plus the total count."""
     params = _series_params(since, until, account_id, entity_id, limit, offset)
-    rows = _rows(_NET_WORTH_SQL, params)
-    return rows, _count(_NET_WORTH_COUNT_SQL, params)
+    sql = _NET_WORTH_CHART_SQL if valuation == "chart" else _NET_WORTH_SQL
+    count_sql = _NET_WORTH_CHART_COUNT_SQL if valuation == "chart" else _NET_WORTH_COUNT_SQL
+    rows = _rows(sql, params)
+    return rows, _count(count_sql, params)
 
 
 def fetch_net_worth_total(
@@ -175,13 +266,18 @@ def fetch_net_worth_total(
     offset: int,
     require_complete_eur: bool = False,
     require_complete_dkk: bool = False,
+    valuation: Literal["statement", "chart"] = "statement",
 ) -> tuple[list[dict[str, object]], int]:
     """Return one page of daily-total net-worth rows plus the total count."""
     params = _series_params(since, until, account_id, entity_id, limit, offset)
     params["require_complete_eur"] = require_complete_eur
     params["require_complete_dkk"] = require_complete_dkk
-    rows = _rows(_NET_WORTH_TOTAL_SQL, params)
-    return rows, _count(_NET_WORTH_TOTAL_COUNT_SQL, params)
+    sql = _NET_WORTH_CHART_TOTAL_SQL if valuation == "chart" else _NET_WORTH_TOTAL_SQL
+    count_sql = (
+        _NET_WORTH_CHART_TOTAL_COUNT_SQL if valuation == "chart" else _NET_WORTH_TOTAL_COUNT_SQL
+    )
+    rows = _rows(sql, params)
+    return rows, _count(count_sql, params)
 
 
 # ---------------------------------------------------------------------------

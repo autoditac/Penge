@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import pytest
 from fastapi.testclient import TestClient
@@ -32,6 +32,10 @@ def synthetic_net_worth_rows() -> list[dict[str, object]]:
             "balance_acct_ccy": Decimal("1000.0000"),
             "balance_eur": Decimal("1000.0000"),
             "balance_dkk": Decimal("7460.0000"),
+            "statement_balance_acct_ccy": Decimal("1000.0000"),
+            "statement_balance_eur": Decimal("1000.0000"),
+            "statement_balance_dkk": Decimal("7460.0000"),
+            "estimated": False,
         },
         {
             "as_of": date(2026, 6, 1),
@@ -41,6 +45,10 @@ def synthetic_net_worth_rows() -> list[dict[str, object]]:
             "balance_acct_ccy": Decimal("3730.0000"),
             "balance_eur": Decimal("500.0000"),
             "balance_dkk": Decimal("3730.0000"),
+            "statement_balance_acct_ccy": Decimal("3730.0000"),
+            "statement_balance_eur": Decimal("500.0000"),
+            "statement_balance_dkk": Decimal("3730.0000"),
+            "estimated": False,
         },
         {
             "as_of": date(2026, 6, 2),
@@ -50,6 +58,10 @@ def synthetic_net_worth_rows() -> list[dict[str, object]]:
             "balance_acct_ccy": Decimal("1010.0000"),
             "balance_eur": Decimal("1010.0000"),
             "balance_dkk": Decimal("7534.6000"),
+            "statement_balance_acct_ccy": Decimal("1010.0000"),
+            "statement_balance_eur": Decimal("1010.0000"),
+            "statement_balance_dkk": Decimal("7534.6000"),
+            "estimated": False,
         },
         {
             "as_of": date(2026, 6, 2),
@@ -59,8 +71,26 @@ def synthetic_net_worth_rows() -> list[dict[str, object]]:
             "balance_acct_ccy": Decimal("3730.0000"),
             "balance_eur": None,
             "balance_dkk": Decimal("3730.0000"),
+            "statement_balance_acct_ccy": Decimal("3730.0000"),
+            "statement_balance_eur": None,
+            "statement_balance_dkk": Decimal("3730.0000"),
+            "estimated": False,
         },
     ]
+
+
+def synthetic_net_worth_chart_rows() -> list[dict[str, object]]:
+    """Synthetic chart rows: a1 on day 1 carries an estimated chart value."""
+    rows = [dict(row) for row in synthetic_net_worth_rows()]
+    rows[0].update(
+        {
+            "balance_acct_ccy": Decimal("1005.0000"),
+            "balance_eur": Decimal("1005.0000"),
+            "balance_dkk": Decimal("7497.3000"),
+            "estimated": True,
+        }
+    )
+    return rows
 
 
 def synthetic_allocation_rows() -> list[dict[str, object]]:
@@ -259,6 +289,64 @@ def synthetic_benchmark_rows() -> list[dict[str, object]]:
     ]
 
 
+def _aggregate_net_worth_totals(
+    rows: list[dict[str, object]],
+    *,
+    require_complete_eur: bool,
+    require_complete_dkk: bool,
+) -> list[dict[str, object]]:
+    by_day: dict[date, list[dict[str, object]]] = {}
+    for row in rows:
+        as_of = row["as_of"]
+        assert isinstance(as_of, date)
+        by_day.setdefault(as_of, []).append(row)
+
+    def _sum_leg(
+        day_rows: list[dict[str, object]],
+        value_key: str,
+        acct_key: str,
+        require_complete: bool,
+    ) -> Decimal | None:
+        total = Decimal(0)
+        for item in day_rows:
+            acct_val = item[acct_key]
+            val = item[value_key]
+            assert isinstance(acct_val, Decimal)
+            if val is None:
+                if require_complete and acct_val != 0:
+                    return None
+            else:
+                assert isinstance(val, Decimal)
+                total += val
+        return total
+
+    return [
+        {
+            "as_of": day,
+            "balance_eur": _sum_leg(
+                day_rows, "balance_eur", "balance_acct_ccy", require_complete_eur
+            ),
+            "balance_dkk": _sum_leg(
+                day_rows, "balance_dkk", "balance_acct_ccy", require_complete_dkk
+            ),
+            "statement_balance_eur": _sum_leg(
+                day_rows,
+                "statement_balance_eur",
+                "statement_balance_acct_ccy",
+                require_complete_eur,
+            ),
+            "statement_balance_dkk": _sum_leg(
+                day_rows,
+                "statement_balance_dkk",
+                "statement_balance_acct_ccy",
+                require_complete_dkk,
+            ),
+            "estimated": any(bool(item["estimated"]) for item in day_rows),
+        }
+        for day, day_rows in sorted(by_day.items())
+    ]
+
+
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
     """TestClient over the real app with the data layer faked."""
@@ -271,10 +359,14 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
         entity_id: str | None,
         limit: int,
         offset: int,
+        valuation: Literal["statement", "chart"] = "statement",
     ) -> tuple[list[dict[str, object]], int]:
+        source_rows = (
+            synthetic_net_worth_chart_rows() if valuation == "chart" else synthetic_net_worth_rows()
+        )
         rows = [
             row
-            for row in synthetic_net_worth_rows()
+            for row in source_rows
             if since <= row["as_of"] <= until  # type: ignore[operator]  # as_of is date
             and (account_id is None or row["account_id"] == account_id)
             and (entity_id is None or row["entity_id"] == entity_id)
@@ -291,6 +383,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
         offset: int,
         require_complete_eur: bool = False,
         require_complete_dkk: bool = False,
+        valuation: Literal["statement", "chart"] = "statement",
     ) -> tuple[list[dict[str, object]], int]:
         rows, _ = fake_net_worth(
             since=since,
@@ -299,52 +392,13 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
             entity_id=entity_id,
             limit=10_000,
             offset=0,
+            valuation=valuation,
         )
-        by_day: dict[date, dict[str, object]] = {}
-        for row in rows:
-            as_of = row["as_of"]
-            assert isinstance(as_of, date)
-            bucket = by_day.setdefault(
-                as_of,
-                {
-                    "balance_eur": Decimal(0),
-                    "balance_dkk": Decimal(0),
-                    "has_missing_eur": False,
-                    "has_missing_dkk": False,
-                },
-            )
-            balance_acct_ccy = row["balance_acct_ccy"]
-            balance_eur = row["balance_eur"]
-            balance_dkk = row["balance_dkk"]
-            assert isinstance(balance_acct_ccy, Decimal)
-            assert isinstance(bucket["balance_eur"], Decimal)
-            assert isinstance(bucket["balance_dkk"], Decimal)
-            if balance_eur is None:
-                bucket["has_missing_eur"] = bucket["has_missing_eur"] or balance_acct_ccy != 0
-            else:
-                assert isinstance(balance_eur, Decimal)
-                bucket["balance_eur"] += balance_eur
-            if balance_dkk is None:
-                bucket["has_missing_dkk"] = bucket["has_missing_dkk"] or balance_acct_ccy != 0
-            else:
-                assert isinstance(balance_dkk, Decimal)
-                bucket["balance_dkk"] += balance_dkk
-        totals: list[dict[str, object]] = [
-            {
-                "as_of": day,
-                "balance_eur": (
-                    None
-                    if require_complete_eur and values["has_missing_eur"]
-                    else values["balance_eur"]
-                ),
-                "balance_dkk": (
-                    None
-                    if require_complete_dkk and values["has_missing_dkk"]
-                    else values["balance_dkk"]
-                ),
-            }
-            for day, values in sorted(by_day.items())
-        ]
+        totals = _aggregate_net_worth_totals(
+            rows,
+            require_complete_eur=require_complete_eur,
+            require_complete_dkk=require_complete_dkk,
+        )
         return totals[offset : offset + limit], len(totals)
 
     def fake_cashflow(

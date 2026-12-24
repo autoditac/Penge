@@ -26,6 +26,10 @@ const performance: Translation<typeof en> = {
     maxDrawdown: "Größter Rückgang",
     maxDrawdownDetail: "{{currency}}-Verlauf, vom bisherigen Höchststand",
     chartLabel: "Zoombarer Verlauf des Nettovermögens in {{currency}} mit schattiertem Rückgang",
+    estimatedTag: "geschätzt",
+    reportedValue: "Berichtsstand: {{value}}",
+    estimatedNote:
+      "Zwischen monatlichen Berichten schätzt die Linie Veränderungen bei seltener aktualisierten Konten. Rückgang und alle Kennzahlen nutzen gemeldete Stände.",
   },
   savings: {
     loadLabel: "Zahlungsflüsse",
@@ -51,6 +55,8 @@ const performance: Translation<typeof en> = {
     driftColumn: "Abweichung",
     footnote:
       "Die Ziele sind dokumentierte Planungswerte (<code>src/config/targets.ts</code>) und noch keine gespeicherte Haushaltseinstellung.",
+    estimatedFootnote:
+      "Zwischen monatlichen Berichten schätzen die Diagrammanteile Veränderungen bei seltener aktualisierten Konten; die Tabellenwerte bleiben gemeldete Stände.",
   },
   drilldown: {
     eyebrow: "Details — {{timeframe}}, {{currency}}",
@@ -62,6 +68,8 @@ const performance: Translation<typeof en> = {
     accountColumn: "Konto",
     kindColumn: "Anlageart",
     latestColumn: "Aktuell ({{currency}})",
+    estimatedFootnote:
+      "Zwischen monatlichen Berichten schätzen die Linien Veränderungen bei seltener aktualisierten Konten; die Tabellenwerte bleiben gemeldete Stände.",
   },
   scope: {
     kind: "Anlageart",

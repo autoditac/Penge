@@ -76,7 +76,16 @@ describe("api schemas", () => {
       limit: 10,
       offset: 0,
       total: 1,
-      points: [{ as_of: "2026-01-01", balance_dkk: null, balance_eur: null }],
+      points: [
+        {
+          as_of: "2026-01-01",
+          balance_dkk: null,
+          balance_eur: null,
+          estimated: false,
+          statement_balance_dkk: null,
+          statement_balance_eur: null,
+        },
+      ],
     };
     expect(() => netWorthTotalSeriesResponseSchema.parse(payload)).not.toThrow();
     expect(() =>

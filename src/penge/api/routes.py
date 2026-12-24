@@ -12,7 +12,7 @@ import logging
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.engine import Engine
@@ -63,6 +63,7 @@ from penge.api.models import (
     NetWorthSeriesResponse,
     NetWorthTotalPoint,
     NetWorthTotalSeriesResponse,
+    NetWorthValuation,
     ReturnsPoint,
     ReturnsScope,
     ReturnsSeriesResponse,
@@ -113,6 +114,15 @@ _RequireCompleteDkkParam = Annotated[
     bool,
     Query(description="Require every non-zero account balance to have a DKK conversion."),
 ]
+_ValuationParam = Annotated[
+    NetWorthValuation,
+    Query(
+        description=(
+            "Valuation basis: 'statement' (forward-filled reported snapshots, default) or "
+            "'chart' (smoothed between monthly statements for charts, ADR-0070)."
+        )
+    ),
+]
 
 
 def _window(since: date | None, until: date | None) -> tuple[date, date]:
@@ -129,6 +139,7 @@ def net_worth_daily(
     account_id: _AccountParam = None,
     entity_id: _EntityParam = None,
     group: GroupBy = GroupBy.ACCOUNT,
+    valuation: _ValuationParam = NetWorthValuation.STATEMENT,
     require_complete_eur: _RequireCompleteEurParam = False,
     require_complete_dkk: _RequireCompleteDkkParam = False,
     limit: _LimitParam = DEFAULT_LIMIT,
@@ -136,6 +147,9 @@ def net_worth_daily(
 ) -> NetWorthSeriesResponse | NetWorthTotalSeriesResponse:
     """Daily net-worth series, per account or summed per day."""
     resolved_since, resolved_until = _window(since, until)
+    valuation_mode: Literal["statement", "chart"] = (
+        "chart" if valuation is NetWorthValuation.CHART else "statement"
+    )
     if group is GroupBy.TOTAL:
         total_rows, count = data.fetch_net_worth_total(
             since=resolved_since,
@@ -146,6 +160,7 @@ def net_worth_daily(
             offset=offset,
             require_complete_eur=require_complete_eur,
             require_complete_dkk=require_complete_dkk,
+            valuation=valuation_mode,
         )
         return NetWorthTotalSeriesResponse(
             points=[NetWorthTotalPoint.model_validate(row) for row in total_rows],
@@ -160,6 +175,7 @@ def net_worth_daily(
         entity_id=entity_id,
         limit=limit,
         offset=offset,
+        valuation=valuation_mode,
     )
     return NetWorthSeriesResponse(
         points=[NetWorthPoint.model_validate(row) for row in rows],

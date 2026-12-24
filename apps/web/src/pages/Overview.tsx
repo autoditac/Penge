@@ -111,6 +111,12 @@ function convertedBalance(point: NetWorthTotalPoint, currency: Currency): number
   return parseDecimal(currency === "EUR" ? point.balance_eur : point.balance_dkk);
 }
 
+function statementBalance(point: NetWorthTotalPoint, currency: Currency): number | null {
+  return parseDecimal(
+    currency === "EUR" ? point.statement_balance_eur : point.statement_balance_dkk,
+  );
+}
+
 // Calendar dates (YYYY-MM-DD) are formatted in UTC so the day never shifts
 // with the viewer's timezone.
 function formatCalendarDate(value: string): string {
@@ -119,16 +125,24 @@ function formatCalendarDate(value: string): string {
   return dateTimeFormat({ ...style, timeZone: "UTC" }).format(new Date(`${value}T00:00:00Z`));
 }
 
-/** The complete run of observations the window's change is measured over:
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+/** The complete run of reported observations the window's change is measured over:
  * everything after the latest day without the selected conversion. */
 function comparisonSeries(
   points: readonly NetWorthTotalPoint[],
   currency: Currency,
 ): ReturnType<typeof netWorthSeries> {
   const lastIncomplete = points.findLastIndex(
-    (point) => convertedBalance(point, currency) === null,
+    (point) => statementBalance(point, currency) === null,
   );
-  return netWorthSeries(points.slice(lastIncomplete + 1), currency);
+  return netWorthSeries(points.slice(lastIncomplete + 1), currency, "statement");
 }
 
 function prefersReducedMotion(): boolean {
@@ -200,6 +214,7 @@ function NetWorthBody({
   const netWorth = useNetWorthTotal({
     since: timeframe.since,
     until: timeframe.until,
+    valuation: "chart",
     ...requireCompleteTotals(currency),
   });
   const { theme } = useThemeMode();
@@ -227,6 +242,7 @@ function NetWorthBody({
     return <EmptyState label={t("netWorth.emptyLabel")} />;
   }
   const option = buildNetWorthOption(points, paletteTokens[theme], currency);
+  const hasEstimated = points.some((point) => point.estimated);
 
   return (
     <Stack spacing={2}>
@@ -239,6 +255,11 @@ function NetWorthBody({
           timeframe: describeTimeframe(timeframe),
         })}
       />
+      {hasEstimated ? (
+        <Typography variant="caption" color="text.secondary" sx={{ m: 0 }}>
+          {t("netWorth.estimatedNote")}
+        </Typography>
+      ) : null}
     </Stack>
   );
 }
@@ -254,6 +275,7 @@ export function buildNetWorthOption(
   const baseline = comparison.length >= 2 ? comparison[0] : undefined;
   const latest = points.at(-1);
   const latestValue = latest === undefined ? null : convertedBalance(latest, currency);
+  const byDate = new Map(points.map((point) => [point.as_of, point]));
   const ring = { color: line, borderColor: tokens.background, borderWidth: 2 };
   const first = points[0];
   const spanDays =
@@ -291,12 +313,25 @@ export function buildNetWorthOption(
           return "";
         }
         const [date, value] = item.value;
+        const dateKey = String(date);
         const amount = typeof value === "number" ? value : null;
-        return [
-          `<div style="color:${tokens.textMuted}">${formatCalendarDate(String(date))}</div>`,
+        const point = byDate.get(dateKey);
+        const header = point?.estimated
+          ? `${escapeHtml(formatCalendarDate(dateKey))} · ${escapeHtml(i18n.t("overview:netWorth.estimatedTag"))}`
+          : escapeHtml(formatCalendarDate(dateKey));
+        const lines = [
+          `<div style="color:${tokens.textMuted}">${header}</div>`,
           `<div style="font-variant-numeric:tabular-nums;font-weight:500">`,
-          `${formatMoney(amount, currency)}</div>`,
-        ].join("");
+          `${escapeHtml(formatMoney(amount, currency))}</div>`,
+        ];
+        if (point?.estimated) {
+          const reported = statementBalance(point, currency);
+          lines.push(
+            `<div style="color:${tokens.textMuted};font-variant-numeric:tabular-nums">`,
+            `${escapeHtml(i18n.t("overview:netWorth.reportedValue", { value: formatMoney(reported, currency) }))}</div>`,
+          );
+        }
+        return lines.join("");
       },
     },
     grid: { left: 0, right: 10, top: 14, bottom: 26 },
@@ -411,7 +446,7 @@ export function NetWorthSummary({
   readonly currency: Currency;
 }): React.JSX.Element {
   const latest = latestNetWorth(points);
-  const balance = latest === null ? null : convertedBalance(latest, currency);
+  const balance = latest === null ? null : statementBalance(latest, currency);
   const series = comparisonSeries(points, currency);
   const change = balance === null || series.length < 2 ? null : periodChange(series);
   const since = series[0]?.[0] ?? null;

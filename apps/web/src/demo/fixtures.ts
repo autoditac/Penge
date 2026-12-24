@@ -17,6 +17,7 @@ import type {
   FreshnessResponse,
   NetWorthSeriesResponse,
   NetWorthTotalSeriesResponse,
+  NetWorthValuation,
   ReturnsScope,
   ReturnsSeriesResponse,
   ReturnsSummaryResponse,
@@ -79,19 +80,43 @@ export const demoAccounts: readonly AccountSummary[] = [
   },
 ];
 
+const DEMO_DAYS = 180;
+const DEMO_START_UTC = Date.UTC(2025, 10, 1);
+
+function isDemoStatementDay(day: number): boolean {
+  return day === 0 || day === DEMO_DAYS - 1 || day % 30 === 0;
+}
+
+function demoStatementAnchorDay(day: number): number {
+  if (day >= DEMO_DAYS - 1) {
+    return DEMO_DAYS - 1;
+  }
+  return Math.floor(day / 30) * 30;
+}
+
+function demoTotalDkkAt(day: number): number {
+  const drift = day * 3_100;
+  const wobble = Math.round(Math.sin(day / 9) * 42_000);
+  return 8_740_000 + drift + wobble;
+}
+
 function netWorthPoints(): NetWorthTotalSeriesResponse["points"] {
-  const points: { as_of: string; balance_dkk: string | null; balance_eur: string | null }[] = [];
-  const start = Date.UTC(2025, 10, 1);
-  for (let day = 0; day < 180; day += 1) {
-    const date = new Date(start + day * 24 * 60 * 60 * 1000);
-    const drift = day * 3_100;
-    const wobble = Math.round(Math.sin(day / 9) * 42_000);
-    const dkk = 8_740_000 + drift + wobble;
+  const points: NetWorthTotalSeriesResponse["points"][number][] = [];
+  for (let day = 0; day < DEMO_DAYS; day += 1) {
+    const date = new Date(DEMO_START_UTC + day * 24 * 60 * 60 * 1000);
+    const dkk = demoTotalDkkAt(day);
     const eur = Math.round(dkk / 7.46);
+    const stmtDay = demoStatementAnchorDay(day);
+    const stmtDkk = demoTotalDkkAt(stmtDay);
+    const stmtEur = Math.round(stmtDkk / 7.46);
+    const estimated = !isDemoStatementDay(day) && (dkk !== stmtDkk || eur !== stmtEur);
     points.push({
       as_of: date.toISOString().slice(0, 10),
       balance_dkk: `${dkk}.0000`,
       balance_eur: `${eur}.0000`,
+      estimated,
+      statement_balance_dkk: `${stmtDkk}.0000`,
+      statement_balance_eur: `${stmtEur}.0000`,
     });
   }
   return points;
@@ -101,8 +126,23 @@ export const demoNetWorthTotal: NetWorthTotalSeriesResponse = {
   limit: 1000,
   offset: 0,
   points: netWorthPoints(),
-  total: 180,
+  total: DEMO_DAYS,
 };
+
+export function demoNetWorthTotalFor(valuation: NetWorthValuation): NetWorthTotalSeriesResponse {
+  if (valuation === "chart") {
+    return demoNetWorthTotal;
+  }
+  return {
+    ...demoNetWorthTotal,
+    points: demoNetWorthTotal.points.map((point) => ({
+      ...point,
+      balance_dkk: point.statement_balance_dkk,
+      balance_eur: point.statement_balance_eur,
+      estimated: false,
+    })),
+  };
+}
 
 const accountBaseEur: Readonly<Record<string, number>> = {
   "acct-gls-giro": 18_000,
@@ -111,19 +151,28 @@ const accountBaseEur: Readonly<Record<string, number>> = {
   "acct-growney-depot": 240_000,
 };
 
+function demoAccountEurAt(account: AccountSummary, day: number): number {
+  const base = accountBaseEur[account.account_id] ?? 10_000;
+  const growth = account.kind === "investment" ? day * 90 : day * 4;
+  const wobble =
+    account.kind === "investment" ? Math.round(Math.sin(day / 7) * 4_500) : (day % 11) * 30;
+  return base + growth + wobble;
+}
+
 function netWorthByAccountPoints(): NetWorthSeriesResponse["points"] {
   const points: NetWorthSeriesResponse["points"][number][] = [];
-  const start = Date.UTC(2025, 10, 1);
-  for (let day = 0; day < 180; day += 1) {
-    const date = new Date(start + day * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  for (let day = 0; day < DEMO_DAYS; day += 1) {
+    const date = new Date(DEMO_START_UTC + day * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const stmtDay = demoStatementAnchorDay(day);
     for (const account of demoAccounts) {
-      const base = accountBaseEur[account.account_id] ?? 10_000;
-      const growth = account.kind === "investment" ? day * 90 : day * 4;
-      const wobble =
-        account.kind === "investment" ? Math.round(Math.sin(day / 7) * 4_500) : (day % 11) * 30;
-      const eur = base + growth + wobble;
+      const eur = demoAccountEurAt(account, day);
       const dkk = Math.round(eur * 7.46);
       const acctCcy = account.currency === "DKK" ? dkk : eur;
+      const monthly = account.kind === "investment";
+      const stmtEur = monthly ? demoAccountEurAt(account, stmtDay) : eur;
+      const stmtDkk = Math.round(stmtEur * 7.46);
+      const stmtAcctCcy = account.currency === "DKK" ? stmtDkk : stmtEur;
+      const estimated = monthly && !isDemoStatementDay(day) && acctCcy !== stmtAcctCcy;
       points.push({
         account_currency: account.currency,
         account_id: account.account_id,
@@ -132,6 +181,10 @@ function netWorthByAccountPoints(): NetWorthSeriesResponse["points"] {
         balance_dkk: `${dkk}.0000`,
         balance_eur: `${eur}.0000`,
         entity_id: account.entity_id,
+        estimated,
+        statement_balance_acct_ccy: `${stmtAcctCcy}.0000`,
+        statement_balance_dkk: `${stmtDkk}.0000`,
+        statement_balance_eur: `${stmtEur}.0000`,
       });
     }
   }
@@ -144,6 +197,22 @@ export const demoNetWorthByAccount: NetWorthSeriesResponse = {
   points: netWorthByAccountPoints(),
   total: 720,
 };
+
+export function demoNetWorthByAccountFor(valuation: NetWorthValuation): NetWorthSeriesResponse {
+  if (valuation === "chart") {
+    return demoNetWorthByAccount;
+  }
+  return {
+    ...demoNetWorthByAccount,
+    points: demoNetWorthByAccount.points.map((point) => ({
+      ...point,
+      balance_acct_ccy: point.statement_balance_acct_ccy,
+      balance_dkk: point.statement_balance_dkk,
+      balance_eur: point.statement_balance_eur,
+      estimated: false,
+    })),
+  };
+}
 
 export function demoAccountOverview(params: AccountOverviewParams): AccountOverviewResponse {
   return {

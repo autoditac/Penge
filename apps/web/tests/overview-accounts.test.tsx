@@ -63,6 +63,10 @@ function point(
     balance_dkk: null,
     balance_eur: eur,
     entity_id: account.entity_id,
+    estimated: false,
+    statement_balance_acct_ccy: balance,
+    statement_balance_dkk: null,
+    statement_balance_eur: eur,
   };
 }
 

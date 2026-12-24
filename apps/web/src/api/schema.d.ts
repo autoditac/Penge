@@ -2330,7 +2330,7 @@ export interface components {
     };
     /**
      * NetWorthPoint
-     * @description One account-day row of ``mart_net_worth_daily``.
+     * @description One account-day row of ``mart_net_worth_daily`` or ``mart_net_worth_chart_daily``.
      */
     NetWorthPoint: {
       /** Account Currency */
@@ -2350,6 +2350,14 @@ export interface components {
       balance_eur: string | null;
       /** Entity Id */
       entity_id: string;
+      /** Estimated */
+      estimated: boolean;
+      /** Statement Balance Acct Ccy */
+      statement_balance_acct_ccy: string;
+      /** Statement Balance Dkk */
+      statement_balance_dkk: string | null;
+      /** Statement Balance Eur */
+      statement_balance_eur: string | null;
     };
     /**
      * NetWorthSeriesResponse
@@ -2379,6 +2387,12 @@ export interface components {
       balance_dkk: string | null;
       /** Balance Eur */
       balance_eur: string | null;
+      /** Estimated */
+      estimated: boolean;
+      /** Statement Balance Dkk */
+      statement_balance_dkk: string | null;
+      /** Statement Balance Eur */
+      statement_balance_eur: string | null;
     };
     /**
      * NetWorthTotalSeriesResponse
@@ -2394,6 +2408,12 @@ export interface components {
       /** Total */
       total: number;
     };
+    /**
+     * NetWorthValuation
+     * @description Valuation mode for ``/net-worth/daily`` (ADR-0070).
+     * @enum {string}
+     */
+    NetWorthValuation: "statement" | "chart";
     /** PaymentDetailLink */
     "PaymentDetailLink-Input": {
       /** Bank Amount */
@@ -4544,6 +4564,8 @@ export interface operations {
         /** @description Filter to one entity id. */
         entity_id?: string | null;
         group?: components["schemas"]["GroupBy"];
+        /** @description Valuation basis: 'statement' (forward-filled reported snapshots, default) or 'chart' (smoothed between monthly statements for charts, ADR-0070). */
+        valuation?: components["schemas"]["NetWorthValuation"];
         /** @description Require every non-zero account balance to have an EUR conversion. */
         require_complete_eur?: boolean;
         /** @description Require every non-zero account balance to have a DKK conversion. */

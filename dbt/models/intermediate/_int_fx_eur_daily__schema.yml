@@ -1,0 +1,24 @@
+version: 2
+
+models:
+  - name: int_fx_eur_daily
+    description: >
+      Daily ECB rate per currency as units of the currency per 1 EUR, with
+      weekend/holiday forward-fill, over every holding snapshot date. The one
+      FX path shared by `mart_position_value_daily` and
+      `mart_net_worth_chart_daily` (ADR-0008, ADR-0070).
+    columns:
+      - name: as_of
+        description: Calendar date the rate applies to.
+        data_tests:
+          - not_null
+      - name: currency
+        description: >
+          ISO 4217 currency: every account currency, every price currency,
+          plus EUR and DKK.
+        data_tests:
+          - not_null
+      - name: eur_to_ccy
+        description: >
+          Units of `currency` per 1 EUR from the latest ECB rate on or before
+          `as_of`; 1 for EUR; null before the first published rate.

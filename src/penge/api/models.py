@@ -26,6 +26,13 @@ class GroupBy(StrEnum):
     TOTAL = "total"
 
 
+class NetWorthValuation(StrEnum):
+    """Valuation mode for ``/net-worth/daily`` (ADR-0070)."""
+
+    STATEMENT = "statement"
+    CHART = "chart"
+
+
 class AllocationDimension(StrEnum):
     """Grouping dimension for the current-allocation endpoint."""
 
@@ -49,7 +56,7 @@ class _FrozenModel(BaseModel):
 
 
 class NetWorthPoint(_FrozenModel):
-    """One account-day row of ``mart_net_worth_daily``."""
+    """One account-day row of ``mart_net_worth_daily`` or ``mart_net_worth_chart_daily``."""
 
     as_of: date
     entity_id: str
@@ -58,6 +65,10 @@ class NetWorthPoint(_FrozenModel):
     balance_acct_ccy: Decimal
     balance_eur: Decimal | None
     balance_dkk: Decimal | None
+    statement_balance_acct_ccy: Decimal
+    statement_balance_eur: Decimal | None
+    statement_balance_dkk: Decimal | None
+    estimated: bool
 
 
 class NetWorthTotalPoint(_FrozenModel):
@@ -66,6 +77,9 @@ class NetWorthTotalPoint(_FrozenModel):
     as_of: date
     balance_eur: Decimal | None
     balance_dkk: Decimal | None
+    statement_balance_eur: Decimal | None
+    statement_balance_dkk: Decimal | None
+    estimated: bool
 
 
 class NetWorthSeriesResponse(_FrozenModel):

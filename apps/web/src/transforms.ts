@@ -126,14 +126,28 @@ export function accountOverviewSnapshots(
   return snapshots;
 }
 
+export type ValuationBasis = "chart" | "statement";
+
+function totalLeg(
+  point: NetWorthTotalPoint,
+  currency: Currency,
+  basis: ValuationBasis = "chart",
+): string | null {
+  if (basis === "statement") {
+    return currency === "EUR" ? point.statement_balance_eur : point.statement_balance_dkk;
+  }
+  return currency === "EUR" ? point.balance_eur : point.balance_dkk;
+}
+
 /** Build [date, value] pairs for one currency leg of the net-worth series. */
 export function netWorthSeries(
   points: readonly NetWorthTotalPoint[],
   currency: Currency,
+  basis: ValuationBasis = "chart",
 ): SeriesPoint[] {
   const series: SeriesPoint[] = [];
   for (const point of points) {
-    const value = parseDecimal(currency === "EUR" ? point.balance_eur : point.balance_dkk);
+    const value = parseDecimal(totalLeg(point, currency, basis));
     if (value !== null) {
       series.push([point.as_of, value]);
     }
@@ -146,11 +160,9 @@ export function netWorthSeries(
 export function netWorthChartSeries(
   points: readonly NetWorthTotalPoint[],
   currency: Currency,
+  basis: ValuationBasis = "chart",
 ): ChartSeriesPoint[] {
-  return points.map((point) => [
-    point.as_of,
-    parseDecimal(currency === "EUR" ? point.balance_eur : point.balance_dkk),
-  ]);
+  return points.map((point) => [point.as_of, parseDecimal(totalLeg(point, currency, basis))]);
 }
 
 export type AllocationDatum = {
@@ -384,7 +396,17 @@ export type LabelledSeries = {
 };
 
 /** Converted balance; null (a gap) when a non-zero balance has no conversion. */
-function balance(point: NetWorthPoint, currency: Currency): number | null {
+function balance(
+  point: NetWorthPoint,
+  currency: Currency,
+  basis: ValuationBasis = "chart",
+): number | null {
+  if (basis === "statement") {
+    return convertedAmount(
+      currency === "EUR" ? point.statement_balance_eur : point.statement_balance_dkk,
+      point.statement_balance_acct_ccy,
+    );
+  }
   return convertedAmount(
     currency === "EUR" ? point.balance_eur : point.balance_dkk,
     point.balance_acct_ccy,
@@ -394,11 +416,12 @@ function balance(point: NetWorthPoint, currency: Currency): number | null {
 function balancesByAccountAndDate(
   points: readonly NetWorthPoint[],
   currency: Currency,
+  basis: ValuationBasis = "chart",
 ): Map<string, Map<string, number | null>> {
   const byAccount = new Map<string, Map<string, number | null>>();
   for (const point of points) {
     const dates = byAccount.get(point.account_id) ?? new Map<string, number | null>();
-    dates.set(point.as_of, balance(point, currency));
+    dates.set(point.as_of, balance(point, currency, basis));
     byAccount.set(point.account_id, dates);
   }
   return byAccount;
@@ -422,8 +445,9 @@ export function perAccountSeries(
   points: readonly NetWorthPoint[],
   accounts: readonly AccountSummary[],
   currency: Currency,
+  basis: ValuationBasis = "chart",
 ): LabelledSeries[] {
-  const byAccount = balancesByAccountAndDate(points, currency);
+  const byAccount = balancesByAccountAndDate(points, currency, basis);
   return [...byAccount.entries()]
     .map(([accountId, dates]) => ({
       label: accountLabel(accounts, accountId),
@@ -438,10 +462,11 @@ export function perKindSeries(
   points: readonly NetWorthPoint[],
   accounts: readonly AccountSummary[],
   currency: Currency,
+  basis: ValuationBasis = "chart",
 ): LabelledSeries[] {
   const byKind = new Map<string, Map<string, number | null>>();
   for (const point of points) {
-    const value = balance(point, currency);
+    const value = balance(point, currency, basis);
     const kind = accountKind(accounts, point.account_id);
     const dates = byKind.get(kind) ?? new Map<string, number | null>();
     const current = dates.get(point.as_of);
@@ -467,8 +492,9 @@ export function kindWeightHistory(
   points: readonly NetWorthPoint[],
   accounts: readonly AccountSummary[],
   currency: Currency,
+  basis: ValuationBasis = "chart",
 ): KindWeightHistory {
-  const series = perKindSeries(points, accounts, currency);
+  const series = perKindSeries(points, accounts, currency, basis);
   const dates = [...new Set(points.map((point) => point.as_of))].sort((a, b) => a.localeCompare(b));
   const kinds = series.map((entry) => entry.label);
   const valueByKindDate = series.map((entry) => new Map(entry.series));

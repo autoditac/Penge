@@ -41,6 +41,7 @@ import type {
   AccountOverviewParams,
   AuthorizeConnectionInput,
   CommitOptions,
+  NetWorthSeriesParams,
   ReturnsParams,
   RowPatch,
   SeriesParams,
@@ -121,7 +122,7 @@ export function useAllocation(by: AllocationDimension): UseQueryResult<Allocatio
 }
 
 export function useNetWorthTotal(
-  params: SeriesParams,
+  params: NetWorthSeriesParams,
 ): UseQueryResult<NetWorthTotalSeriesResponse, Error> {
   return useQuery({
     queryKey: [
@@ -131,12 +132,13 @@ export function useNetWorthTotal(
       params.limit ?? null,
       params.require_complete_eur ?? false,
       params.require_complete_dkk ?? false,
+      params.valuation ?? "statement",
     ],
     staleTime: staleTimeMs,
     queryFn: async () => {
       if (demoMode) {
         const fixtures = await import("../demo/fixtures");
-        return fixtures.demoNetWorthTotal;
+        return fixtures.demoNetWorthTotalFor(params.valuation ?? "statement");
       }
       return fetchNetWorthTotal(params);
     },
@@ -144,7 +146,7 @@ export function useNetWorthTotal(
 }
 
 export function useAllNetWorthByAccount(
-  params: SeriesParams,
+  params: NetWorthSeriesParams,
 ): UseQueryResult<NetWorthSeriesResponse, Error> {
   return useQuery({
     queryKey: [
@@ -152,12 +154,13 @@ export function useAllNetWorthByAccount(
       params.since ?? null,
       params.until ?? null,
       params.limit ?? null,
+      params.valuation ?? "statement",
     ],
     staleTime: staleTimeMs,
     queryFn: async () => {
       if (demoMode) {
         const fixtures = await import("../demo/fixtures");
-        return fixtures.demoNetWorthByAccount;
+        return fixtures.demoNetWorthByAccountFor(params.valuation ?? "statement");
       }
       return fetchAllNetWorthByAccount(params);
     },

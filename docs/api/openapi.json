@@ -3490,7 +3490,7 @@
       },
       "NetWorthPoint": {
         "additionalProperties": false,
-        "description": "One account-day row of ``mart_net_worth_daily``.",
+        "description": "One account-day row of ``mart_net_worth_daily`` or ``mart_net_worth_chart_daily``.",
         "properties": {
           "account_currency": {
             "title": "Account Currency",
@@ -3537,6 +3537,39 @@
           "entity_id": {
             "title": "Entity Id",
             "type": "string"
+          },
+          "estimated": {
+            "title": "Estimated",
+            "type": "boolean"
+          },
+          "statement_balance_acct_ccy": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Statement Balance Acct Ccy",
+            "type": "string"
+          },
+          "statement_balance_dkk": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Statement Balance Dkk"
+          },
+          "statement_balance_eur": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Statement Balance Eur"
           }
         },
         "required": [
@@ -3546,7 +3579,11 @@
           "account_currency",
           "balance_acct_ccy",
           "balance_eur",
-          "balance_dkk"
+          "balance_dkk",
+          "statement_balance_acct_ccy",
+          "statement_balance_eur",
+          "statement_balance_dkk",
+          "estimated"
         ],
         "title": "NetWorthPoint",
         "type": "object"
@@ -3616,12 +3653,43 @@
               }
             ],
             "title": "Balance Eur"
+          },
+          "estimated": {
+            "title": "Estimated",
+            "type": "boolean"
+          },
+          "statement_balance_dkk": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Statement Balance Dkk"
+          },
+          "statement_balance_eur": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Statement Balance Eur"
           }
         },
         "required": [
           "as_of",
           "balance_eur",
-          "balance_dkk"
+          "balance_dkk",
+          "statement_balance_eur",
+          "statement_balance_dkk",
+          "estimated"
         ],
         "title": "NetWorthTotalPoint",
         "type": "object"
@@ -3658,6 +3726,15 @@
         ],
         "title": "NetWorthTotalSeriesResponse",
         "type": "object"
+      },
+      "NetWorthValuation": {
+        "description": "Valuation mode for ``/net-worth/daily`` (ADR-0070).",
+        "enum": [
+          "statement",
+          "chart"
+        ],
+        "title": "NetWorthValuation",
+        "type": "string"
       },
       "PaymentDetailLink-Input": {
         "additionalProperties": false,
@@ -8328,6 +8405,17 @@
             "schema": {
               "$ref": "#/components/schemas/GroupBy",
               "default": "account"
+            }
+          },
+          {
+            "description": "Valuation basis: 'statement' (forward-filled reported snapshots, default) or 'chart' (smoothed between monthly statements for charts, ADR-0070).",
+            "in": "query",
+            "name": "valuation",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NetWorthValuation",
+              "default": "statement",
+              "description": "Valuation basis: 'statement' (forward-filled reported snapshots, default) or 'chart' (smoothed between monthly statements for charts, ADR-0070)."
             }
           },
           {

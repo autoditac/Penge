@@ -23,6 +23,10 @@ function point(accountId: string, asOf: string) {
     balance_dkk: "746.0000",
     balance_eur: "100.0000",
     entity_id: "entity-1",
+    estimated: false,
+    statement_balance_acct_ccy: "100.0000",
+    statement_balance_dkk: "746.0000",
+    statement_balance_eur: "100.0000",
   };
 }
 
@@ -64,7 +68,14 @@ describe("fetchAllNetWorthByAccount", () => {
 
 describe("paginated series fetchers", () => {
   it("loads every net-worth total page with the default page size and completeness flag", async () => {
-    const total = (asOf: string) => ({ as_of: asOf, balance_dkk: "746.0000", balance_eur: null });
+    const total = (asOf: string) => ({
+      as_of: asOf,
+      balance_dkk: "746.0000",
+      balance_eur: null,
+      estimated: true,
+      statement_balance_dkk: "740.0000",
+      statement_balance_eur: null,
+    });
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(
@@ -75,7 +86,11 @@ describe("paginated series fetchers", () => {
       );
     vi.stubGlobal("fetch", fetchMock);
 
-    const result = await fetchNetWorthTotal({ since: "2020-01-01", require_complete_dkk: true });
+    const result = await fetchNetWorthTotal({
+      since: "2020-01-01",
+      require_complete_dkk: true,
+      valuation: "chart",
+    });
 
     expect(result.points.map((entry) => entry.as_of)).toEqual(["2026-01-01", "2026-01-02"]);
     expect(result.total).toBe(2);
@@ -83,6 +98,7 @@ describe("paginated series fetchers", () => {
     expect(urls.map((url) => url.searchParams.get("offset"))).toEqual(["0", "1"]);
     expect(urls[0]?.searchParams.get("limit")).toBe("10000");
     expect(urls[1]?.searchParams.get("require_complete_dkk")).toBe("true");
+    expect(urls[1]?.searchParams.get("valuation")).toBe("chart");
     expect(urls[1]?.searchParams.get("group")).toBe("total");
   });
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import pytest
 
@@ -25,7 +25,47 @@ class TestNetWorth:
         # Decimal amounts serialise as lossless JSON strings.
         assert first["balance_eur"] == "1000.0000"
         assert first["balance_dkk"] == "7460.0000"
+        assert first["statement_balance_eur"] == "1000.0000"
+        assert first["statement_balance_dkk"] == "7460.0000"
+        assert first["estimated"] is False
         assert first["account_currency"] == "EUR"
+
+    def test_chart_valuation_exposes_estimated_and_statement_values(
+        self, client: TestClient
+    ) -> None:
+        account_body = client.get(
+            "/net-worth/daily",
+            params={
+                "since": "2026-06-01",
+                "until": "2026-06-02",
+                "valuation": "chart",
+            },
+        ).json()
+        first = account_body["points"][0]
+        assert first["balance_eur"] == "1005.0000"
+        assert first["statement_balance_eur"] == "1000.0000"
+        assert first["estimated"] is True
+
+        total_body = client.get(
+            "/net-worth/daily",
+            params={
+                "since": "2026-06-01",
+                "until": "2026-06-02",
+                "group": "total",
+                "valuation": "chart",
+            },
+        ).json()
+        day_one, day_two = total_body["points"]
+        assert day_one["balance_eur"] == "1505.0000"
+        assert day_one["statement_balance_eur"] == "1500.0000"
+        assert day_one["estimated"] is True
+        assert day_two["balance_eur"] == "1010.0000"
+        assert day_two["statement_balance_eur"] == "1010.0000"
+        assert day_two["estimated"] is False
+
+    def test_invalid_valuation_rejected(self, client: TestClient) -> None:
+        response = client.get("/net-worth/daily", params={"valuation": "extrapolated"})
+        assert response.status_code == 422
 
     def test_group_total_sums_per_day(self, client: TestClient) -> None:
         body = client.get(
@@ -52,12 +92,18 @@ class TestNetWorth:
             offset: int,
             require_complete_eur: bool = False,
             require_complete_dkk: bool = False,
+            valuation: Literal["statement", "chart"] = "statement",
         ) -> tuple[list[dict[str, object]], int]:
+            eur = None if require_complete_eur else Decimal("100.0000")
+            dkk = None if require_complete_dkk else Decimal("746.0000")
             return [
                 {
                     "as_of": date(2026, 6, 1),
-                    "balance_eur": (None if require_complete_eur else Decimal("100.0000")),
-                    "balance_dkk": (None if require_complete_dkk else Decimal("746.0000")),
+                    "balance_eur": eur,
+                    "balance_dkk": dkk,
+                    "statement_balance_eur": eur,
+                    "statement_balance_dkk": dkk,
+                    "estimated": False,
                 }
             ], 1
 
@@ -73,7 +119,14 @@ class TestNetWorth:
         ).json()
 
         assert body["points"] == [
-            {"as_of": "2026-06-01", "balance_eur": None, "balance_dkk": "746.0000"}
+            {
+                "as_of": "2026-06-01",
+                "balance_eur": None,
+                "balance_dkk": "746.0000",
+                "statement_balance_eur": None,
+                "statement_balance_dkk": "746.0000",
+                "estimated": False,
+            }
         ]
 
         dkk_body = client.get(
@@ -87,7 +140,14 @@ class TestNetWorth:
         ).json()
 
         assert dkk_body["points"] == [
-            {"as_of": "2026-06-01", "balance_eur": "100.0000", "balance_dkk": None}
+            {
+                "as_of": "2026-06-01",
+                "balance_eur": "100.0000",
+                "balance_dkk": None,
+                "statement_balance_eur": "100.0000",
+                "statement_balance_dkk": None,
+                "estimated": False,
+            }
         ]
 
     def test_complete_eur_coverage_is_opt_in(self, client: TestClient) -> None:

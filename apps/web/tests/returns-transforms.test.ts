@@ -253,8 +253,22 @@ describe("contributionGrowthSeries", () => {
 
 describe("feeDragByYear", () => {
   const netWorth: NetWorthTotalPoint[] = [
-    { as_of: "2025-06-01", balance_eur: "10000.0000", balance_dkk: "74600.0000" },
-    { as_of: "2025-12-01", balance_eur: "12000.0000", balance_dkk: "89520.0000" },
+    {
+      as_of: "2025-06-01",
+      balance_eur: "10000.0000",
+      balance_dkk: "74600.0000",
+      estimated: false,
+      statement_balance_eur: "10000.0000",
+      statement_balance_dkk: "74600.0000",
+    },
+    {
+      as_of: "2025-12-01",
+      balance_eur: "12000.0000",
+      balance_dkk: "89520.0000",
+      estimated: false,
+      statement_balance_eur: "12000.0000",
+      statement_balance_dkk: "89520.0000",
+    },
   ];
 
   it("sums fees per year across accounts and computes drag vs average net worth", () => {

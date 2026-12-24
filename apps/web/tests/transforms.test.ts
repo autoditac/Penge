@@ -31,9 +31,30 @@ import {
 } from "../src/transforms";
 
 const points: NetWorthTotalPoint[] = [
-  { as_of: "2026-01-01", balance_dkk: "1000.0000", balance_eur: "134.0000" },
-  { as_of: "2026-01-02", balance_dkk: null, balance_eur: "135.0000" },
-  { as_of: "2026-01-03", balance_dkk: "1100.0000", balance_eur: "147.0000" },
+  {
+    as_of: "2026-01-01",
+    balance_dkk: "1000.0000",
+    balance_eur: "134.0000",
+    estimated: false,
+    statement_balance_dkk: "1000.0000",
+    statement_balance_eur: "134.0000",
+  },
+  {
+    as_of: "2026-01-02",
+    balance_dkk: null,
+    balance_eur: "135.0000",
+    estimated: false,
+    statement_balance_dkk: null,
+    statement_balance_eur: "135.0000",
+  },
+  {
+    as_of: "2026-01-03",
+    balance_dkk: "1100.0000",
+    balance_eur: "147.0000",
+    estimated: false,
+    statement_balance_dkk: "1100.0000",
+    statement_balance_eur: "147.0000",
+  },
 ];
 
 describe("netWorthSeries", () => {
@@ -314,6 +335,10 @@ function netWorthPoint(accountId: string, asOf: string, eur: string | null): Net
     balance_dkk: null,
     balance_eur: eur,
     entity_id: "e1",
+    estimated: false,
+    statement_balance_acct_ccy: eur ?? "0",
+    statement_balance_dkk: null,
+    statement_balance_eur: eur,
   };
 }
 

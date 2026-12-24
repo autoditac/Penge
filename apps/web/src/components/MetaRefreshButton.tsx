@@ -16,6 +16,7 @@ import LinearProgress from "@mui/material/LinearProgress";
 import Stack from "@mui/material/Stack";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
+import { useTranslation } from "react-i18next";
 
 import { useTriggerMetaRefresh } from "../api/queries";
 import { LineIcon } from "./LineIcon";
@@ -26,14 +27,15 @@ export function MetaRefreshButton({
 }: {
   readonly compact?: boolean;
 }): React.JSX.Element {
+  const { t } = useTranslation();
   const refresh = useTriggerMetaRefresh();
   const notify = useNotify();
 
   useEffect(() => {
     if (refresh.isSuccess) {
-      notify(`Analytics refreshed (as of ${refresh.data.completed_at}).`, "success");
+      notify(t("refresh.done", { completedAt: refresh.data.completed_at }), "success");
     }
-  }, [refresh.isSuccess, refresh.data, notify]);
+  }, [refresh.isSuccess, refresh.data, notify, t]);
 
   useEffect(() => {
     if (refresh.isError) {
@@ -42,7 +44,7 @@ export function MetaRefreshButton({
   }, [refresh.isError, refresh.error, notify]);
 
   if (compact) {
-    const label = refresh.isPending ? "Refreshing analytics" : "Refresh analytics";
+    const label = refresh.isPending ? t("refresh.pending") : t("refresh.action");
     return (
       <Stack sx={{ position: "relative" }} aria-live="polite">
         <Tooltip title={label}>
@@ -59,7 +61,7 @@ export function MetaRefreshButton({
         </Tooltip>
         {refresh.isPending ? (
           <LinearProgress
-            aria-label="Building and validating marts"
+            aria-label={t("refresh.building")}
             sx={{ position: "absolute", bottom: 0, width: "100%", height: 2 }}
           />
         ) : null}
@@ -77,13 +79,13 @@ export function MetaRefreshButton({
         onClick={() => refresh.mutate()}
         sx={{ minHeight: "2.75rem", whiteSpace: "nowrap" }}
       >
-        {refresh.isPending ? "Refreshing…" : "Refresh analytics"}
+        {refresh.isPending ? t("refresh.pendingShort") : t("refresh.action")}
       </Button>
       {refresh.isPending ? (
         <Stack spacing={0.25} aria-live="polite">
-          <LinearProgress aria-label="Refreshing analytics" />
+          <LinearProgress aria-label={t("refresh.pending")} />
           <Typography component="span" color="text.secondary" sx={{ fontSize: "0.72rem" }}>
-            Building and validating marts…
+            {t("refresh.buildingProgress")}
           </Typography>
         </Stack>
       ) : null}

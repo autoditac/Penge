@@ -44,6 +44,19 @@ Actual rootless UID/GID mapping, nginx group access, SELinux policy, no publishe
 The proxy-secret and immutable identity-header boundary, owner decision, human security/privacy review, and live entitlement and isolation gates are unchanged.
 This amendment is proposed and does not constitute owner approval.
 
+### Response language amendment — 2026-12-24
+
+[ADR-0069](0069-web-ui-translation-i18next.md) translates the web UI and lets Ask Penge answer in German.
+`POST /v1/chat` therefore accepts an optional `language` field limited by a strict schema to `"en"` or `"de"`; any other value or extra field is still rejected before a session starts.
+An absent `language` or `"en"` produces exactly the previous session configuration, which carries no system message in this mode.
+For `"de"`, the session adds one fixed, server-owned instruction through the SDK system message in `append` mode.
+The instruction asks for German prose with German number style, keeps account, merchant, and counterparty names, Danish and German product and tax terms, and currency codes unchanged, and requires every figure to come unchanged from Penge MCP tool output.
+`append` keeps every SDK-managed system section, including its safety guidance, and keeps the same `environment_context` removal that `mode: "empty"` applies without a system message; `replace` and section overrides stay forbidden. `apps/chat/tests/sdk.test.ts` runs the pinned SDK's own empty-mode rewrite on both session configs to keep this true across SDK upgrades.
+Caller text never enters the system message, because the closed enum only selects a constant.
+Prompt bounds and checks, the model pin, tool allowlists and permission handling, identity binding, storage, and log redaction are unchanged.
+Prefixing the instruction to the user prompt was rejected because it mixes server instructions into caller text and consumes the 8,000-character question bound.
+Server-generated completion, evidence, and error texts remain English.
+
 ### Existing decision
 
 `apps/chat` is a strict TypeScript service listening only on a configured loopback address.
@@ -127,6 +140,7 @@ The official Copilot and MCP SDK dependencies are required to execute and verify
 - Architecture issue #345 and ADR-0053
 - Local single-owner mode: [ADR-0058](0058-local-copilot-sdk-financial-analysis.md) (`PENGE_CHAT_RUNTIME_MODE=local`; default `isolated` mode continues to enforce all rules in this ADR)
 - MCP source coverage issue #344
+- Response language for German Ask Penge answers: [ADR-0069](0069-web-ui-translation-i18next.md)
 - Web stream contract issue #343 and PR #349
 - Infrastructure issue #342
 - [Chat runtime operations](../runbook/chat-runtime.md)

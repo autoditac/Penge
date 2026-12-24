@@ -6,6 +6,7 @@ import { z } from "zod/v3";
 
 import { loadConfig, type ChatConfig } from "./config.js";
 import { ChatConfigError, PengeError } from "./errors.js";
+import { AnswerLanguageSchema } from "./language.js";
 import { verifyMcpServerContract } from "./mcp.js";
 import { LocalTokenService } from "./oauth.js";
 import { ChatRuntime } from "./runtime.js";
@@ -17,6 +18,7 @@ export const AskCliArgsSchema = z
   .object({
     question: z.string().trim().min(1, "provide a financial question to analyze"),
     model: z.string().trim().min(1).max(128).optional(),
+    language: AnswerLanguageSchema.optional(),
     json: z.boolean().default(false),
     verifyMcp: z.boolean().default(false),
   })
@@ -38,6 +40,7 @@ export interface AskCliDependencies {
 
 export function parseAskCliArgs(argv: readonly string[]): AskCliArgs {
   let model: string | undefined;
+  let language: string | undefined;
   let json = false;
   let verifyMcp = false;
   const positional: string[] = [];
@@ -72,6 +75,19 @@ export function parseAskCliArgs(argv: readonly string[]): AskCliArgs {
       model = arg.slice("--model=".length);
       continue;
     }
+    if (arg === "--language") {
+      const next = argv[index + 1];
+      if (next === undefined || next.startsWith("-")) {
+        throw new ChatConfigError('--language requires "en" or "de"');
+      }
+      language = next;
+      index += 1;
+      continue;
+    }
+    if (arg.startsWith("--language=")) {
+      language = arg.slice("--language=".length);
+      continue;
+    }
     if (arg.startsWith("-")) {
       throw new ChatConfigError(`unknown option: ${arg}`);
     }
@@ -81,25 +97,27 @@ export function parseAskCliArgs(argv: readonly string[]): AskCliArgs {
   const parsed = AskCliArgsSchema.safeParse({
     question: positional.join(" "),
     ...(model !== undefined ? { model } : {}),
+    ...(language !== undefined ? { language } : {}),
     json,
     verifyMcp,
   });
   if (!parsed.success) {
     const detail = parsed.error.issues.map((issue) => issue.message).join("; ");
     throw new ChatConfigError(
-      `${detail}. Usage: pnpm --filter @penge/chat ask [--model <id>] [--json] "<question>"`,
+      `${detail}. Usage: pnpm --filter @penge/chat ask [--model <id>] [--language en|de] [--json] "<question>"`,
     );
   }
   return parsed.data;
 }
 
-const HELP_TEXT = `Usage: just ask [--model <id>] [--json] [--verify-mcp] "<question>"
-       pnpm --filter @penge/chat ask [--model <id>] [--json] [--verify-mcp] "<question>"
+const HELP_TEXT = `Usage: just ask [--model <id>] [--language en|de] [--json] [--verify-mcp] "<question>"
+       pnpm --filter @penge/chat ask [--model <id>] [--language en|de] [--json] [--verify-mcp] "<question>"
 
 Analyze local Penge financial data via the GitHub Copilot SDK over read-only Penge MCP tools.
 
 Options:
   -m, --model <id>   Copilot model ID (default: PENGE_CHAT_MODEL or "auto")
+  --language <code>  Answer language: "en" (default) or "de" (German)
   --json             Emit structured JSON { model, answer, events }
   --verify-mcp       Probe and verify all 17 Penge MCP tool registrations before running
   -h, --help         Show this help text
@@ -161,57 +179,62 @@ export async function runAskCli(
       };
 
       void runtime
-        .start("local-cli", parsedArgs.question, (event) => {
-          if (parsedArgs.json) {
-            events.push(event);
-          }
-          switch (event.type) {
-            case "tool": {
-              if (!parsedArgs.json) {
-                stderr.write(`[mcp:${event.status}] ${event.name}\n`);
-              }
-              break;
+        .start(
+          "local-cli",
+          parsedArgs.question,
+          (event) => {
+            if (parsedArgs.json) {
+              events.push(event);
             }
-            case "evidence": {
-              if (!parsedArgs.json) {
-                stderr.write(
-                  `[evidence] ${event.title} (coverage=${event.coverage}, freshness=${event.freshness}, currency=${event.currency})\n`,
-                );
-              }
-              break;
-            }
-            case "text": {
-              answerText += event.delta;
-              if (!parsedArgs.json) {
-                stdout.write(event.delta);
-              }
-              break;
-            }
-            case "completion": {
-              if (!parsedArgs.json) {
-                if (answerText.length > 0 && !answerText.endsWith("\n")) {
-                  stdout.write("\n");
+            switch (event.type) {
+              case "tool": {
+                if (!parsedArgs.json) {
+                  stderr.write(`[mcp:${event.status}] ${event.name}\n`);
                 }
-                stderr.write(
-                  `[done] coverage=${event.coverage} freshness=${event.freshness} model=${config.model}\n`,
-                );
+                break;
               }
-              finish();
-              break;
-            }
-            case "error": {
-              exitCode = 1;
-              if (!parsedArgs.json) {
-                if (answerText.length > 0 && !answerText.endsWith("\n")) {
-                  stdout.write("\n");
+              case "evidence": {
+                if (!parsedArgs.json) {
+                  stderr.write(
+                    `[evidence] ${event.title} (coverage=${event.coverage}, freshness=${event.freshness}, currency=${event.currency})\n`,
+                  );
                 }
-                stderr.write(`Error (${event.code}): ${event.message}\n`);
+                break;
               }
-              finish();
-              break;
+              case "text": {
+                answerText += event.delta;
+                if (!parsedArgs.json) {
+                  stdout.write(event.delta);
+                }
+                break;
+              }
+              case "completion": {
+                if (!parsedArgs.json) {
+                  if (answerText.length > 0 && !answerText.endsWith("\n")) {
+                    stdout.write("\n");
+                  }
+                  stderr.write(
+                    `[done] coverage=${event.coverage} freshness=${event.freshness} model=${config.model}\n`,
+                  );
+                }
+                finish();
+                break;
+              }
+              case "error": {
+                exitCode = 1;
+                if (!parsedArgs.json) {
+                  if (answerText.length > 0 && !answerText.endsWith("\n")) {
+                    stdout.write("\n");
+                  }
+                  stderr.write(`Error (${event.code}): ${event.message}\n`);
+                }
+                finish();
+                break;
+              }
             }
-          }
-        })
+          },
+          parsedArgs.language !== undefined ? { language: parsedArgs.language } : {},
+        )
         .catch((error: unknown) => {
           if (!settled) {
             settled = true;

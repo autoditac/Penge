@@ -1,4 +1,13 @@
 const decimalPattern = /^([+-]?)(\d+)(?:\.(\d+))?$/;
+const decimalCommaPattern = /^([+-]?\d+),(\d+)$/;
+
+/** Reads a typed amount, accepting one decimal comma (`-12,50`) as written in German or
+ * Danish. Thousands separators stay invalid, so `1.234,56` is never guessed at. */
+export function normalizeDecimalInput(value: string): string {
+  const trimmed = value.trim();
+  const match = decimalCommaPattern.exec(trimmed);
+  return match === null ? trimmed : `${match[1]}.${match[2]}`;
+}
 
 function decimalToInteger(value: string, scale: number): bigint | null {
   const match = decimalPattern.exec(value.trim());
@@ -19,7 +28,7 @@ export function splitsMatchTransaction(
   transactionAmount: string,
   splitAmounts: readonly string[],
 ): boolean {
-  const amounts = [transactionAmount, ...splitAmounts];
+  const amounts = [transactionAmount, ...splitAmounts].map(normalizeDecimalInput);
   const scale = amounts.reduce<number>((current, amount) => {
     const match = decimalPattern.exec(amount.trim());
     return match === null ? current : Math.max(current, (match[3] ?? "").length);

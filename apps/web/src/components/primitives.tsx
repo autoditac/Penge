@@ -13,6 +13,7 @@ import ToggleButton from "@mui/material/ToggleButton";
 import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
 import Typography from "@mui/material/Typography";
 import { alpha } from "@mui/material/styles";
+import { Trans, useTranslation } from "react-i18next";
 
 export type Tone = "good" | "watch" | "critical" | "info" | "neutral";
 
@@ -87,6 +88,7 @@ export function MetricCard({
 export const KpiCard = MetricCard;
 
 export function LoadingState({ label }: { readonly label: string }): React.JSX.Element {
+  const { t } = useTranslation();
   return (
     <Stack
       role="status"
@@ -119,7 +121,7 @@ export function LoadingState({ label }: { readonly label: string }): React.JSX.E
         }}
       />
       <Box component="p" sx={{ m: 0 }}>
-        Loading {label}…
+        {t("states.loading", { label })}
       </Box>
     </Stack>
   );
@@ -132,6 +134,7 @@ type ErrorStateProps = {
 };
 
 export function ErrorState({ label, error, onRetry }: ErrorStateProps): React.JSX.Element {
+  const { t } = useTranslation();
   return (
     <Alert
       severity="error"
@@ -139,27 +142,27 @@ export function ErrorState({ label, error, onRetry }: ErrorStateProps): React.JS
       action={
         onRetry !== undefined ? (
           <Button color="inherit" size="small" onClick={onRetry} sx={{ minHeight: "2.75rem" }}>
-            Retry
+            {t("actions.retry")}
           </Button>
         ) : undefined
       }
       sx={{ borderRadius: 1.5 }}
     >
       <Box component="strong" sx={{ display: "block" }}>
-        Could not load {label}.
+        {t("states.loadFailed", { label })}
       </Box>
       <Box component="p" sx={{ fontSize: "0.85rem", m: 0 }}>
         {error.message}
       </Box>
       <Box component="p" sx={{ fontSize: "0.85rem", m: 0 }}>
-        Start the read API with <code>just api-dev</code>, or set <code>VITE_PENGE_DEMO=true</code>{" "}
-        for synthetic demo data.
+        <Trans i18nKey="states.loadFailedHint" components={{ cmd: <code />, env: <code /> }} />
       </Box>
     </Alert>
   );
 }
 
 export function EmptyState({ label }: { readonly label: string }): React.JSX.Element {
+  const { t } = useTranslation();
   return (
     <Box
       role="note"
@@ -173,7 +176,7 @@ export function EmptyState({ label }: { readonly label: string }): React.JSX.Ele
       }}
     >
       <Box component="p" sx={{ m: 0 }}>
-        No {label} available yet. Run an ingest + dbt build to populate the marts.
+        {t("states.empty", { label })}
       </Box>
     </Box>
   );

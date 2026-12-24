@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import { ASK_STREAM_PROTOCOL_VERSION } from "../src/ask-penge/contract";
+import { i18n } from "../src/i18n";
 import {
   ambiguousToolTotals,
   answerText,
@@ -274,6 +275,12 @@ describe("answer helpers", () => {
     expect(toolLabel("query_household_report")).toBe("Query household report");
     expect(toolLabel("lookup")).toBe("lookup");
     expect(toolLabel("Synthetic Penge report lookup")).toBe("Synthetic Penge report lookup");
+  });
+
+  it("toolLabel translates allowlisted Penge tools and humanizes unknown identifiers", async () => {
+    await i18n.changeLanguage("de");
+    expect(toolLabel("query_household_report")).toBe("Haushaltsbericht abfragen");
+    expect(toolLabel("synthetic_unknown_tool")).toBe("Synthetic unknown tool");
   });
 
   it("isToolUnfinished is true only for started and running", () => {

@@ -1,6 +1,8 @@
+import { i18n } from "../i18n";
 import { parseDecimal } from "../money";
 import type { Currency } from "../money";
 import type { ReportCurrencyAmount } from "../components/household/ReportingAmount";
+import { householdCategoryDisplayName } from "./defaultCategories";
 import type { HouseholdFilters } from "./types";
 import type {
   HouseholdReportCategoriesResponse as ReportCategoriesResponse,
@@ -124,7 +126,7 @@ export function reportCurrencyView(
   if (!amount.complete && amount.amount === null) {
     return { complete: false, amount: null, knownSubtotal: amount.known_subtotal };
   }
-  throw new Error("Household report currency amount contradicts its completeness flag.");
+  throw new Error(i18n.t("household:errors.reportAmountContradiction"));
 }
 
 export function householdReportViewData(
@@ -151,7 +153,7 @@ export function householdReportViewData(
   ): ReportCurrencyAmount => {
     if (amount.complete) {
       if (amount.amount === null) {
-        throw new Error("Complete household report currency amount is missing.");
+        throw new Error(i18n.t("household:errors.reportAmountMissing"));
       }
       return {
         complete: true,
@@ -160,7 +162,7 @@ export function householdReportViewData(
       };
     }
     if (amount.amount !== null) {
-      throw new Error("Household report currency amount contradicts its completeness flag.");
+      throw new Error(i18n.t("household:errors.reportAmountContradiction"));
     }
     return {
       complete: false,
@@ -176,7 +178,7 @@ export function householdReportViewData(
     for (const node of nodes) {
       categories.push({
         id: node.category_id,
-        label: node.name,
+        label: householdCategoryDisplayName(node.category_id, node.name),
         kind: node.kind,
         depth,
         totals: mapTotals(node.totals),

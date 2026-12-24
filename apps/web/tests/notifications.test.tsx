@@ -8,6 +8,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { NotificationsProvider, useNotify } from "../src/components/Notifications";
+import { i18n } from "../src/i18n";
 import { buildMuiTheme } from "../src/theme/muiTheme";
 
 function TriggerButton({
@@ -95,6 +96,16 @@ describe("NotificationsProvider / useNotify", () => {
       expect(screen.queryByText("first")).not.toBeInTheDocument();
       expect(screen.getByText("second")).toBeInTheDocument();
     });
+  });
+
+  it("labels the dismiss button in German", async () => {
+    await i18n.changeLanguage("de");
+    const user = userEvent.setup();
+    renderWithProvider(<TriggerButton message="Gespeichert." />);
+
+    await user.click(screen.getByRole("button", { name: "fire" }));
+
+    expect(await screen.findByRole("button", { name: "Schließen" })).toBeInTheDocument();
   });
 
   it("throws when useNotify is used outside a NotificationsProvider", () => {

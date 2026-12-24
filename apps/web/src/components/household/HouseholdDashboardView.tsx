@@ -9,6 +9,7 @@ import TableCell from "@mui/material/TableCell";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import Typography from "@mui/material/Typography";
+import { useTranslation } from "react-i18next";
 
 import type { EChartOption } from "../EChart";
 import { EChart } from "../EChart";
@@ -36,6 +37,8 @@ import type {
 } from "../../household/types";
 import { formatCompact } from "../../money";
 import { formatHouseholdSourceAmount } from "../../household/money";
+import { displayHouseholdCount, displayHouseholdTimestamp } from "../../household/display";
+import { displayIsoDate } from "../../i18n/format";
 import type { HouseholdReportTransaction } from "../../api/schemas";
 import { useDisplayCurrency } from "../../displayCurrency";
 import type { Currency } from "../../money";
@@ -75,9 +78,10 @@ export function HouseholdDashboardView({
   transactionsError = null,
   onRetryTransactions,
 }: HouseholdDashboardViewProps): React.JSX.Element {
+  const { t } = useTranslation("household");
   return (
     <>
-      <Panel title="Report filters">
+      <Panel title={t("dashboard.filtersTitle")}>
         <HouseholdFilters
           value={filters}
           timeframePreset={timeframePreset}
@@ -86,23 +90,23 @@ export function HouseholdDashboardView({
         />
       </Panel>
       <CoverageNotice coverage={report.coverage} filters={filters} freshness={report.freshness} />
-      <Panel title="Income, expenses and surplus">
+      <Panel title={t("dashboard.summaryTitle")}>
         <SummaryMetrics
           current={report.current}
           previous={report.previous}
           change={report.change}
         />
       </Panel>
-      <Panel title="Cash flow over time">
+      <Panel title={t("dashboard.trendTitle")}>
         {report.points.length === 0 ? (
-          <EmptyState label="household cash-flow history" />
+          <EmptyState label={t("dashboard.trendEmpty")} />
         ) : (
           <TrendCharts points={report.points} filters={filters} onDrilldown={onDrilldown} />
         )}
       </Panel>
-      <Panel title="Category breakdown">
+      <Panel title={t("dashboard.categoriesTitle")}>
         {report.categories.length === 0 ? (
-          <EmptyState label="category rollups" />
+          <EmptyState label={t("dashboard.categoriesEmpty")} />
         ) : (
           <CategoryRollupTable
             categories={report.categories}
@@ -112,40 +116,40 @@ export function HouseholdDashboardView({
         )}
       </Panel>
       {showTransactions ? (
-        <Panel title="Matching bank transactions">
+        <Panel title={t("dashboard.transactionsTitle")}>
           {transactionsLoading ? (
-            <LoadingState label="matching household bank transactions" />
+            <LoadingState label={t("dashboard.transactionsState")} />
           ) : transactionsError !== null ? (
             <ErrorState
-              label="matching household bank transactions"
+              label={t("dashboard.transactionsState")}
               error={transactionsError}
               {...(onRetryTransactions === undefined ? {} : { onRetry: onRetryTransactions })}
             />
           ) : transactions === undefined || transactions.length === 0 ? (
-            <EmptyState label="matching household bank transactions" />
+            <EmptyState label={t("dashboard.transactionsState")} />
           ) : (
             <TableScroll>
-              <Table size="small" aria-label="Matching household bank transactions">
+              <Table size="small" aria-label={t("dashboard.transactionsLabel")}>
                 <TableHead>
                   <TableRow>
-                    <TableCell>Date</TableCell>
-                    <TableCell>Transaction</TableCell>
-                    <TableCell>Treatment</TableCell>
-                    <TableCell align="right">Full bank amount</TableCell>
-                    <TableCell align="right">Category-matching allocation</TableCell>
-                    <TableCell>Payment detail</TableCell>
+                    <TableCell>{t("dashboard.columns.date")}</TableCell>
+                    <TableCell>{t("dashboard.columns.transaction")}</TableCell>
+                    <TableCell>{t("dashboard.columns.treatment")}</TableCell>
+                    <TableCell align="right">{t("dashboard.columns.bankAmount")}</TableCell>
+                    <TableCell align="right">{t("dashboard.columns.matchingAllocation")}</TableCell>
+                    <TableCell>{t("dashboard.columns.paymentDetail")}</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
                   {transactions.map((transaction) => (
                     <TableRow key={transaction.transaction_id} hover>
-                      <TableCell>{transaction.value_date}</TableCell>
+                      <TableCell>{displayIsoDate(transaction.value_date)}</TableCell>
                       <TableCell>
                         <Typography sx={{ fontWeight: 600 }}>
                           {transaction.merchant_name ??
                             transaction.counterparty ??
                             transaction.description ??
-                            "Bank transaction"}
+                            t("bankTransaction")}
                         </Typography>
                         {transaction.description !== null ? (
                           <Typography variant="caption" color="text.secondary">
@@ -153,7 +157,7 @@ export function HouseholdDashboardView({
                           </Typography>
                         ) : null}
                       </TableCell>
-                      <TableCell>{transaction.treatment}</TableCell>
+                      <TableCell>{t(`enums.treatment.${transaction.treatment}`)}</TableCell>
                       <TableCell align="right">
                         <Typography>
                           {formatHouseholdSourceAmount(
@@ -180,11 +184,15 @@ export function HouseholdDashboardView({
                       </TableCell>
                       <TableCell>
                         {transaction.payment_details.length === 0
-                          ? transaction.payment_reconciliation_status
+                          ? transaction.payment_reconciliation_status === null
+                            ? null
+                            : t(
+                                `enums.reconciliationStatus.${transaction.payment_reconciliation_status}`,
+                              )
                           : transaction.payment_details
                               .map(
                                 (detail) =>
-                                  `${detail.merchant_name ?? "Payment detail"} · ${detail.event_kind} · ${detail.reconciliation_status}`,
+                                  `${detail.merchant_name ?? t("dashboard.paymentDetailFallback")} · ${t(`enums.eventKind.${detail.event_kind}`)} · ${t(`enums.reconciliationStatus.${detail.reconciliation_status}`)}`,
                               )
                               .join("; ")}
                       </TableCell>
@@ -200,12 +208,15 @@ export function HouseholdDashboardView({
           transactionTotal !== undefined ? (
             <Stack direction="row" spacing={1} sx={{ alignItems: "center", mt: 1 }}>
               <Typography color="text.secondary" aria-live="polite">
-                Showing {transactionOffset + transactions.length} of {transactionTotal}
+                {t("dashboard.showing", {
+                  shown: displayHouseholdCount(transactionOffset + transactions.length),
+                  total: displayHouseholdCount(transactionTotal),
+                })}
               </Typography>
               {onLoadMoreTransactions !== undefined &&
               transactionOffset + transactions.length < transactionTotal ? (
                 <Button onClick={onLoadMoreTransactions} sx={{ minHeight: 44 }}>
-                  Load more matching transactions
+                  {t("dashboard.loadMore")}
                 </Button>
               ) : null}
             </Stack>
@@ -225,37 +236,43 @@ function SummaryMetrics({
   readonly previous: HouseholdReportData["previous"];
   readonly change: HouseholdReportData["change"];
 }): React.JSX.Element {
+  const { t } = useTranslation("household");
   const metrics = [
     {
-      label: "Income",
+      key: "income",
+      label: t("metrics.income"),
       current: current.income,
       previous: previous.income,
       change: change.income,
       tone: "good" as const,
     },
     {
-      label: "Gross expenses",
+      key: "grossExpenses",
+      label: t("metrics.grossExpenses"),
       current: current.grossExpenses,
       previous: previous.grossExpenses,
       change: change.grossExpenses,
       tone: "watch" as const,
     },
     {
-      label: "Refunds",
+      key: "refunds",
+      label: t("metrics.refunds"),
       current: current.refunds,
       previous: previous.refunds,
       change: change.refunds,
       tone: "info" as const,
     },
     {
-      label: "Net expenses",
+      key: "netExpenses",
+      label: t("metrics.netExpenses"),
       current: current.netExpenses,
       previous: previous.netExpenses,
       change: change.netExpenses,
       tone: "watch" as const,
     },
     {
-      label: "Surplus",
+      key: "surplus",
+      label: t("metrics.surplus"),
       current: current.surplus,
       previous: previous.surplus,
       change: change.surplus,
@@ -267,24 +284,24 @@ function SummaryMetrics({
     <Stack spacing={1.25}>
       {metrics.map((metric) => (
         <MetricCard
-          key={metric.label}
+          key={metric.key}
           label={metric.label}
           tone={metric.tone}
-          detail="Current period"
+          detail={t("metrics.currentPeriod")}
         >
           <ReportingAmount eur={metric.current.eur} dkk={metric.current.dkk} />
           <Box
             component="span"
             sx={{ display: "block", mt: 0.75, fontSize: "0.75rem", color: "text.secondary" }}
           >
-            Change vs previous period
+            {t("metrics.change")}
           </Box>
           <ReportingAmount eur={metric.change.eur} dkk={metric.change.dkk} />
           <Box
             component="span"
             sx={{ display: "block", mt: 0.75, fontSize: "0.75rem", color: "text.secondary" }}
           >
-            Previous equal-length period
+            {t("metrics.previous")}
           </Box>
           <ReportingAmount eur={metric.previous.eur} dkk={metric.previous.dkk} />
         </MetricCard>
@@ -302,8 +319,14 @@ function TrendCharts({
   readonly filters: HouseholdFilterValues;
   readonly onDrilldown: (filters: HouseholdFilterValues) => void;
 }): React.JSX.Element {
+  const { t } = useTranslation("household");
   const currency = useDisplayCurrency();
-  const option = useTrendOption(points, currency);
+  const seriesNames = {
+    income: t("metrics.income"),
+    netExpenses: t("metrics.netExpenses"),
+    surplus: t("metrics.surplus"),
+  };
+  const option = useTrendOption(points, currency, seriesNames);
   const onPointClick = (index: number): void => {
     const point = points[index];
     if (point !== undefined) {
@@ -314,12 +337,14 @@ function TrendCharts({
   return (
     <Box>
       <Typography color="text.secondary" sx={{ mb: 1 }}>
-        Incomplete currency values appear as gaps. Select a point to review its transactions.
+        {t("dashboard.trendHint")}
       </Typography>
       <EChart
         option={option}
         height={280}
-        ariaLabel={`Household income, net expenses and surplus over time in ${currencyNames[currency]}`}
+        ariaLabel={t("dashboard.trendChartLabel", {
+          currency: t(`dashboard.currencyNames.${currency}`),
+        })}
         onDataPointClick={onPointClick}
       />
       <Stack spacing={0.5} sx={{ mt: 1 }}>
@@ -329,7 +354,10 @@ function TrendCharts({
             onClick={() => onDrilldown(periodDrilldownFilters(filters, point))}
             sx={{ alignSelf: "flex-start", minHeight: 44, textTransform: "none" }}
           >
-            Review {point.periodStart} to {point.periodEnd}
+            {t("dashboard.reviewPeriod", {
+              start: displayIsoDate(point.periodStart),
+              end: displayIsoDate(point.periodEnd),
+            })}
           </Button>
         ))}
       </Stack>
@@ -337,9 +365,18 @@ function TrendCharts({
   );
 }
 
-const currencyNames: Record<Currency, string> = { EUR: "euros", DKK: "Danish kroner" };
+type TrendSeriesNames = {
+  readonly income: string;
+  readonly netExpenses: string;
+  readonly surplus: string;
+};
 
-function useTrendOption(points: readonly HouseholdTrendPoint[], currency: Currency): EChartOption {
+function useTrendOption(
+  points: readonly HouseholdTrendPoint[],
+  currency: Currency,
+  names: TrendSeriesNames,
+): EChartOption {
+  const { income, netExpenses, surplus } = names;
   return useMemo(() => {
     const series = householdTrendSeries(points, currency);
     const palette = chartPalette();
@@ -350,7 +387,7 @@ function useTrendOption(points: readonly HouseholdTrendPoint[], currency: Curren
       grid: { left: 64, right: 20, top: 36, bottom: 42 },
       xAxis: {
         type: "category",
-        data: points.map(({ periodStart }) => periodStart),
+        data: points.map(({ periodStart }) => displayIsoDate(periodStart)),
         axisLabel: { color: chartTextColor(), hideOverlap: true },
       },
       yAxis: {
@@ -363,21 +400,21 @@ function useTrendOption(points: readonly HouseholdTrendPoint[], currency: Curren
       },
       series: [
         {
-          name: "Income",
+          name: income,
           type: "line",
           showSymbol: true,
           connectNulls: false,
           data: [...series.income],
         },
         {
-          name: "Net expenses",
+          name: netExpenses,
           type: "line",
           showSymbol: true,
           connectNulls: false,
           data: [...series.netExpenses],
         },
         {
-          name: "Surplus",
+          name: surplus,
           type: "line",
           showSymbol: true,
           connectNulls: false,
@@ -385,7 +422,7 @@ function useTrendOption(points: readonly HouseholdTrendPoint[], currency: Curren
         },
       ],
     };
-  }, [currency, points]);
+  }, [currency, income, netExpenses, points, surplus]);
 }
 
 function CategoryRollupTable({
@@ -397,16 +434,17 @@ function CategoryRollupTable({
   readonly filters: HouseholdFilterValues;
   readonly onDrilldown: (filters: HouseholdFilterValues) => void;
 }): React.JSX.Element {
+  const { t } = useTranslation("household");
   return (
     <TableScroll>
-      <Table size="small" aria-label="Household income and expense category rollups">
+      <Table size="small" aria-label={t("dashboard.rollupLabel")}>
         <TableHead>
           <TableRow>
-            <TableCell>Category</TableCell>
-            <TableCell>Type</TableCell>
-            <TableCell align="right">Income</TableCell>
-            <TableCell align="right">Net expenses</TableCell>
-            <TableCell align="right">Surplus</TableCell>
+            <TableCell>{t("dashboard.columns.category")}</TableCell>
+            <TableCell>{t("dashboard.columns.type")}</TableCell>
+            <TableCell align="right">{t("metrics.income")}</TableCell>
+            <TableCell align="right">{t("metrics.netExpenses")}</TableCell>
+            <TableCell align="right">{t("metrics.surplus")}</TableCell>
           </TableRow>
         </TableHead>
         <TableBody>
@@ -434,7 +472,7 @@ function CategoryRollupTable({
                       <LineIcon name="expense" />
                     )
                   }
-                  label={category.kind}
+                  label={t(`enums.categoryKind.${category.kind}`)}
                 />
               </TableCell>
               <TableCell align="right">
@@ -472,6 +510,7 @@ function CoverageNotice({
   readonly filters: HouseholdFilterValues;
   readonly freshness: HouseholdReportData["freshness"];
 }): React.JSX.Element {
+  const { t } = useTranslation("household");
   const startsAfterWindow = coverage.historyStart !== null && coverage.historyStart > filters.since;
   const incomplete =
     startsAfterWindow ||
@@ -482,63 +521,92 @@ function CoverageNotice({
     coverage.paymentDetailStaleCount > 0 ||
     coverage.sourceSnapshotDriftCount > 0 ||
     coverage.allocationMismatchCount > 0;
-  const headline = incomplete ? "Coverage is partial" : "Report coverage";
+  const headline = incomplete ? t("coverage.partialTitle") : t("coverage.title");
   const secondaryText =
     coverage.historyStart === null
-      ? "Transaction history start is not available."
-      : `Available transaction history starts ${coverage.historyStart}.`;
+      ? t("coverage.historyStartUnavailable")
+      : t("coverage.historyStart", { date: displayIsoDate(coverage.historyStart) });
 
   return (
     <Panel title={headline}>
       <Stack spacing={1}>
         {coverage.historyCompleteness === "unknown" ? (
           <Typography color="warning.main">
-            The available API cannot certify complete history coverage; available transactions start{" "}
-            {coverage.historyStart ?? "at an unknown date"}.
+            {coverage.historyStart === null
+              ? t("coverage.uncertifiedUnknownStart")
+              : t("coverage.uncertified", { date: displayIsoDate(coverage.historyStart) })}
           </Typography>
         ) : null}
         {startsAfterWindow ? (
-          <Typography color="warning.main">
-            The selected period begins before the available transaction history; earlier activity is
-            not included.
-          </Typography>
+          <Typography color="warning.main">{t("coverage.startsAfterWindow")}</Typography>
         ) : null}
         {coverage.missingFxAllocationCount > 0 ? (
           <Typography color="warning.main">
-            {coverage.missingFxAllocationCount} allocations lack a complete currency conversion.
-            Incomplete values are shown as gaps or known subtotals, never as zero.
+            {t("coverage.missingFx", {
+              count: coverage.missingFxAllocationCount,
+              n: displayHouseholdCount(coverage.missingFxAllocationCount),
+            })}
           </Typography>
         ) : null}
         {coverage.unclassifiedTransactionCount > 0 ? (
           <Typography color="warning.main">
-            {coverage.unclassifiedTransactionCount} unclassified transactions, including{" "}
-            {coverage.unclassifiedExpenseCount} unclassified expenses, remain included.
+            {t("coverage.unclassified", {
+              count: coverage.unclassifiedTransactionCount,
+              n: displayHouseholdCount(coverage.unclassifiedTransactionCount),
+              expenses: displayHouseholdCount(coverage.unclassifiedExpenseCount),
+            })}
           </Typography>
         ) : null}
         {coverage.paymentDetailReviewCount + coverage.paymentDetailStaleCount > 0 ? (
           <Typography color="warning.main">
-            {coverage.paymentDetailReviewCount} payment details need review and{" "}
-            {coverage.paymentDetailStaleCount} are stale; details do not add extra spending.
+            {t("coverage.paymentDetails", {
+              review: displayHouseholdCount(coverage.paymentDetailReviewCount),
+              stale: displayHouseholdCount(coverage.paymentDetailStaleCount),
+            })}
           </Typography>
         ) : null}
         <Typography color="text.secondary">{secondaryText}</Typography>
         <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: "wrap" }}>
           <Chip
             icon={<LineIcon name="wallet" />}
-            label={`${coverage.includedTransactionCount} included of ${coverage.bankTransactionCount} bank transactions`}
+            label={t("coverage.included", {
+              included: displayHouseholdCount(coverage.includedTransactionCount),
+              total: displayHouseholdCount(coverage.bankTransactionCount),
+            })}
             variant="outlined"
           />
-          <Chip label={`${coverage.transferExcludedCount} transfers excluded`} variant="outlined" />
           <Chip
-            label={`${coverage.classificationReviewCount} classifications need review`}
+            label={t("coverage.transfersExcluded", {
+              count: coverage.transferExcludedCount,
+              n: displayHouseholdCount(coverage.transferExcludedCount),
+            })}
+            variant="outlined"
+          />
+          <Chip
+            label={t("coverage.classificationsNeedReview", {
+              count: coverage.classificationReviewCount,
+              n: displayHouseholdCount(coverage.classificationReviewCount),
+            })}
             variant="outlined"
             color={coverage.classificationReviewCount > 0 ? "warning" : "default"}
           />
-          <FreshnessText label="Report generated" value={freshness.reportGeneratedAt} />
-          <FreshnessText label="Latest bank booking" value={freshness.latestBankBookingDate} />
-          <FreshnessText label="Latest bank import" value={freshness.latestBankImportAt} />
-          <FreshnessText label="Latest FX rate" value={freshness.latestFxRateDate} />
-          <FreshnessText label="Payment detail sync" value={freshness.latestPaymentDetailSyncAt} />
+          <FreshnessText
+            label={t("freshness.reportGenerated")}
+            value={freshness.reportGeneratedAt}
+          />
+          <FreshnessText
+            label={t("freshness.latestBankBooking")}
+            value={freshness.latestBankBookingDate}
+          />
+          <FreshnessText
+            label={t("freshness.latestBankImport")}
+            value={freshness.latestBankImportAt}
+          />
+          <FreshnessText label={t("freshness.latestFxRate")} value={freshness.latestFxRateDate} />
+          <FreshnessText
+            label={t("freshness.paymentDetailSync")}
+            value={freshness.latestPaymentDetailSyncAt}
+          />
         </Stack>
       </Stack>
     </Panel>
@@ -552,9 +620,13 @@ function FreshnessText({
   readonly label: string;
   readonly value: string | null;
 }): React.JSX.Element {
+  const { t } = useTranslation("household");
   return (
     <Chip
-      label={`${label}: ${value ?? "unavailable"}`}
+      label={t("freshness.item", {
+        label,
+        value: value === null ? t("freshness.unavailable") : displayHouseholdTimestamp(value),
+      })}
       variant="outlined"
       color={value === null ? "warning" : "default"}
     />

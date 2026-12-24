@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 
+import { i18n } from "../i18n";
 import { AskPengePage } from "./AskPengePage";
 import { AskChatClientError, createAskChatClient } from "./liveClient";
 import type { AskAuthStatus, AskChatClient, FetchLike } from "./liveClient";
+import { useSignOutGuard } from "./signOutGuard";
 
 type AskPengeLivePageProps = {
   readonly configuredBaseUrl?: string;
@@ -32,9 +35,7 @@ export function AskPengeLivePage({
       return {
         client: null,
         error:
-          error instanceof AskChatClientError
-            ? error.message
-            : "Ask Penge chat configuration is invalid.",
+          error instanceof AskChatClientError ? error.message : i18n.t("ask:live.configInvalid"),
       };
     }
   }, [configuredBaseUrl, fetchFn]);
@@ -56,70 +57,100 @@ function ConfiguredAskPengePage({
   readonly client: AskChatClient;
   readonly navigate: (url: string) => void;
 }): React.JSX.Element {
+  const { t } = useTranslation("ask");
+  // A failed sign-out keeps asking blocked until sign-out succeeds, so a status
+  // refresh cannot re-enable asking for an account that is still linked. The
+  // guard outlives a remount, such as the one a language switch causes.
+  const guard = useSignOutGuard();
   const [status, setStatus] = useState<AskAuthStatus | null>(null);
-  const [serviceState, setServiceState] = useState<"loading" | "ready" | "error">("loading");
-  const [serviceError, setServiceError] = useState<string | null>(null);
+  const [serviceState, setServiceState] = useState<"loading" | "ready" | "error">(() =>
+    guard.failed ? "error" : "loading",
+  );
+  const [serviceError, setServiceError] = useState<string | null>(() =>
+    guard.failed ? i18n.t("ask:live.signOutFailed") : null,
+  );
+  const [retrySignOut, setRetrySignOut] = useState(() => guard.failed);
   const statusRequestId = useRef(0);
-  const unlinkPending = useRef(false);
-  // A failed sign-out keeps asking blocked until sign-out succeeds, so a
-  // status refresh cannot re-enable asking for an account that is still linked.
-  const unlinkFailed = useRef(false);
-  const [retrySignOut, setRetrySignOut] = useState(false);
+  const mounted = useRef(false);
 
   const refreshStatus = useCallback(async (): Promise<void> => {
     const requestId = ++statusRequestId.current;
-    setServiceState("loading");
-    setServiceError(null);
+    if (!guard.failed) {
+      setServiceState("loading");
+      setServiceError(null);
+    }
     try {
       const nextStatus = await client.getStatus();
       if (requestId !== statusRequestId.current) {
         return;
       }
       setStatus(nextStatus);
-      setServiceState("ready");
+      if (!guard.failed) {
+        setServiceState("ready");
+      }
     } catch {
-      if (requestId !== statusRequestId.current) {
+      if (requestId !== statusRequestId.current || guard.failed) {
         return;
       }
       setStatus(null);
-      setServiceError("Ask Penge could not be reached, so asking is paused.");
+      setServiceError(i18n.t("ask:live.unreachable"));
       setServiceState("error");
     }
-  }, [client]);
+  }, [client, guard]);
+
+  const settleSignOut = useCallback(
+    (signedOut: boolean): void => {
+      if (!mounted.current) {
+        return;
+      }
+      if (signedOut) {
+        setRetrySignOut(false);
+        void refreshStatus();
+      } else {
+        setRetrySignOut(true);
+        setServiceError(i18n.t("ask:live.signOutFailed"));
+        setServiceState("error");
+      }
+    },
+    [refreshStatus],
+  );
 
   useEffect(() => {
-    void refreshStatus();
-  }, [refreshStatus]);
+    mounted.current = true;
+    if (guard.pending === null) {
+      void refreshStatus();
+    } else {
+      // Remounted while signing out: follow the attempt that is already in flight.
+      void guard.pending.then(settleSignOut);
+    }
+    return () => {
+      mounted.current = false;
+    };
+  }, [guard, refreshStatus, settleSignOut]);
 
   const refreshStatusUnlessUnlinking = (): void => {
-    if (!unlinkPending.current && !unlinkFailed.current) {
+    if (guard.pending === null && !guard.failed) {
       void refreshStatus();
     }
   };
 
   const unlinkGitHub = (): void => {
-    if (unlinkPending.current) {
+    if (guard.pending !== null) {
       return;
     }
-    unlinkPending.current = true;
     statusRequestId.current += 1;
-    void (async () => {
-      setServiceState("loading");
-      setServiceError(null);
-      try {
-        await client.unlinkGitHub();
-        unlinkFailed.current = false;
-        setRetrySignOut(false);
-        await refreshStatus();
-      } catch {
-        unlinkFailed.current = true;
-        setRetrySignOut(true);
-        setServiceError("Signing out did not finish, so asking is paused.");
-        setServiceState("error");
-      } finally {
-        unlinkPending.current = false;
-      }
-    })();
+    setServiceState("loading");
+    setServiceError(null);
+    const attempt = client.unlinkGitHub().then(
+      () => true,
+      () => false,
+    );
+    guard.pending = attempt.then((signedOut) => {
+      guard.failed = !signedOut;
+      guard.pending = null;
+      return signedOut;
+    });
+    void guard.pending.then(settleSignOut);
   };
 
   const isLocalAuth = status?.authMode === "local";
@@ -134,7 +165,7 @@ function ConfiguredAskPengePage({
       serviceState={serviceState}
       serviceError={serviceError}
       onRetryStatus={retrySignOut ? unlinkGitHub : refreshStatusUnlessUnlinking}
-      {...(retrySignOut ? { retryLabel: "Retry sign-out" } : {})}
+      {...(retrySignOut ? { retryLabel: t("live.retrySignOut") } : {})}
       onAuthExpired={refreshStatusUnlessUnlinking}
       onModelUnavailable={refreshStatusUnlessUnlinking}
       {...(!isLocalAuth ? { onLinkGitHub: () => navigate(client.githubStartUrl) } : {})}

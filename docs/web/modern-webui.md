@@ -195,7 +195,8 @@ adapt to the available space, and tables keep their columns for comparison.
   selected model), asks the owner to sign in with `gh auth login` without
   OAuth redirect actions, and connects over Vite's same-origin `/ask/api/`
   loopback proxy via `just chat-local` + `just web-ui-ask-local`. Bounded
-  questions (maximum 8,000 characters) stream from `POST <base>/v1/chat`.
+  questions (maximum 8,000 characters) stream from `POST <base>/v1/chat`; the
+  optional body field `language` (`"en"` or `"de"`) selects the answer language.
   Concurrent status refreshes
   cannot overwrite a newer unlink result. Unlink requests cannot overlap, and
   a successful unlink is followed by a status refresh. A failed unlink keeps
@@ -295,8 +296,9 @@ foundation only; the visual language stays Penge's own.
   and Spending remain directly reachable in a bottom bar, with secondary
   destinations in a labelled More menu. Freshness, demo status, refresh,
   and theme controls remain available across breakpoints. A settings button
-  in the header opens **Display currency** (EUR or DKK, stored in the browser)
-  and **Data sources** (Imports, Connections); their routes are unchanged.
+  in the header opens **Display currency** (EUR or DKK, stored in the browser),
+  **Language** (Automatic, Deutsch, English; see below) and **Data sources**
+  (Imports, Connections); their routes are unchanged.
 - **Primitives**: `src/components/primitives.tsx` provides the shared
   building blocks used by every page: `PageHeader`, `Panel` (a flat,
   ruled section with title, supporting label, and actions), `MetricCard`/`KpiCard`,
@@ -317,6 +319,48 @@ foundation only; the visual language stays Penge's own.
   the primitives, `AppShell` responsive behaviour, and the notifications
   queue. Existing `*.test.ts` unit tests for data/transform logic are
   unaffected.
+
+## Language and formats (ADR-0069)
+
+The WebUI is available in English and German
+([ADR-0069](../decisions/0069-web-ui-translation-i18next.md)).
+
+- **Choosing the language**: a German browser (any `de-*` in
+  `navigator.languages` ahead of English) gets German; every other browser gets
+  English. **Settings → Language** can pin Deutsch or English for this browser
+  (`localStorage` key `penge-webui-language`); **Automatic** removes the pin
+  and names the language it resolves to. `<html lang>` follows the choice.
+  Switching remounts the routed pages; state that must survive it, such as Ask
+  Penge's sign-out guard, lives in providers above the router.
+- **Texts**: `src/i18n/` holds the i18next setup and one file per area
+  namespace (`common`, `shell`, `overview`, `performance`, `household`,
+  `imports`, `connections`, `ask`, `planning`) under `locales/en` and
+  `locales/de`. Keys are type-checked, German files must contain exactly the
+  English keys, and `tests/i18n.test.ts` checks placeholders and markup.
+  Every new visible string needs both languages.
+- **Formats**: `src/i18n/format.ts` provides cached `Intl` formatters —
+  `en-DK` in English (`€1,250,819`, ISO dates) and `de-DE` in German
+  (`1.250.819 €`, `46,9 %`, `29.04.2026`). Chart time axes use ECharts' German
+  locale; chart tooltips without their own formatter get German separators
+  (`EChart.tsx`), and MUI's own control texts ("Öffnen", "Leeren") use MUI's
+  `deDE` theme locale. Stored decimals shown as is (source amounts, imported
+  holding quantities and values) keep every digit and only swap separators
+  (`formatExactDecimal`: `1234.5` → `1.234,5`). Currency codes never change with the language. Typed split and
+  payment-detail amounts accept one decimal comma (`-12,50`); thousands
+  separators are still rejected.
+- **Data stays as stored**: account, merchant and counterparty names, renamed
+  categories, server error details and audit texts are not translated.
+  Account and instrument kinds get readable names in both languages
+  (`src/accountKinds.ts`); unknown kinds show their identifier. Default
+  spending categories show a German name only while they keep their seeded id
+  and default English name (`src/household/defaultCategories.ts`); saving an
+  untouched default keeps the stored English name.
+- **Ask Penge** sends the UI language with each question, and the chat runtime
+  asks the model to answer in German for `de` (see the response language
+  amendment in [ADR-0055](../decisions/0055-isolated-multi-user-chat-runtime.md)).
+- **Tests** render in English by default (`tests/setup-dom.ts`); Playwright
+  pins `en-US`, and `e2e/german.spec.ts` covers a German browser and the
+  manual switch.
 
 ## Architecture
 

@@ -4,10 +4,12 @@ import ButtonBase from "@mui/material/ButtonBase";
 import CircularProgress from "@mui/material/CircularProgress";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
+import { useTranslation } from "react-i18next";
 
 import { LineIcon } from "../components/LineIcon";
 import { Pill } from "../components/primitives";
 import type { Tone } from "../components/primitives";
+import { i18n } from "../i18n";
 import type { AskStreamEvidenceEvent } from "./contract";
 import { groupToolSteps, toolLabel } from "./turns";
 import type { ToolGroup, ToolStep, ToolTotals } from "./turns";
@@ -135,12 +137,16 @@ function StepIcon({
 
 function groupStatusText(group: ToolGroup, settled: boolean): string {
   if (group.unfinished > 0) {
-    return settled ? "interrupted" : "running";
+    return i18n.t(settled ? "ask:tools.groupStatus.interrupted" : "ask:tools.groupStatus.running");
   }
   if (group.failed === 0) {
-    return "complete";
+    return i18n.t("ask:tools.groupStatus.complete");
   }
-  return group.failed === group.calls ? "failed" : "partly failed";
+  return i18n.t(
+    group.failed === group.calls
+      ? "ask:tools.groupStatus.failed"
+      : "ask:tools.groupStatus.partlyFailed",
+  );
 }
 
 /** Several calls of one tool are shown as counts, since results cannot be matched to calls. */
@@ -149,14 +155,18 @@ function groupDetail(group: ToolGroup, settled: boolean): string {
     return group.detail;
   }
   const counts = [
-    group.complete > 0 ? `${group.complete} complete` : null,
-    group.failed > 0 ? `${group.failed} failed` : null,
-    group.unfinished > 0 ? `${group.unfinished} ${settled ? "interrupted" : "running"}` : null,
+    group.complete > 0 ? i18n.t("ask:tools.counts.complete", { count: group.complete }) : null,
+    group.failed > 0 ? i18n.t("ask:tools.counts.failed", { count: group.failed }) : null,
+    group.unfinished > 0
+      ? i18n.t(settled ? "ask:tools.counts.interrupted" : "ask:tools.counts.running", {
+          count: group.unfinished,
+        })
+      : null,
   ].filter((count) => count !== null);
-  if (group.answerWide) {
-    return `${group.calls} calls in this answer: ${counts.join(", ")}. Results cannot be matched to individual calls.`;
-  }
-  return `${group.calls} calls: ${counts.join(", ")}`;
+  const values = { calls: group.calls, counts: counts.join(", ") };
+  return group.answerWide
+    ? i18n.t("ask:tools.callsAnswerWide", values)
+    : i18n.t("ask:tools.calls", values);
 }
 
 const noAmbiguousTools: ReadonlyMap<string, ToolTotals> = new Map();
@@ -171,6 +181,7 @@ export function ToolActivity({
   /** Answer-wide counts for tools whose results could not be matched to calls. */
   readonly ambiguous?: ReadonlyMap<string, ToolTotals>;
 }): React.JSX.Element {
+  const { t } = useTranslation("ask");
   const [toggled, setToggled] = useState<boolean | null>(null);
   const groups = groupToolSteps(steps, ambiguous);
   const running = !settled && groups.some((group) => group.unfinished > 0);
@@ -184,14 +195,13 @@ export function ToolActivity({
     (group) => group.answerWide && (group.failed > 0 || (settled && group.unfinished > 0)),
   );
   const count = steps.length;
-  const noun = count === 1 ? "evidence tool" : "evidence tools";
   const trailing =
     failed > 0
-      ? `${failed} failed`
+      ? t("tools.counts.failed", { count: failed })
       : interrupted > 0
-        ? `${interrupted} interrupted`
+        ? t("tools.counts.interrupted", { count: interrupted })
         : unclear
-          ? "results unclear"
+          ? t("tools.unclear")
           : null;
 
   return (
@@ -208,7 +218,7 @@ export function ToolActivity({
           />
         )
       }
-      summary={running ? `Using ${count} ${noun}…` : `Used ${count} ${noun}`}
+      summary={running ? t("tools.using", { count }) : t("tools.used", { count })}
       trailing={
         trailing !== null ? (
           <Typography component="span" sx={{ color: "warning.main", fontSize: "0.8125rem" }}>
@@ -276,26 +286,27 @@ export function Sources({
 }: {
   readonly items: readonly AskStreamEvidenceEvent[];
 }): React.JSX.Element {
+  const { t } = useTranslation("ask");
   const [open, setOpen] = useState(false);
   const attention = items.filter(needsAttention).length;
   return (
     <Disclosure
       open={open}
       onToggle={() => setOpen((current) => !current)}
-      summary={`${items.length} ${items.length === 1 ? "source" : "sources"}`}
+      summary={t("sources.summary", { count: items.length })}
       trailing={
         attention > 0 ? (
           <Typography component="span" sx={{ color: "warning.main", fontSize: "0.8125rem" }}>
-            {attention} need{attention === 1 ? "s" : ""} attention
+            {t("sources.attention", { count: attention })}
           </Typography>
         ) : (
           <Typography component="span" sx={{ color: "text.secondary", fontSize: "0.8125rem" }}>
-            all fresh, full coverage
+            {t("sources.allGood")}
           </Typography>
         )
       }
     >
-      <Stack component="ul" aria-label="Answer sources" sx={{ m: 0, p: 0, listStyle: "none" }}>
+      <Stack component="ul" aria-label={t("sources.label")} sx={{ m: 0, p: 0, listStyle: "none" }}>
         {items.map((item) => (
           <Box
             component="li"
@@ -317,7 +328,9 @@ export function Sources({
               >
                 {item.title}
               </Typography>
-              <Pill tone={coverageTone[item.coverage]}>{item.coverage}</Pill>
+              <Pill tone={coverageTone[item.coverage]}>
+                {t(`sources.coverage.${item.coverage}`)}
+              </Pill>
             </Stack>
             <Typography
               sx={{ color: "text.secondary", fontSize: "0.8125rem", overflowWrap: "anywhere" }}
@@ -325,8 +338,12 @@ export function Sources({
               {item.source}
             </Typography>
             <Stack direction="row" sx={{ mt: 0.75, gap: 1, flexWrap: "wrap" }}>
-              <Pill tone={freshnessTone[item.freshness]}>{item.freshness}</Pill>
-              <Pill tone="info">{item.currency}</Pill>
+              <Pill tone={freshnessTone[item.freshness]}>
+                {t(`sources.freshness.${item.freshness}`)}
+              </Pill>
+              <Pill tone="info">
+                {item.currency === "mixed" ? t("sources.mixedCurrency") : item.currency}
+              </Pill>
             </Stack>
             <Typography
               sx={{
@@ -350,6 +367,7 @@ export function Assumptions({
 }: {
   readonly assumptions: readonly string[];
 }): React.JSX.Element {
+  const { t } = useTranslation("ask");
   const headingId = useId();
   return (
     <Box component="section" aria-labelledby={headingId}>
@@ -357,7 +375,7 @@ export function Assumptions({
         id={headingId}
         sx={{ fontSize: "0.8125rem", fontWeight: 600, color: "text.secondary" }}
       >
-        Assumptions and limits
+        {t("sources.assumptions")}
       </Typography>
       <Box
         component="ul"

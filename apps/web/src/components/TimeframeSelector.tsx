@@ -3,10 +3,11 @@
 import { useState } from "react";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
+import { useTranslation } from "react-i18next";
 
 import { SegmentedControl } from "./primitives";
 import type { SegmentedOption } from "./primitives";
-import { isValidRange, presetTimeframe, timeframeLabels, timeframeToday } from "../timeframe";
+import { isValidRange, presetTimeframe, timeframeToday } from "../timeframe";
 import type { Timeframe, TimeframeChoice, TimeframePreset } from "../timeframe";
 
 type TimeframeSelectorProps = {
@@ -25,9 +26,10 @@ export function TimeframeSelector({
   ariaLabel,
   today,
 }: TimeframeSelectorProps): React.JSX.Element {
+  const { t } = useTranslation();
   const options: readonly SegmentedOption<TimeframeChoice>[] = [
-    ...presets.map((preset) => ({ value: preset, label: timeframeLabels[preset] })),
-    { value: "custom", label: timeframeLabels.custom },
+    ...presets.map((preset) => ({ value: preset, label: t(`timeframe.${preset}`) })),
+    { value: "custom", label: t("timeframe.custom") },
   ];
 
   return (
@@ -64,6 +66,7 @@ function CustomRange({
   readonly until: string;
   readonly onChange: (range: { readonly since: string; readonly until: string }) => void;
 }): React.JSX.Element {
+  const { t } = useTranslation();
   // Keep partial or reversed input local so a report never queries an
   // impossible range; adopt the committed range when it changes elsewhere.
   const [committed, setCommitted] = useState({ since, until });
@@ -75,9 +78,7 @@ function CustomRange({
 
   const invalid = !isValidRange(draft.since, draft.until);
   const problem =
-    draft.since === "" || draft.until === ""
-      ? "Enter both dates."
-      : "Choose a start date on or before the end date.";
+    draft.since === "" || draft.until === "" ? t("timeframe.bothDates") : t("timeframe.order");
   const update = (next: { readonly since: string; readonly until: string }): void => {
     setDraft(next);
     if (isValidRange(next.since, next.until)) {
@@ -88,7 +89,7 @@ function CustomRange({
   return (
     <Stack direction="row" useFlexGap spacing={1.5} sx={{ flexWrap: "wrap" }}>
       <TextField
-        label="From"
+        label={t("timeframe.from")}
         type="date"
         size="small"
         value={draft.since}
@@ -96,11 +97,11 @@ function CustomRange({
         onChange={(event) => update({ ...draft, since: event.target.value })}
         slotProps={{
           inputLabel: { shrink: true },
-          htmlInput: { "aria-label": "From date", max: draft.until || undefined },
+          htmlInput: { "aria-label": t("timeframe.fromDate"), max: draft.until || undefined },
         }}
       />
       <TextField
-        label="To"
+        label={t("timeframe.to")}
         type="date"
         size="small"
         value={draft.until}
@@ -109,7 +110,7 @@ function CustomRange({
         onChange={(event) => update({ ...draft, until: event.target.value })}
         slotProps={{
           inputLabel: { shrink: true },
-          htmlInput: { "aria-label": "To date", min: draft.since || undefined },
+          htmlInput: { "aria-label": t("timeframe.toDate"), min: draft.since || undefined },
         }}
       />
     </Stack>

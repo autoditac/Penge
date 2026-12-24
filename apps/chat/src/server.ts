@@ -18,10 +18,16 @@ import {
   UpstreamResponseError,
 } from "./errors.js";
 import { bindTrustedIdentity } from "./identity.js";
-import type { ChatRuntime } from "./runtime.js";
+import { AnswerLanguageSchema } from "./language.js";
+import type { ChatRuntime, ChatStartOptions } from "./runtime.js";
 import type { StreamEvent } from "./stream.js";
 
-const AskRequestSchema = z.object({ question: z.string().trim().min(1).max(8_000) }).strict();
+const AskRequestSchema = z
+  .object({
+    question: z.string().trim().min(1).max(8_000),
+    language: AnswerLanguageSchema.optional(),
+  })
+  .strict();
 const StopRequestSchema = z.object({ sessionId: z.string().uuid() }).strict();
 const MAX_SSE_BUFFER_BYTES = 256 * 1024;
 const MAX_SSE_DRAIN_MS = 5_000;
@@ -45,7 +51,12 @@ const AuthStatusSchema = z
   .strict();
 
 interface ChatServerRuntime {
-  start(actorId: string, question: string, sink: (event: StreamEvent) => void): Promise<string>;
+  start(
+    actorId: string,
+    question: string,
+    sink: (event: StreamEvent) => void,
+    options?: ChatStartOptions,
+  ): Promise<string>;
   cancel(actorId: string, sessionId: string, reason?: string): Promise<void>;
   disconnect(actorId: string, sessionId: string): Promise<void>;
   cleanupIdle(now?: number): Promise<number>;
@@ -471,7 +482,12 @@ export async function startChatServer(
           clearDrainTimer();
           if (!response.writableFinished) disconnect();
         });
-        connection.sessionId = await dependencies.runtime.start(actorId, input.question, sink);
+        connection.sessionId =
+          input.language === undefined
+            ? await dependencies.runtime.start(actorId, input.question, sink)
+            : await dependencies.runtime.start(actorId, input.question, sink, {
+                language: input.language,
+              });
         if (response.destroyed) {
           await dependencies.runtime.disconnect(actorId, connection.sessionId);
           return;

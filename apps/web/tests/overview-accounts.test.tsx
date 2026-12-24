@@ -249,7 +249,7 @@ describe("AccountOverview", () => {
     expect(screen.getByRole("list", { name: "Cash" })).toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(screen.getAllByRole("listitem")).toHaveLength(2);
-    expect(screen.getByText("bank · checking · Person A")).toBeInTheDocument();
+    expect(screen.getByText("bank · Checking · Person A")).toBeInTheDocument();
     expect(within(screen.getByRole("list", { name: "Cash" })).getByText("EUR")).toBeInTheDocument();
     expect(document.querySelector('time[datetime="2026-04-01T08:30:00Z"]')).not.toBeNull();
     expect(screen.getByLabelText("Last data import unavailable")).toBeInTheDocument();

@@ -4,8 +4,10 @@ import Button from "@mui/material/Button";
 import Link from "@mui/material/Link";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
+import { useTranslation } from "react-i18next";
 
 import { LineIcon } from "../components/LineIcon";
+import { currentLanguage, i18n } from "../i18n";
 import { Composer, isKeyboardFocus } from "./Composer";
 import { AssistantTurn, UserMessage, turnStatusAnnouncement } from "./TurnView";
 import type { AskStreamEvent, AskTransport, AskTransportSession } from "./contract";
@@ -36,7 +38,7 @@ type AskPengePageProps = {
   readonly onLinkGitHub?: () => void;
   readonly onUnlinkGitHub?: () => void;
   readonly onRetryStatus?: () => void;
-  /** Names what the service-error Retry action repeats; defaults to "Retry". */
+  /** Names what the service-error Retry action repeats; defaults to the translated "Retry". */
   readonly retryLabel?: string;
   readonly onAuthExpired?: () => void;
   readonly onModelUnavailable?: () => void;
@@ -74,48 +76,53 @@ function chatNotice({
   readonly onRetryStatus: (() => void) | undefined;
   readonly retryLabel: string;
 }): ChatNotice {
-  const retry = onRetryStatus ? { label: "Retry", onClick: onRetryStatus } : undefined;
+  const retry = onRetryStatus
+    ? { label: i18n.t("common:actions.retry"), onClick: onRetryStatus }
+    : undefined;
   const withAction = (text: string, action: ChatNotice["action"]): ChatNotice =>
     action === undefined ? { text } : { text, action };
 
   switch (serviceState) {
     case "not-configured":
-      return { text: "Ask Penge is not set up here." };
+      return { text: i18n.t("ask:notice.notSetUp") };
     case "loading":
-      return { text: "Connecting…" };
+      return { text: i18n.t("ask:notice.connecting") };
     case "error":
       return withAction(
-        serviceError ?? "Ask Penge could not be reached.",
+        serviceError ?? i18n.t("ask:notice.unreachable"),
         onRetryStatus ? { label: retryLabel, onClick: onRetryStatus } : undefined,
       );
     case "ready":
       break;
   }
   if (!featureEnabled) {
-    return { text: "Ask Penge is turned off on the server." };
+    return { text: i18n.t("ask:notice.turnedOff") };
   }
   if (authState === "not-configured") {
-    return { text: "Sign-in is not set up on the server." };
+    return { text: i18n.t("ask:notice.signInNotSetUp") };
   }
   if (authState !== "linked") {
     const expired = authState === "expired";
     if (authMode === "local") {
       return withAction(
-        `${expired ? "Your sign-in expired. " : ""}Sign in with gh auth login, then retry.`,
+        i18n.t(expired ? "ask:notice.localSignInExpired" : "ask:notice.localSignIn"),
         retry,
       );
     }
     return withAction(
-      expired ? "Your sign-in expired." : "Sign in to start asking.",
+      i18n.t(expired ? "ask:notice.expired" : "ask:notice.signIn"),
       onLinkGitHub
-        ? { label: expired ? "Sign in again" : "Sign in", onClick: onLinkGitHub }
+        ? {
+            label: i18n.t(expired ? "ask:notice.signInAgainAction" : "ask:notice.signInAction"),
+            onClick: onLinkGitHub,
+          }
         : undefined,
     );
   }
   if (!modelAvailable) {
-    return withAction("Ask Penge is unavailable right now.", retry);
+    return withAction(i18n.t("ask:notice.unavailable"), retry);
   }
-  return { text: "Each question is answered on its own; the conversation is not saved." };
+  return { text: i18n.t("ask:notice.ready") };
 }
 
 export function AskPengePage({
@@ -129,10 +136,11 @@ export function AskPengePage({
   onLinkGitHub,
   onUnlinkGitHub,
   onRetryStatus,
-  retryLabel = "Retry",
+  retryLabel,
   onAuthExpired,
   onModelUnavailable,
 }: AskPengePageProps): React.JSX.Element {
+  const { t } = useTranslation(["ask", "common"]);
   const [turns, dispatch] = useReducer(turnsReducer, []);
   const [announcement, setAnnouncement] = useState<{ id: number; text: string } | null>(null);
   const [draft, setDraft] = useState<string>("");
@@ -280,9 +288,8 @@ export function AskPengePage({
           type: "localError",
           turnId,
           error: {
-            title: "Cancellation could not be confirmed",
-            message:
-              "The server could not confirm cancellation. The local stream was closed; reconnect before asking again.",
+            title: i18n.t("ask:errorTitles.cancelUnconfirmed"),
+            message: i18n.t("ask:localErrors.cancelUnconfirmed"),
           },
         });
         dispatch({ type: "state", turnId, state: "disconnected" });
@@ -304,7 +311,10 @@ export function AskPengePage({
 
     attemptRef.current += 1;
     const normalizedQuestion = question.trim();
-    const nextSession = transport.start({ question: normalizedQuestion });
+    const nextSession = transport.start({
+      question: normalizedQuestion,
+      language: currentLanguage(),
+    });
     const turnId = ++turnIdRef.current;
     const validateEvent = createAskStreamValidator();
     let protocolFailed = false;
@@ -346,9 +356,8 @@ export function AskPengePage({
           type: "localError",
           turnId,
           error: {
-            title: "Unsupported answer stream",
-            message:
-              "The answer stream did not match Ask Penge protocol 1.0. Reconnect after the backend contract is updated.",
+            title: i18n.t("ask:errorTitles.unsupportedStream"),
+            message: i18n.t("ask:localErrors.unsupportedStream"),
           },
         });
         dispatch({ type: "state", turnId, state: "error" });
@@ -434,7 +443,7 @@ export function AskPengePage({
     serviceError,
     onLinkGitHub,
     onRetryStatus,
-    retryLabel,
+    retryLabel: retryLabel ?? t("common:actions.retry"),
   });
   const textAction = {
     minHeight: "2.25rem",
@@ -462,7 +471,7 @@ export function AskPengePage({
         sx={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 0.5 }}
       >
         <Typography component="h1" sx={visuallyHidden}>
-          Ask Penge
+          {t("page.title")}
         </Typography>
         {turns.length > 0 ? (
           <Button
@@ -473,7 +482,7 @@ export function AskPengePage({
             onClick={startNewChat}
             sx={textAction}
           >
-            New chat
+            {t("page.newChat")}
           </Button>
         ) : null}
         {onUnlinkGitHub ? (
@@ -484,7 +493,7 @@ export function AskPengePage({
             onClick={onUnlinkGitHub}
             sx={textAction}
           >
-            Sign out
+            {t("page.signOut")}
           </Button>
         ) : null}
       </Box>
@@ -493,7 +502,7 @@ export function AskPengePage({
         {turns.length === 0 ? null : (
           <Stack
             component="ol"
-            aria-label="Conversation transcript"
+            aria-label={t("page.transcript")}
             sx={{ m: 0, p: 0, gap: 3, listStyle: "none", minWidth: 0 }}
           >
             {turns.flatMap((turn) => [
@@ -514,7 +523,7 @@ export function AskPengePage({
 
       <Box
         role="log"
-        aria-label="Answer updates"
+        aria-label={t("page.answerUpdates")}
         aria-live="polite"
         aria-relevant="additions"
         sx={visuallyHidden}
@@ -523,7 +532,7 @@ export function AskPengePage({
       </Box>
 
       {/* Persistent, so assistive tech is already listening when the outcome arrives. */}
-      <Box role="status" aria-label="Answer status" aria-atomic="true" sx={visuallyHidden}>
+      <Box role="status" aria-label={t("page.answerStatus")} aria-atomic="true" sx={visuallyHidden}>
         {lastTurn !== undefined && lastStatus !== null ? (
           <span key={lastTurn.id}>{lastStatus}</span>
         ) : null}

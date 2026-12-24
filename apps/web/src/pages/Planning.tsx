@@ -7,6 +7,7 @@
 
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
+import { useTranslation } from "react-i18next";
 
 import { PageHeader, Panel, Pill } from "../components/primitives";
 import type { Tone } from "../components/primitives";
@@ -19,11 +20,11 @@ const questionTone: Record<PlanningQuestion["status"], Tone> = {
   info: "info",
 };
 
-const questionLabel: Record<PlanningQuestion["status"], string> = {
-  ready: "Looks good",
-  watch: "Keep an eye on it",
-  info: "Good to know",
-};
+const questionLabel = {
+  ready: "status.ready",
+  watch: "status.watch",
+  info: "status.info",
+} as const satisfies Record<PlanningQuestion["status"], string>;
 
 const riskTone: Record<Risk["severity"], Tone> = {
   info: "info",
@@ -31,44 +32,39 @@ const riskTone: Record<Risk["severity"], Tone> = {
   critical: "critical",
 };
 
-const riskLabel: Record<Risk["severity"], string> = {
-  info: "Good to know",
-  warning: "Needs attention",
-  critical: "Act now",
-};
+const riskLabel = {
+  info: "status.info",
+  warning: "status.warning",
+  critical: "status.critical",
+} as const satisfies Record<Risk["severity"], string>;
 
 export function PlanningPage(): React.JSX.Element {
+  const { t } = useTranslation("planning");
   const warningCount = riskCountBySeverity(demoDashboard.risks, "warning");
 
   return (
     <>
       <PageHeader
-        title="Planning"
-        description="Our own reports always come first. The assistant only explains what they show and never makes up numbers."
-        badge={<Pill tone="info">Example data — not our real numbers yet</Pill>}
+        title={t("title")}
+        description={t("description")}
+        badge={<Pill tone="info">{t("exampleBadge")}</Pill>}
       />
       <Panel
-        eyebrow="Answered from our own numbers"
-        title="Big questions about our future"
-        actions={<Pill tone="good">Works with the assistant</Pill>}
+        eyebrow={t("questions.eyebrow")}
+        title={t("questions.title")}
+        actions={<Pill tone="good">{t("questions.assistant")}</Pill>}
       >
         <Typography color="text.secondary" sx={{ mb: 2 }}>
-          Each card answers one big question about our plan. Later, the assistant will answer the
-          same questions in plain words. We will always see what it assumed, what could go wrong and
-          where the numbers come from.
+          {t("questions.intro")}
         </Typography>
         {demoDashboard.planningQuestions.map((question) => (
           <QuestionCard key={question.id} question={question} />
         ))}
       </Panel>
       <Panel
-        eyebrow="Things that could change our plan"
-        title="Check these before we decide"
-        actions={
-          <Pill tone="watch">
-            {warningCount} {warningCount === 1 ? "needs" : "need"} attention
-          </Pill>
-        }
+        eyebrow={t("risks.eyebrow")}
+        title={t("risks.title")}
+        actions={<Pill tone="watch">{t("risks.attention", { count: warningCount })}</Pill>}
       >
         <Box sx={{ display: "flex", flexDirection: "column", gap: 1.25 }}>
           {demoDashboard.risks.map((risk) => (
@@ -81,6 +77,7 @@ export function PlanningPage(): React.JSX.Element {
 }
 
 function QuestionCard({ question }: { readonly question: PlanningQuestion }): React.JSX.Element {
+  const { t } = useTranslation("planning");
   return (
     <Box
       sx={{
@@ -89,7 +86,7 @@ function QuestionCard({ question }: { readonly question: PlanningQuestion }): Re
         borderColor: "divider",
       }}
     >
-      <Pill tone={questionTone[question.status]}>{questionLabel[question.status]}</Pill>
+      <Pill tone={questionTone[question.status]}>{t(questionLabel[question.status])}</Pill>
       <Typography component="h3" sx={{ fontSize: "1rem", fontWeight: 700, mt: 1, mb: 0.5 }}>
         {question.question}
       </Typography>
@@ -97,13 +94,14 @@ function QuestionCard({ question }: { readonly question: PlanningQuestion }): Re
         {question.summary}
       </Typography>
       <Typography component="small" color="text.secondary" sx={{ fontSize: "0.78rem" }}>
-        Based on {question.evidenceCount} {question.evidenceCount === 1 ? "source" : "sources"}
+        {t("questions.basedOn", { count: question.evidenceCount })}
       </Typography>
     </Box>
   );
 }
 
 function RiskItem({ risk }: { readonly risk: Risk }): React.JSX.Element {
+  const { t } = useTranslation("planning");
   return (
     <Box
       sx={{
@@ -116,7 +114,7 @@ function RiskItem({ risk }: { readonly risk: Risk }): React.JSX.Element {
         borderColor: "divider",
       }}
     >
-      <Pill tone={riskTone[risk.severity]}>{riskLabel[risk.severity]}</Pill>
+      <Pill tone={riskTone[risk.severity]}>{t(riskLabel[risk.severity])}</Pill>
       <Typography component="h3" sx={{ fontSize: "1rem", fontWeight: 700 }}>
         {risk.title}
       </Typography>
@@ -124,7 +122,7 @@ function RiskItem({ risk }: { readonly risk: Risk }): React.JSX.Element {
         {risk.nextAction}
       </Typography>
       <Typography component="small" color="text.secondary" sx={{ fontSize: "0.78rem" }}>
-        Reference: {risk.code}
+        {t("risks.reference", { code: risk.code })}
       </Typography>
     </Box>
   );

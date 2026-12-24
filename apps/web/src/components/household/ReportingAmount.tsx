@@ -1,4 +1,5 @@
 import Box from "@mui/material/Box";
+import { useTranslation } from "react-i18next";
 
 import { useDisplayCurrency } from "../../displayCurrency";
 import { formatMoney, parseDecimal } from "../../money";
@@ -22,6 +23,7 @@ type ReportingAmountProps = {
 
 /** A report amount in the display currency; incomplete FX shows as a labelled subtotal. */
 export function ReportingAmount({ eur, dkk }: ReportingAmountProps): React.JSX.Element {
+  const { t } = useTranslation("household");
   const currency = useDisplayCurrency();
   const value = currency === "EUR" ? eur : dkk;
   const amount = value.complete ? value.amount : value.knownSubtotal;
@@ -36,7 +38,7 @@ export function ReportingAmount({ eur, dkk }: ReportingAmountProps): React.JSX.E
           component="small"
           sx={{ display: "block", color: "text.secondary", fontSize: "0.75rem" }}
         >
-          Known subtotal · {currency} total incomplete
+          {t("amount.knownSubtotal", { currency })}
         </Box>
       ) : null}
     </Box>

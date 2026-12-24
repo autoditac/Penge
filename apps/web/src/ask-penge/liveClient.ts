@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { i18n } from "../i18n";
 import { ASK_STREAM_PROTOCOL_VERSION, askRequestSchema, askStreamEventSchema } from "./contract";
 import type {
   AskRequest,
@@ -99,11 +100,7 @@ export function createAskChatClient(
           signal,
         });
         if (!response.ok) {
-          throw httpError(
-            "auth_status_failed",
-            "Could not load Ask Penge account status.",
-            response,
-          );
+          throw httpError("auth_status_failed", i18n.t("ask:errors.authStatusFailed"), response);
         }
         return askAuthStatusSchema.parse(await response.json());
       }),
@@ -117,7 +114,7 @@ export function createAskChatClient(
           signal,
         });
         if (!response.ok) {
-          throw httpError("github_unlink_failed", "Could not unlink the GitHub account.", response);
+          throw httpError("github_unlink_failed", i18n.t("ask:errors.unlinkFailed"), response);
         }
         unlinkResponseSchema.parse(await response.json());
       }),
@@ -140,7 +137,7 @@ async function withAuthRequestDeadline<T>(
 export function resolveSameOriginBaseUrl(configuredBaseUrl: string, currentLocation: string): URL {
   const value = configuredBaseUrl.trim();
   if (!value) {
-    throw new AskChatClientError("chat_base_url_empty", "Ask Penge chat URL is empty.");
+    throw new AskChatClientError("chat_base_url_empty", i18n.t("ask:errors.baseUrlEmpty"));
   }
 
   const locationUrl = new URL(currentLocation);
@@ -148,7 +145,7 @@ export function resolveSameOriginBaseUrl(configuredBaseUrl: string, currentLocat
   if (resolved.origin !== locationUrl.origin) {
     throw new AskChatClientError(
       "chat_base_url_cross_origin",
-      "Ask Penge chat URL must use the current application origin.",
+      i18n.t("ask:errors.baseUrlCrossOrigin"),
     );
   }
 
@@ -189,7 +186,7 @@ export class SseDataParser {
       (this.lineBuffer.length > 0 && !this.lineBuffer.startsWith(":")) ||
       this.dataLines.length > 0
     ) {
-      throw new AskChatClientError("stream_incomplete", "The answer stream ended mid-event.");
+      throw new AskChatClientError("stream_incomplete", i18n.t("ask:errors.streamIncomplete"));
     }
     this.lineBuffer = "";
     return payloads;
@@ -304,10 +301,7 @@ function createFetchAskTransport(baseUrl: URL, fetchFn: FetchLike): AskTransport
       };
 
       const waitForStreamData = (): void => {
-        armConnectionTimer(
-          CHAT_STREAM_IDLE_TIMEOUT_MS,
-          "The Ask Penge connection stopped delivering data. Reconnect to try again.",
-        );
+        armConnectionTimer(CHAT_STREAM_IDLE_TIMEOUT_MS, i18n.t("ask:errors.idleTimeout"));
       };
 
       const processPayload = (payload: string): boolean => {
@@ -350,11 +344,7 @@ function createFetchAskTransport(baseUrl: URL, fetchFn: FetchLike): AskTransport
           clearConnectionTimer();
           pendingTerminal = parsed.data;
           terminalCloseTimer = setTimeout(() => {
-            emitClientError(
-              "session_interrupted",
-              "The answer stream did not close after its final event. Reconnect to try again.",
-              true,
-            );
+            emitClientError("session_interrupted", i18n.t("ask:errors.terminalClose"), true);
             close();
           }, TERMINAL_CLOSE_TIMEOUT_MS);
         } else {
@@ -368,10 +358,7 @@ function createFetchAskTransport(baseUrl: URL, fetchFn: FetchLike): AskTransport
         if (closed) {
           return;
         }
-        armConnectionTimer(
-          CHAT_START_TIMEOUT_MS,
-          "Ask Penge did not respond in time. Reconnect to try again.",
-        );
+        armConnectionTimer(CHAT_START_TIMEOUT_MS, i18n.t("ask:errors.startTimeout"));
         try {
           const response = await fetchFn(endpoint(baseUrl, "v1/chat"), {
             method: "POST",
@@ -397,11 +384,7 @@ function createFetchAskTransport(baseUrl: URL, fetchFn: FetchLike): AskTransport
             sessionId = responseSessionId;
           }
           if (response.body === null) {
-            emitClientError(
-              "session_interrupted",
-              "The Ask Penge response stream was unavailable.",
-              true,
-            );
+            emitClientError("session_interrupted", i18n.t("ask:errors.bodyUnavailable"), true);
             return;
           }
 
@@ -436,19 +419,11 @@ function createFetchAskTransport(baseUrl: URL, fetchFn: FetchLike): AskTransport
           }
 
           if (!terminal && !closed && !userStopped) {
-            emitClientError(
-              "session_interrupted",
-              "The Ask Penge connection ended before the answer completed.",
-              true,
-            );
+            emitClientError("session_interrupted", i18n.t("ask:errors.endedEarly"), true);
           }
         } catch {
           if (!userStopped && !closed) {
-            emitClientError(
-              "session_interrupted",
-              "The Ask Penge connection was interrupted. Reconnect to try again.",
-              true,
-            );
+            emitClientError("session_interrupted", i18n.t("ask:errors.interrupted"), true);
           }
         } finally {
           clearTerminalCloseTimer();
@@ -480,11 +455,7 @@ function createFetchAskTransport(baseUrl: URL, fetchFn: FetchLike): AskTransport
               signal: stopController.signal,
             });
             if (!response.ok) {
-              throw httpError(
-                "chat_stop_failed",
-                "The server did not confirm Ask Penge cancellation.",
-                response,
-              );
+              throw httpError("chat_stop_failed", i18n.t("ask:errors.stopFailed"), response);
             }
             stopResponseSchema.parse(await response.json());
           } finally {
@@ -531,8 +502,6 @@ const publicChatErrorSchema = z
   })
   .strict();
 
-const chatRateLimitMessage = "Let any active answers finish, or wait a moment before retrying.";
-
 async function mapChatHttpError(
   response: Response,
   signal: AbortSignal,
@@ -545,28 +514,28 @@ async function mapChatHttpError(
   if (publicCode === "hydrafusion_unavailable") {
     return {
       code: publicCode,
-      message: "The answer model is not available for this account. Try again later.",
+      message: i18n.t("ask:errors.modelUnavailable"),
       retryable: false,
     };
   }
   if (publicCode === "auth_expired") {
     return {
       code: "auth_expired",
-      message: "Your sign-in expired. Sign in again to continue.",
+      message: i18n.t("ask:errors.authExpired"),
       retryable: false,
     };
   }
   if (publicCode === "rate_limit") {
     return {
       code: publicCode,
-      message: chatRateLimitMessage,
+      message: i18n.t("ask:errors.rateLimit"),
       retryable: true,
     };
   }
   if (publicCode === "tool_timeout") {
     return {
       code: publicCode,
-      message: "The evidence lookup timed out before the answer completed.",
+      message: i18n.t("ask:errors.toolTimeout"),
       retryable: true,
     };
   }
@@ -577,34 +546,34 @@ async function mapChatHttpError(
   ) {
     return {
       code: publicCode,
-      message: "The Ask Penge service could not start this answer.",
+      message: i18n.t("ask:errors.couldNotStart"),
       retryable: true,
     };
   }
   if (response.status === 401 || response.status === 403) {
     return {
       code: "auth_expired",
-      message: "Your sign-in could not be verified. Sign in again to continue.",
+      message: i18n.t("ask:errors.authUnverified"),
       retryable: false,
     };
   }
   if (response.status === 429) {
     return {
       code: "rate_limit",
-      message: chatRateLimitMessage,
+      message: i18n.t("ask:errors.rateLimit"),
       retryable: true,
     };
   }
   if (response.status === 504) {
     return {
       code: "tool_timeout",
-      message: "The evidence lookup timed out before the answer completed.",
+      message: i18n.t("ask:errors.toolTimeout"),
       retryable: true,
     };
   }
   return {
     code: "session_interrupted",
-    message: "The Ask Penge service could not start this answer.",
+    message: i18n.t("ask:errors.couldNotStart"),
     retryable: true,
   };
 }

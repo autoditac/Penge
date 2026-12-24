@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { NetWorthTotalPoint } from "../src/api/schemas";
 import type { EChartOption } from "../src/components/EChart";
 import { DisplayCurrencyProvider } from "../src/displayCurrency";
+import { i18n } from "../src/i18n";
 import { formatMoney } from "../src/money";
 import { renderWithTheme } from "./test-utils";
 
@@ -86,6 +87,39 @@ describe("Overview history", () => {
     expect(
       screen.getByText("Balance on 31 Mar 2026 · Change since 1 Mar 2026"),
     ).toBeInTheDocument();
+  });
+
+  it("labels the page and the account columns in German", async () => {
+    await i18n.changeLanguage("de");
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-04-29T12:00:00Z"));
+    query.mockReturnValue({ data: { points: [point("2026-04-29", "825", "110")] } });
+    accountQuery.mockReturnValue({
+      data: {
+        accounts: [
+          {
+            account_id: "cash",
+            currency: "EUR",
+            entity_id: "person-a",
+            entity_name: "Person A",
+            iban_masked: "",
+            kind: "checking",
+            reporting_kind: "checking",
+            last_updated_at: null,
+            balance_changed_on: null,
+            name: "Cash account",
+            provider: "bank",
+          },
+        ],
+        snapshots: [],
+      },
+    });
+    renderWithTheme(<OverviewPage />);
+
+    expect(screen.getByRole("heading", { name: "Übersicht" })).toBeInTheDocument();
+    expect(screen.getByText("Nettovermögen des Haushalts")).toBeInTheDocument();
+    expect(screen.getByText("Kontostand · Veränderung seit 29. Jan. 2026")).toBeInTheDocument();
+    expect(screen.getByText("Guthaben")).toBeInTheDocument();
   });
 
   it("bounds the chart and change to the same three calendar months, clamped to month end", () => {
@@ -234,6 +268,21 @@ describe("NetWorthSummary", () => {
     expect(screen.getByText("Net worth in DKK")).toBeInTheDocument();
     expect(screen.getByText(money(8250, "DKK"))).toBeInTheDocument();
     expect(screen.queryByText(/€/)).not.toBeInTheDocument();
+  });
+
+  it("shows the change sentence with German number and date formats", async () => {
+    await i18n.changeLanguage("de");
+    renderWithTheme(
+      <NetWorthSummary
+        points={[point("2025-11-03", "7500", "1000"), point("2026-04-29", "8250", "1180")]}
+        currency="EUR"
+      />,
+    );
+
+    expect(screen.getByText("Nettovermögen in EUR")).toBeInTheDocument();
+    expect(screen.getByText(/^\+18\s?%$/)).toBeInTheDocument();
+    expect(document.querySelector('time[datetime="2025-11-03"]')).toHaveTextContent("3. Nov. 2025");
+    expect(screen.getByText(/seit/)).toBeInTheDocument();
   });
 
   it("omits the plus sign on declines", () => {

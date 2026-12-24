@@ -1,3 +1,5 @@
+import { ToolSet, type SessionConfig } from "@github/copilot-sdk";
+
 import type { ChatConfig } from "../src/config.js";
 import type { EncryptedEnvelope } from "../src/identity.js";
 import type { AuditEvent, ChatStore, LockedOAuthActorStore, OAuthLink } from "../src/store.js";
@@ -47,6 +49,20 @@ export function syntheticConfig(overrides: Partial<ChatConfig> = {}): ChatConfig
     maxConcurrentSessionsPerActor: 1,
     ...overrides,
   };
+}
+
+/** Session config with functions and ToolSets replaced by comparable values for deep equality. */
+export function comparableSessionConfig(session: SessionConfig): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(session).map(([key, value]: [string, unknown]) => [
+      key,
+      value instanceof ToolSet
+        ? value.toArray()
+        : typeof value === "function"
+          ? "[function]"
+          : value,
+    ]),
+  );
 }
 
 export class MemoryChatStore implements ChatStore {

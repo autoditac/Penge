@@ -5,7 +5,9 @@ import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
 import { alpha } from "@mui/material/styles";
 import Typography from "@mui/material/Typography";
+import { Trans, useTranslation } from "react-i18next";
 
+import { accountKindLabel } from "../accountKinds";
 import { requireCompleteTotals } from "../api/client";
 import { useAccountOverview, useAllocation, useNetWorthTotal } from "../api/queries";
 import type {
@@ -19,6 +21,8 @@ import type { EChartOption } from "../components/EChart";
 import { LineIcon } from "../components/LineIcon";
 import { TimeframeSelector } from "../components/TimeframeSelector";
 import { useDisplayCurrency } from "../displayCurrency";
+import { currentLanguage, i18n } from "../i18n";
+import { dateTimeFormat, displayIsoDate, numberFormat } from "../i18n/format";
 import {
   EmptyState,
   ErrorState,
@@ -61,15 +65,7 @@ import type {
   ColoredAllocationDatum,
 } from "../transforms";
 
-const dimensionLabels: Record<AllocationDimension, string> = {
-  kind: "Asset kind",
-  currency: "Currency",
-  entity: "Household member",
-};
-
-const dimensionOptions: readonly SegmentedOption<AllocationDimension>[] = (
-  Object.keys(dimensionLabels) as AllocationDimension[]
-).map((key) => ({ value: key, label: dimensionLabels[key] }));
+const allocationDimensions: readonly AllocationDimension[] = ["kind", "currency", "entity"];
 
 const visuallyHidden = {
   border: 0,
@@ -83,40 +79,44 @@ const visuallyHidden = {
   width: "1px",
 } as const;
 
-// Calendar dates (YYYY-MM-DD) are formatted in UTC so the day never shifts
-// with the viewer's timezone.
-const calendarDateFormat = new Intl.DateTimeFormat("en-DK", {
-  dateStyle: "medium",
-  timeZone: "UTC",
-});
+// German "medium" dates are all-numeric (29.01.2026); spelling the month
+// keeps them as readable as the English "29 Jan 2026".
+const germanMediumDate: Intl.DateTimeFormatOptions = {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+};
+
 // ECharts places time-axis ticks at local midnight, so tick labels use the
 // viewer's timezone (unlike calendar dates from the API).
-const axisMonthFormat = new Intl.DateTimeFormat("en-DK", { month: "short" });
-const axisDayFormat = new Intl.DateTimeFormat("en-DK", { day: "numeric", month: "short" });
+function formatAxisDate(value: number, byMonth: boolean): string {
+  return dateTimeFormat(byMonth ? { month: "short" } : { day: "numeric", month: "short" }).format(
+    value,
+  );
+}
+
 const dayMs = 86_400_000;
-const netWorthAxisFormats: Record<Currency, Intl.NumberFormat> = {
-  EUR: new Intl.NumberFormat("en-DK", {
+
+function formatNetWorthAxis(value: number, currency: Currency): string {
+  return numberFormat({
     style: "currency",
-    currency: "EUR",
+    currency,
     notation: "compact",
     minimumFractionDigits: 0,
     maximumFractionDigits: 2,
-  }),
-  DKK: new Intl.NumberFormat("en-DK", {
-    style: "currency",
-    currency: "DKK",
-    notation: "compact",
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
-  }),
-};
+  }).format(value);
+}
 
 function convertedBalance(point: NetWorthTotalPoint, currency: Currency): number | null {
   return parseDecimal(currency === "EUR" ? point.balance_eur : point.balance_dkk);
 }
 
+// Calendar dates (YYYY-MM-DD) are formatted in UTC so the day never shifts
+// with the viewer's timezone.
 function formatCalendarDate(value: string): string {
-  return calendarDateFormat.format(new Date(`${value}T00:00:00Z`));
+  const style: Intl.DateTimeFormatOptions =
+    currentLanguage() === "de" ? germanMediumDate : { dateStyle: "medium" };
+  return dateTimeFormat({ ...style, timeZone: "UTC" }).format(new Date(`${value}T00:00:00Z`));
 }
 
 /** The complete run of observations the window's change is measured over:
@@ -138,6 +138,7 @@ function prefersReducedMotion(): boolean {
 }
 
 export function OverviewPage(): React.JSX.Element {
+  const { t } = useTranslation("overview");
   // One timeframe for the page: the trend and the account changes always
   // describe the same period. Allocation stays a current snapshot.
   const [timeframe, setTimeframe] = useState<Timeframe>(() =>
@@ -156,12 +157,12 @@ export function OverviewPage(): React.JSX.Element {
           minWidth: 0,
         }}
       >
-        <PageHeader title="Overview" />
+        <PageHeader title={t("title")} />
         <TimeframeSelector
           value={timeframe}
           presets={overviewPresets}
           onChange={setTimeframe}
-          ariaLabel="Overview timeframe"
+          ariaLabel={t("timeframeLabel")}
         />
       </Box>
       <NetWorthSection timeframe={timeframe} />
@@ -180,9 +181,10 @@ const overviewPresets: readonly TimeframePreset[] = [
 
 function NetWorthSection({ timeframe }: { readonly timeframe: Timeframe }): React.JSX.Element {
   const currency = useDisplayCurrency();
+  const { t } = useTranslation("overview");
 
   return (
-    <Panel title="Household net worth">
+    <Panel title={t("netWorth.title")}>
       <NetWorthBody timeframe={timeframe} currency={currency} />
     </Panel>
   );
@@ -201,14 +203,15 @@ function NetWorthBody({
     ...requireCompleteTotals(currency),
   });
   const { theme } = useThemeMode();
+  const { t } = useTranslation("overview");
 
   if (netWorth.isPending) {
-    return <LoadingState label="net worth" />;
+    return <LoadingState label={t("netWorth.loadLabel")} />;
   }
   if (netWorth.isError) {
     return (
       <ErrorState
-        label="net worth"
+        label={t("netWorth.loadLabel")}
         error={netWorth.error}
         onRetry={() => {
           void netWorth.refetch();
@@ -221,7 +224,7 @@ function NetWorthBody({
     (point) => point.as_of >= timeframe.since && point.as_of <= timeframe.until,
   );
   if (latestNetWorth(points) === null) {
-    return <EmptyState label="net-worth history" />;
+    return <EmptyState label={t("netWorth.emptyLabel")} />;
   }
   const option = buildNetWorthOption(points, paletteTokens[theme], currency);
 
@@ -231,7 +234,10 @@ function NetWorthBody({
       <EChart
         option={option}
         height={232}
-        ariaLabel={`Household net worth in ${currency}, ${describeTimeframe(timeframe)}`}
+        ariaLabel={t("netWorth.chartLabel", {
+          currency,
+          timeframe: describeTimeframe(timeframe),
+        })}
       />
     </Stack>
   );
@@ -307,7 +313,7 @@ export function buildNetWorthOption(
         hideOverlap: true,
         showMinLabel: false,
         showMaxLabel: false,
-        formatter: (value: number) => (byMonth ? axisMonthFormat : axisDayFormat).format(value),
+        formatter: (value: number) => formatAxisDate(value, byMonth),
       },
       splitLine: { show: false },
     },
@@ -325,13 +331,13 @@ export function buildNetWorthOption(
         padding: [0, 0, 4, 0],
         color: tokens.textMuted,
         fontSize: 11,
-        formatter: (value: number) => netWorthAxisFormats[currency].format(value),
+        formatter: (value: number) => formatNetWorthAxis(value, currency),
       },
       splitLine: { lineStyle: { color: tokens.border } },
     },
     series: [
       {
-        name: `Net worth (${currency})`,
+        name: i18n.t("overview:netWorth.series", { currency }),
         type: "line",
         showSymbol: false,
         connectNulls: false,
@@ -382,7 +388,7 @@ export function buildNetWorthOption(
         ? []
         : [
             {
-              name: "Latest",
+              name: i18n.t("overview:netWorth.latest"),
               type: "line" as const,
               silent: true,
               showSymbol: true,
@@ -409,12 +415,13 @@ export function NetWorthSummary({
   const series = comparisonSeries(points, currency);
   const change = balance === null || series.length < 2 ? null : periodChange(series);
   const since = series[0]?.[0] ?? null;
+  const { t } = useTranslation("overview");
 
   return (
     <Box>
       <Box component="dl" sx={{ m: 0 }}>
         <Box component="dt" sx={visuallyHidden}>
-          Net worth in {currency}
+          {t("netWorth.value", { currency })}
         </Box>
         <Box
           component="dd"
@@ -433,22 +440,29 @@ export function NetWorthSummary({
       </Box>
       <Box component="p" sx={{ m: 0, mt: 0.75, color: "text.secondary" }}>
         {change === null || since === null ? (
-          "Change over this window unavailable"
+          t("netWorth.changeUnavailable")
         ) : (
-          <>
-            <Box
-              component="span"
-              sx={{
-                color: change < 0 ? "warning.main" : "success.main",
-                fontWeight: 500,
-                fontVariantNumeric: "tabular-nums",
-              }}
-            >
-              {change > 0 ? "+" : ""}
-              {formatShare(change)}
-            </Box>{" "}
-            since <time dateTime={since}>{formatCalendarDate(since)}</time>
-          </>
+          <Trans
+            ns="overview"
+            i18nKey="netWorth.changeSince"
+            values={{
+              change: `${change > 0 ? "+" : ""}${formatShare(change)}`,
+              date: formatCalendarDate(since),
+            }}
+            components={{
+              change: (
+                <Box
+                  component="span"
+                  sx={{
+                    color: change < 0 ? "warning.main" : "success.main",
+                    fontWeight: 500,
+                    fontVariantNumeric: "tabular-nums",
+                  }}
+                />
+              ),
+              date: <time dateTime={since} />,
+            }}
+          />
         )}
       </Box>
     </Box>
@@ -459,16 +473,19 @@ export function AllocationSection(): React.JSX.Element {
   const currency = useDisplayCurrency();
   const [dimension, setDimension] = useState<AllocationDimension>("kind");
   const allocation = useAllocation(dimension);
+  const { t } = useTranslation("overview");
+  const dimensionOptions: readonly SegmentedOption<AllocationDimension>[] =
+    allocationDimensions.map((key) => ({ value: key, label: t(`allocation.dimensions.${key}`) }));
 
   return (
     <Panel
-      title="Allocation"
+      title={t("allocation.title")}
       actions={
         <SegmentedControl
           options={dimensionOptions}
           value={dimension}
           onChange={setDimension}
-          ariaLabel="Allocation dimension"
+          ariaLabel={t("allocation.dimensionLabel")}
         />
       }
     >
@@ -489,13 +506,14 @@ function AllocationBody({
   // Subscribing to the theme mode re-renders swatches and slices on toggle;
   // reading CSS variables during render would leave them one toggle behind.
   const { theme } = useThemeMode();
+  const { t } = useTranslation("overview");
   if (state.isPending) {
-    return <LoadingState label="allocation" />;
+    return <LoadingState label={t("allocation.loadLabel")} />;
   }
   if (state.isError) {
     return (
       <ErrorState
-        label="allocation"
+        label={t("allocation.loadLabel")}
         error={state.error}
         onRetry={() => {
           void state.refetch();
@@ -506,7 +524,7 @@ function AllocationBody({
 
   const data = allocationData(state.data.slices, currency);
   if (data.length === 0) {
-    return <EmptyState label="allocation" />;
+    return <EmptyState label={t("allocation.loadLabel")} />;
   }
 
   const palette = paletteTokens[theme].chart;
@@ -532,6 +550,8 @@ export function AllocationDonut({
   readonly currency: Currency;
   readonly slices: readonly ColoredAllocationDatum[];
 }): React.JSX.Element {
+  const { t } = useTranslation("overview");
+  const dimensionLabel = t(`allocation.dimensions.${dimension}`);
   const total = slices.reduce((sum, slice) => sum + slice.value, 0);
   const option: EChartOption = {
     animation: !prefersReducedMotion(),
@@ -540,7 +560,7 @@ export function AllocationDonut({
     tooltip: { trigger: "item" },
     series: [
       {
-        name: dimensionLabels[dimension],
+        name: dimensionLabel,
         type: "pie",
         radius: ["74%", "86%"],
         center: ["50%", "50%"],
@@ -567,7 +587,7 @@ export function AllocationDonut({
         <EChart
           option={option}
           height={184}
-          ariaLabel={`Allocation by ${dimensionLabels[dimension]} (${currency})`}
+          ariaLabel={t("allocation.chartLabel", { dimension: dimensionLabel, currency })}
         />
         <Box
           aria-hidden="true"
@@ -600,23 +620,23 @@ export function AllocationDonut({
               mt: 0.25,
             }}
           >
-            {currency} TOTAL
+            {t("allocation.total", { currency })}
           </Typography>
         </Box>
       </Box>
       <Typography variant="caption" color="text.secondary">
-        Total and shares include only balances converted to {currency}.
+        {t("allocation.note", { currency })}
       </Typography>
       <TableScroll>
         <table className="dataTable" style={{ marginTop: 0 }}>
           <thead>
             <tr>
-              <th scope="col">{dimensionLabels[dimension]}</th>
+              <th scope="col">{dimensionLabel}</th>
               <th scope="col" className="num">
-                Balance ({currency})
+                {t("allocation.balanceColumn", { currency })}
               </th>
               <th scope="col" className="num">
-                Share
+                {t("allocation.shareColumn")}
               </th>
             </tr>
           </thead>
@@ -663,14 +683,15 @@ function AccountsSection({ timeframe }: { readonly timeframe: Timeframe }): Reac
     until: timeframe.until,
     compare_to: timeframe.since,
   });
+  const { t } = useTranslation("overview");
 
   if (overview.isPending) {
-    return <LoadingState label="accounts" />;
+    return <LoadingState label={t("accounts.loadLabel")} />;
   }
   if (overview.isError) {
     return (
       <ErrorState
-        label="accounts"
+        label={t("accounts.loadLabel")}
         error={overview.error}
         onRetry={() => {
           void overview.refetch();
@@ -679,15 +700,15 @@ function AccountsSection({ timeframe }: { readonly timeframe: Timeframe }): Reac
     );
   }
   if (overview.data.accounts.length === 0) {
-    return <EmptyState label="accounts" />;
+    return <EmptyState label={t("accounts.loadLabel")} />;
   }
 
   const period = {
     balance:
       timeframe.until === timeframeToday()
-        ? "Balance"
-        : `Balance on ${formatCalendarDate(timeframe.until)}`,
-    change: `Change since ${formatCalendarDate(timeframe.since)}`,
+        ? t("accounts.balance")
+        : t("accounts.balanceOn", { date: formatCalendarDate(timeframe.until) }),
+    change: t("accounts.changeSince", { date: formatCalendarDate(timeframe.since) }),
   };
   return (
     <AccountOverview
@@ -734,38 +755,47 @@ function balanceLabel(snapshot: AccountBalanceSnapshot | undefined, currencyCode
     : formatMoney(snapshot.balance, currency);
 }
 
-const updateDateFormat = new Intl.DateTimeFormat("en-DK", {
-  dateStyle: "medium",
-  timeStyle: "short",
-});
+function formatUpdateTime(value: string): string {
+  const style: Intl.DateTimeFormatOptions =
+    currentLanguage() === "de"
+      ? { ...germanMediumDate, hour: "2-digit", minute: "2-digit" }
+      : { dateStyle: "medium", timeStyle: "short" };
+  return dateTimeFormat(style).format(new Date(value));
+}
 
 function LastUpdated({ value }: { readonly value: string | null }): React.JSX.Element {
+  const { t } = useTranslation("overview");
   if (value === null) {
     return (
-      <Box component="span" aria-label="Last data import unavailable" color="text.secondary">
+      <Box component="span" aria-label={t("accounts.lastImportUnavailable")} color="text.secondary">
         —
       </Box>
     );
   }
-  const formatted = updateDateFormat.format(new Date(value));
+  const formatted = formatUpdateTime(value);
   return (
-    <time dateTime={value} aria-label={`Last data import ${formatted}`}>
+    <time dateTime={value} aria-label={t("accounts.lastImport", { date: formatted })}>
       {formatted}
     </time>
   );
 }
 
 function BalanceChanged({ value }: { readonly value: string | null }): React.JSX.Element {
+  const { t } = useTranslation("overview");
   if (value === null) {
     return (
-      <Box component="span" aria-label="Last balance change unavailable" color="text.secondary">
+      <Box
+        component="span"
+        aria-label={t("accounts.balanceChangedUnavailable")}
+        color="text.secondary"
+      >
         —
       </Box>
     );
   }
   const formatted = formatCalendarDate(value);
   return (
-    <time dateTime={value} aria-label={`Balance last changed ${formatted}`}>
+    <time dateTime={value} aria-label={t("accounts.balanceChanged", { date: formatted })}>
       {formatted}
     </time>
   );
@@ -778,9 +808,14 @@ function DeltaValue({
   readonly snapshot: AccountBalanceSnapshot | undefined;
   readonly currencyCode: string;
 }): React.JSX.Element {
+  const { t } = useTranslation("overview");
   if (snapshot?.change === null || snapshot === undefined) {
     return (
-      <Box component="span" aria-label="Change unavailable" sx={{ color: "text.secondary" }}>
+      <Box
+        component="span"
+        aria-label={t("accounts.changeUnavailable")}
+        sx={{ color: "text.secondary" }}
+      >
         —
       </Box>
     );
@@ -792,13 +827,17 @@ function DeltaValue({
       ? `${snapshot.change >= 0 ? "+" : ""}${formatCompact(snapshot.change)} ${currencyCode}`
       : formatSignedMoney(snapshot.change, currency);
   const direction =
-    snapshot.change > 0 ? "Increased" : snapshot.change < 0 ? "Decreased" : "Unchanged";
+    snapshot.change > 0 ? "increased" : snapshot.change < 0 ? "decreased" : "unchanged";
+  const date =
+    snapshot.comparisonAsOf === null
+      ? t("accounts.comparisonDay")
+      : displayIsoDate(snapshot.comparisonAsOf);
 
   return (
     <Box
       component="span"
-      aria-label={`${direction} by ${value} since ${snapshot.comparisonAsOf ?? "the comparison day"}`}
-      title={`Compared with ${snapshot.comparisonAsOf ?? "the comparison day"}`}
+      aria-label={t(`accounts.${direction}`, { value, date })}
+      title={t("accounts.comparedWith", { date })}
       sx={{
         color:
           snapshot.change > 0
@@ -831,7 +870,11 @@ function GroupTotal({
   readonly total: AccountGroupTotal;
   readonly currency: Currency;
 }): React.JSX.Element {
+  const { t } = useTranslation("overview");
   const delta = total.change;
+  // German capitalises nouns, so only English lower-cases the column label
+  // inside the sentence.
+  const changeName = currentLanguage() === "de" ? changeLabel : changeLabel.toLowerCase();
   return (
     <Box
       component="p"
@@ -848,14 +891,14 @@ function GroupTotal({
       }}
     >
       <Box component="span" sx={visuallyHidden}>
-        {label} total:{" "}
+        {t("accounts.groupTotal", { group: label })}
       </Box>
       <Box component="span" sx={{ fontSize: "0.9375rem", fontWeight: 500 }}>
         {total.balance === null ? (
           <>
             <span aria-hidden="true">—</span>
             <Box component="span" sx={visuallyHidden}>
-              unavailable
+              {t("accounts.unavailable")}
             </Box>
           </>
         ) : (
@@ -863,7 +906,7 @@ function GroupTotal({
         )}
       </Box>
       <Box component="span" sx={visuallyHidden}>
-        , {changeLabel.toLowerCase()}:{" "}
+        {t("accounts.groupChange", { change: changeName })}
       </Box>
       <Box
         component="span"
@@ -882,7 +925,7 @@ function GroupTotal({
           <>
             <span aria-hidden="true">—</span>
             <Box component="span" sx={visuallyHidden}>
-              unavailable
+              {t("accounts.unavailable")}
             </Box>
           </>
         ) : (
@@ -903,9 +946,12 @@ const ellipsis = {
 export function AccountOverview({
   accounts,
   snapshots: accountSnapshots,
-  balanceLabel = "Balance",
-  changeLabel = "1-month change",
+  balanceLabel: balanceColumnLabel,
+  changeLabel: changeColumnLabel,
 }: AccountOverviewProps): React.JSX.Element {
+  const { t } = useTranslation("overview");
+  const balanceLabel = balanceColumnLabel ?? t("accounts.balance");
+  const changeLabel = changeColumnLabel ?? t("accounts.monthChange");
   const displayCurrency = useDisplayCurrency();
   const { theme } = useThemeMode();
   const [mode, setMode] = useState(readAccountDisplayMode);
@@ -928,7 +974,7 @@ export function AccountOverview({
   const [washStart, washMid] = theme === "dark" ? [0.17, 0.07] : [0.13, 0.05];
   const modeOptions: readonly SegmentedOption<AccountDisplayMode>[] = [
     { value: "display", label: displayCurrency },
-    { value: "account", label: "Account currency" },
+    { value: "account", label: t("accounts.accountCurrency") },
   ];
 
   function changeMode(next: AccountDisplayMode): void {
@@ -944,10 +990,10 @@ export function AccountOverview({
 
   return (
     <Panel
-      title="Tracked accounts"
+      title={t("accounts.title")}
       actions={
         <SegmentedControl
-          ariaLabel="Account balance display"
+          ariaLabel={t("accounts.displayLabel")}
           options={modeOptions}
           value={mode}
           onChange={changeMode}
@@ -956,7 +1002,7 @@ export function AccountOverview({
     >
       {saveFailed && (
         <Typography role="status" variant="body2" color="text.secondary">
-          This browser could not save your currency preference.
+          {t("accounts.saveFailed")}
         </Typography>
       )}
       <Box
@@ -976,7 +1022,7 @@ export function AccountOverview({
           textTransform: "uppercase",
         }}
       >
-        <span>Account</span>
+        <span>{t("accounts.accountColumn")}</span>
         <Box component="span" sx={{ textAlign: "right" }}>
           {balanceLabel} · {changeLabel}
         </Box>
@@ -1085,7 +1131,8 @@ function AccountRow({
   readonly currencyCode: string;
   readonly snapshot: AccountBalanceSnapshot | undefined;
 }): React.JSX.Element {
-  const meta = [account.provider, account.kind, account.entity_name]
+  const { t } = useTranslation("overview");
+  const meta = [account.provider, accountKindLabel(account.kind), account.entity_name]
     .filter((part) => part !== "")
     .join(" · ");
 
@@ -1138,7 +1185,11 @@ function AccountRow({
           <Box component="span" sx={{ textAlign: "right" }}>
             <Box
               component="span"
-              title={snapshot ? `Balance as of ${snapshot.asOf}` : undefined}
+              title={
+                snapshot
+                  ? t("accounts.balanceAsOf", { date: displayIsoDate(snapshot.asOf) })
+                  : undefined
+              }
               sx={{ display: "block", fontWeight: 500, fontVariantNumeric: "tabular-nums" }}
             >
               {balanceLabel(snapshot, currencyCode)}
@@ -1177,23 +1228,23 @@ function AccountRow({
             "& .mono": { fontSize: "inherit" },
           }}
         >
-          <dt>IBAN</dt>
+          <dt>{t("accounts.details.iban")}</dt>
           <Box component="dd" className="mono">
             {account.iban_masked === "" ? (
-              <Box component="span" aria-label="IBAN not applicable">
+              <Box component="span" aria-label={t("accounts.details.ibanNotApplicable")}>
                 —
               </Box>
             ) : (
               account.iban_masked
             )}
           </Box>
-          <dt>Currency</dt>
+          <dt>{t("accounts.details.currency")}</dt>
           <dd>{account.currency}</dd>
-          <dt>Last import</dt>
+          <dt>{t("accounts.details.lastImport")}</dt>
           <dd>
             <LastUpdated value={account.last_updated_at} />
           </dd>
-          <dt>Balance changed</dt>
+          <dt>{t("accounts.details.balanceChanged")}</dt>
           <dd>
             <BalanceChanged value={account.balance_changed_on} />
           </dd>

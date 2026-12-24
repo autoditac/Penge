@@ -1,17 +1,27 @@
 /** Pure presentation/transform helpers for the import wizard (tested). */
 
 import type { ImportRow, RowIssue } from "../api/schemas";
+import { i18n } from "../i18n";
+import { dateTimeFormat, formatExactDecimal } from "../i18n/format";
 
-export const SOURCE_LABELS: Readonly<Record<string, string>> = {
-  nordnet_transactions: "Nordnet transactions (CSV)",
-  nordnet_holdings: "Nordnet holdings (CSV)",
-  growney: "Growney Depotauszug (PDF)",
-  pfa: "PFA annual or savings statement (PDF)",
-  manual_balances: "Manual balances (JSON)",
-};
+/** Import sources the wizard offers, in picker order. */
+export const SOURCE_IDS = [
+  "nordnet_transactions",
+  "nordnet_holdings",
+  "growney",
+  "pfa",
+  "manual_balances",
+] as const;
 
+export type SourceId = (typeof SOURCE_IDS)[number];
+
+function isSourceId(source: string): source is SourceId {
+  return SOURCE_IDS.some((id) => id === source);
+}
+
+/** Human label for a source id in the active language; unknown ids pass through. */
 export function sourceLabel(source: string): string {
-  return SOURCE_LABELS[source] ?? source;
+  return isSourceId(source) ? i18n.t(`imports:sources.${source}`) : source;
 }
 
 export type BadgeTone = "good" | "watch" | "critical" | "info";
@@ -24,15 +34,15 @@ export type RowBadge = {
 /** Visual badge for one staged row; exclusion wins over status. */
 export function rowBadge(row: Pick<ImportRow, "status" | "excluded">): RowBadge {
   if (row.excluded) {
-    return { label: "excluded", tone: "info" };
+    return { label: i18n.t("imports:rows.badges.excluded"), tone: "info" };
   }
   switch (row.status) {
     case "ok":
-      return { label: "ok", tone: "good" };
+      return { label: i18n.t("imports:rows.badges.ok"), tone: "good" };
     case "warning":
-      return { label: "duplicate", tone: "watch" };
+      return { label: i18n.t("imports:rows.badges.duplicate"), tone: "watch" };
     case "error":
-      return { label: "error", tone: "critical" };
+      return { label: i18n.t("imports:rows.badges.error"), tone: "critical" };
     default:
       return { label: row.status, tone: "info" };
   }
@@ -48,14 +58,20 @@ export function rowSummary(row: Pick<ImportRow, "kind" | "payload" | "issues">):
     return issueText;
   }
   if (row.kind === "product" && typeof row.payload["balance_dkk"] === "string") {
-    return `${String(row.payload["scheme_kind"])} · ${row.payload["balance_dkk"]} DKK`;
+    return `${String(row.payload["scheme_kind"])} · ${formatExactDecimal(row.payload["balance_dkk"])} DKK`;
   }
   if (row.kind === "policy_summary" && typeof row.payload["closing_balance_dkk"] === "string") {
-    return `Policy balance: ${row.payload["closing_balance_dkk"]} DKK · For reference only, not added to holdings`;
+    return i18n.t("imports:rows.policyBalance", {
+      balance: formatExactDecimal(row.payload["closing_balance_dkk"]),
+    });
   }
   if (row.kind === "holding" && typeof row.payload["market_value_dkk"] === "string") {
     const { name, quantity, market_value_dkk: marketValue } = row.payload;
-    return `${String(name ?? "Unknown holding")} · ${String(quantity ?? "—")} units · ${String(marketValue ?? "—")} DKK`;
+    return i18n.t("imports:rows.holding", {
+      name: String(name ?? i18n.t("imports:rows.unknownHolding")),
+      quantity: formatExactDecimal(String(quantity ?? "—")),
+      value: formatExactDecimal(String(marketValue ?? "—")),
+    });
   }
   return editableFields(row.payload)
     .slice(0, 4)
@@ -125,11 +141,11 @@ export function formatTimestamp(isoTimestamp: string): string {
   if (Number.isNaN(parsed.getTime())) {
     return isoTimestamp;
   }
-  return parsed.toLocaleString(undefined, {
+  return dateTimeFormat({
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
-  });
+  }).format(parsed);
 }

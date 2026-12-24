@@ -8,12 +8,14 @@ import { describe, expect, it, vi } from "vitest";
 
 import { runAskCli, parseAskCliArgs } from "../src/askCli.js";
 import { loadConfig } from "../src/config.js";
+import { GERMAN_ANSWER_INSTRUCTION } from "../src/language.js";
 import { buildMcpServerConfig, verifyMcpServerContract } from "../src/mcp.js";
 import { LocalCopilotAuthFlow, LocalTokenService } from "../src/oauth.js";
 import { ChatRuntime } from "../src/runtime.js";
 import { buildSessionConfig, GitHubCopilotRuntime } from "../src/sdk.js";
 import { startChatServer } from "../src/server.js";
 import { InMemoryChatStore } from "../src/store.js";
+import { comparableSessionConfig } from "./helpers.js";
 
 function localConfig(overrides: NodeJS.ProcessEnv = {}) {
   return {
@@ -74,6 +76,26 @@ describe("local Copilot SDK mode", () => {
         process.env.PENGE_PYTHON = previousPython;
       }
     }
+  });
+
+  it("appends the German answer instruction after the local financial system message", () => {
+    const cfg = localConfig();
+    const baseline = buildSessionConfig(cfg, "local-owner", "session-language");
+    const localSystemMessage = baseline.systemMessage?.content;
+    expect(localSystemMessage).toContain("EUR and DKK");
+    expect(localSystemMessage).not.toContain(GERMAN_ANSWER_INSTRUCTION);
+    const english = buildSessionConfig(cfg, "local-owner", "session-language", undefined, "en");
+    expect(comparableSessionConfig(english)).toEqual(comparableSessionConfig(baseline));
+
+    const german = buildSessionConfig(cfg, "local-owner", "session-language", undefined, "de");
+    expect(german.systemMessage).toEqual({
+      mode: "append",
+      content: `${localSystemMessage} ${GERMAN_ANSWER_INSTRUCTION}`,
+    });
+    const { systemMessage: _systemMessage, ...germanRest } = comparableSessionConfig(german);
+    const { systemMessage: _baselineSystemMessage, ...baselineRest } =
+      comparableSessionConfig(baseline);
+    expect(germanRest).toEqual(baselineRest);
   });
 
   it("uses logged-in Copilot auth without leaking Postgres credentials into the SDK runtime env", async () => {
@@ -256,6 +278,16 @@ describe("local Copilot SDK mode", () => {
       json: false,
       verifyMcp: false,
     });
+    expect(parseAskCliArgs(["--language", "de", "Wie", "hoch?"])).toEqual({
+      question: "Wie hoch?",
+      language: "de",
+      json: false,
+      verifyMcp: false,
+    });
+    expect(parseAskCliArgs(["--language=en", "Net worth?"])).toMatchObject({ language: "en" });
+    expect(parseAskCliArgs(["Net worth?"])).not.toHaveProperty("language");
+    expect(() => parseAskCliArgs(["--language", "fr", "Net worth?"])).toThrow(/language/);
+    expect(() => parseAskCliArgs(["--language"])).toThrow(/--language requires/);
 
     const stdoutChunks: string[] = [];
     const stderrChunks: string[] = [];
@@ -327,6 +359,30 @@ describe("local Copilot SDK mode", () => {
     const parsed = JSON.parse(jsonStdout.join("")) as { model: string; answer: string };
     expect(parsed.model).toBe("auto");
     expect(parsed.answer).toContain("8,952.00 DKK");
+
+    const createRunCalls: unknown[] = [];
+    for (const argv of [["Monthly cashflow?"], ["--language", "de", "Monthly cashflow?"]]) {
+      const languageCode = await runAskCli(argv, {
+        env: {
+          PENGE_DB_URL: "postgresql://penge:synthetic@127.0.0.1:5432/penge",
+        },
+        stdout: { write: () => true },
+        stderr: { write: () => true },
+        createCopilotRuntime: () => {
+          const runtime = createCopilotRuntime();
+          return {
+            createRun: async (options: { sink: { onEvent(event: SessionEvent): void } }) => {
+              createRunCalls.push(options);
+              return runtime.createRun(options);
+            },
+          };
+        },
+      });
+      expect(languageCode).toBe(0);
+    }
+    expect(createRunCalls).toHaveLength(2);
+    expect(createRunCalls[0]).not.toHaveProperty("language");
+    expect(createRunCalls[1]).toMatchObject({ language: "de" });
 
     const helpChunks: string[] = [];
     const helpCode = await runAskCli(["--help"], {

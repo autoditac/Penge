@@ -8,6 +8,7 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DisplayCurrencyProvider, useDisplayCurrency } from "../src/displayCurrency";
+import { LanguageSettingProvider } from "../src/i18n/languageSetting";
 import { ThemeModeContext } from "../src/theme";
 import { buildMuiTheme } from "../src/theme/muiTheme";
 
@@ -71,9 +72,11 @@ function renderShell(initialEntry = "/"): ReturnType<typeof render> {
   return render(
     <ThemeModeContext.Provider value={{ theme: "dark", toggleTheme: vi.fn() }}>
       <ThemeProvider theme={buildMuiTheme("dark")}>
-        <DisplayCurrencyProvider>
-          <RouterProvider router={router} />
-        </DisplayCurrencyProvider>
+        <LanguageSettingProvider>
+          <DisplayCurrencyProvider>
+            <RouterProvider router={router} />
+          </DisplayCurrencyProvider>
+        </LanguageSettingProvider>
       </ThemeProvider>
     </ThemeModeContext.Provider>,
   );
@@ -167,6 +170,38 @@ describe("AppShell", () => {
       expect(window.localStorage.getItem("penge-webui-display-currency")).toBe("DKK");
     },
   );
+
+  it("switches to German from the settings menu, remembers it, and can return to automatic", async () => {
+    useMediaQueryMock.mockReturnValue(true);
+    const user = userEvent.setup();
+    renderShell();
+
+    await user.click(screen.getByRole("button", { name: "Settings" }));
+    const menu = screen.getByRole("menu", { name: "Settings" });
+    expect(
+      within(menu).getByRole("menuitemradio", { name: "Automatic (English)" }),
+    ).toHaveAttribute("aria-checked", "true");
+    await user.click(within(menu).getByRole("menuitemradio", { name: "Deutsch" }));
+
+    const nav = await screen.findByRole("navigation", { name: "Hauptnavigation" });
+    expect(within(nav).getByRole("link", { name: "Übersicht" })).toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: "Ausgaben" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Daten vom 01.01.2024")).toBeInTheDocument();
+    expect(window.localStorage.getItem("penge-webui-language")).toBe("de");
+    expect(document.documentElement.lang).toBe("de");
+
+    await user.click(screen.getByRole("button", { name: "Einstellungen" }));
+    const germanMenu = screen.getByRole("menu", { name: "Einstellungen" });
+    expect(within(germanMenu).getByRole("menuitemradio", { name: "Deutsch" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    await user.click(
+      within(germanMenu).getByRole("menuitemradio", { name: "Automatisch (English)" }),
+    );
+    expect(await screen.findByRole("navigation", { name: "Primary" })).toBeInTheDocument();
+    expect(window.localStorage.getItem("penge-webui-language")).toBeNull();
+  });
 
   it("restores the saved display currency and marks settings pages", () => {
     useMediaQueryMock.mockReturnValue(true);

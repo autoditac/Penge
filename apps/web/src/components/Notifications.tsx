@@ -4,6 +4,7 @@
  */
 
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import Alert from "@mui/material/Alert";
 import Snackbar from "@mui/material/Snackbar";
 
@@ -26,6 +27,9 @@ export function NotificationsProvider({
 }: {
   readonly children: React.ReactNode;
 }): React.JSX.Element {
+  // The provider sits outside the router remount on language change, so the
+  // hook (not a module-level t) keeps the close label in sync.
+  const { t } = useTranslation();
   const [queue, setQueue] = useState<readonly Notification[]>([]);
 
   const notify = useCallback<NotifyFn>((message, severity = "info") => {
@@ -60,6 +64,7 @@ export function NotificationsProvider({
         {current !== undefined ? (
           <Alert
             onClose={handleClose}
+            closeText={t("actions.close")}
             severity={current.severity}
             variant="filled"
             sx={{ borderRadius: 2.5 }}

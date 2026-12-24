@@ -15,9 +15,11 @@ import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
+import { useTranslation } from "react-i18next";
 
 import { flattenHouseholdCategories } from "../../household/categories";
 import { formatHouseholdSourceAmount } from "../../household/money";
+import { displayIsoDate } from "../../i18n/format";
 import type { HouseholdCategory, ReviewTransaction } from "../../household/types";
 import { EmptyState, Pill, SegmentedControl, TableScroll } from "../primitives";
 import { LineIcon } from "../LineIcon";
@@ -25,11 +27,11 @@ import type { SegmentedOption } from "../primitives";
 
 type ReviewStateFilter = "all" | "unclassified" | "needs_review";
 
-const reviewStateOptions: readonly SegmentedOption<ReviewStateFilter>[] = [
-  { value: "all", label: "All" },
-  { value: "unclassified", label: "Unclassified" },
-  { value: "needs_review", label: "Needs review" },
-];
+const reviewStateFilters = [
+  "all",
+  "unclassified",
+  "needs_review",
+] as const satisfies readonly ReviewStateFilter[];
 
 type TransactionReviewListProps = {
   readonly transactions: readonly ReviewTransaction[];
@@ -54,6 +56,10 @@ export function TransactionReviewList({
   hasMore = false,
   loadingMore = false,
 }: TransactionReviewListProps): React.JSX.Element {
+  const { t } = useTranslation("household");
+  const reviewStateOptions: readonly SegmentedOption<ReviewStateFilter>[] = reviewStateFilters.map(
+    (value) => ({ value, label: t(`review.filters.${value}`) }),
+  );
   const [internalSearch, setInternalSearch] = useState("");
   const search = searchValue ?? internalSearch;
   const [reviewState, setReviewState] = useState<ReviewStateFilter>("all");
@@ -111,7 +117,7 @@ export function TransactionReviewList({
       >
         <TextField
           size="small"
-          label="Search transactions"
+          label={t("review.search")}
           value={search}
           onChange={(event) => {
             const next = event.target.value;
@@ -125,7 +131,7 @@ export function TransactionReviewList({
           options={reviewStateOptions}
           value={reviewState}
           onChange={setReviewState}
-          ariaLabel="Transaction review status"
+          ariaLabel={t("review.statusFilter")}
         />
         <Stack
           direction="row"
@@ -134,13 +140,13 @@ export function TransactionReviewList({
           sx={{ alignItems: "center", flexWrap: "wrap" }}
         >
           <Typography color="text.secondary" aria-live="polite">
-            {selectedIds.size} selected
+            {t("review.selectedCount", { selected: selectedIds.size })}
           </Typography>
           <FormControl size="small" sx={{ minWidth: 190 }}>
-            <InputLabel id="bulk-category-label">Assign category</InputLabel>
+            <InputLabel id="bulk-category-label">{t("review.assignCategory")}</InputLabel>
             <Select
               labelId="bulk-category-label"
-              label="Assign category"
+              label={t("review.assignCategory")}
               value={bulkCategoryId}
               onChange={(event) => setBulkCategoryId(event.target.value)}
             >
@@ -156,22 +162,23 @@ export function TransactionReviewList({
             disabled={selectedIds.size === 0 || bulkCategoryId === ""}
             onClick={() => onBulkAssign([...selectedIds], bulkCategoryId)}
           >
-            Apply to selected
+            {t("review.applyToSelected")}
           </Button>
         </Stack>
       </Stack>
       {selectedIds.size > 0 ? (
         <Typography color="text.secondary" variant="body2" aria-live="polite">
-          Bulk category changes preserve existing merchant identity evidence but never confirm a new
-          merchant identity.
+          {t("review.bulkNote")}
         </Typography>
       ) : null}
       {visibleTransactions.length === 0 ? (
-        <EmptyState label={transactions.length === 0 ? "transactions" : "matching transactions"} />
+        <EmptyState
+          label={transactions.length === 0 ? t("review.emptyLabel") : t("review.noMatchesLabel")}
+        />
       ) : (
         <Paper variant="outlined" sx={{ minWidth: 0 }}>
           <TableScroll>
-            <Table size="small" aria-label="Transactions for review">
+            <Table size="small" aria-label={t("review.tableLabel")}>
               <TableHead>
                 <TableRow>
                   <TableCell padding="checkbox">
@@ -182,15 +189,15 @@ export function TransactionReviewList({
                         visibleTransactions.some(({ id }) => selectedIds.has(id))
                       }
                       onChange={toggleVisible}
-                      slotProps={{ input: { "aria-label": "Select all visible transactions" } }}
+                      slotProps={{ input: { "aria-label": t("review.selectAll") } }}
                     />
                   </TableCell>
-                  <TableCell>Date</TableCell>
-                  <TableCell>Transaction</TableCell>
-                  <TableCell>Category</TableCell>
-                  <TableCell>Review</TableCell>
-                  <TableCell align="right">Original amount</TableCell>
-                  <TableCell>Assignment</TableCell>
+                  <TableCell>{t("review.columns.date")}</TableCell>
+                  <TableCell>{t("review.columns.transaction")}</TableCell>
+                  <TableCell>{t("review.columns.category")}</TableCell>
+                  <TableCell>{t("review.columns.review")}</TableCell>
+                  <TableCell align="right">{t("review.columns.amount")}</TableCell>
+                  <TableCell>{t("review.columns.assignment")}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -200,10 +207,16 @@ export function TransactionReviewList({
                       <Checkbox
                         checked={selectedIds.has(transaction.id)}
                         onChange={() => toggleTransaction(transaction.id)}
-                        slotProps={{ input: { "aria-label": `Select ${transaction.description}` } }}
+                        slotProps={{
+                          input: {
+                            "aria-label": t("review.selectRow", {
+                              description: transaction.description,
+                            }),
+                          },
+                        }}
                       />
                     </TableCell>
-                    <TableCell>{transaction.date}</TableCell>
+                    <TableCell>{displayIsoDate(transaction.date)}</TableCell>
                     <TableCell>
                       <Button
                         variant="text"
@@ -226,10 +239,10 @@ export function TransactionReviewList({
                         </Box>
                       </Button>
                     </TableCell>
-                    <TableCell>{transaction.categoryLabel ?? "Unclassified"}</TableCell>
+                    <TableCell>{transaction.categoryLabel ?? t("review.unclassified")}</TableCell>
                     <TableCell>
                       <Pill tone={transaction.reviewState === "classified" ? "good" : "watch"}>
-                        {transaction.reviewState}
+                        {t(`enums.reviewState.${transaction.reviewState}`)}
                       </Pill>
                     </TableCell>
                     <TableCell align="right">
@@ -237,7 +250,7 @@ export function TransactionReviewList({
                     </TableCell>
                     <TableCell>
                       {transaction.manuallyAssigned ? (
-                        <Pill tone="info">Manual</Pill>
+                        <Pill tone="info">{t("review.manual")}</Pill>
                       ) : (
                         (transaction.assignmentReason ?? "—")
                       )}
@@ -256,7 +269,7 @@ export function TransactionReviewList({
           onClick={onLoadMore}
           sx={{ alignSelf: "center", minHeight: 44 }}
         >
-          {loadingMore ? "Loading more transactions…" : "Load more transactions"}
+          {loadingMore ? t("review.loadingMore") : t("review.loadMore")}
         </Button>
       ) : null}
     </Stack>

@@ -10,8 +10,13 @@ import Select from "@mui/material/Select";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
+import { useTranslation } from "react-i18next";
 
 import { flattenHouseholdCategories } from "../../household/categories";
+import {
+  householdCategoryDisplayName,
+  householdCategoryNameToSave,
+} from "../../household/defaultCategories";
 import type { HouseholdCategory } from "../../household/types";
 import { CategoryTree } from "./CategoryTree";
 
@@ -50,6 +55,7 @@ export function CategoryManagementPanel({
   onSelect,
   onSave,
 }: CategoryManagementPanelProps): React.JSX.Element {
+  const { t } = useTranslation("household");
   const [editor, setEditor] = useState<CategoryEditorState | null>(null);
   const [archiveCandidate, setArchiveCandidate] = useState<HouseholdCategory | null>(null);
   const flatOptions = flattenHouseholdCategories(categories);
@@ -87,7 +93,7 @@ export function CategoryManagementPanel({
     setEditor({
       operation,
       category,
-      name: category.label,
+      name: householdCategoryDisplayName(category.id, category.label),
       kind: category.kind,
       parentId: category.parentId,
       sortOrder: category.sortOrder,
@@ -99,9 +105,10 @@ export function CategoryManagementPanel({
       return;
     }
     const existing = editor.category;
+    const name = editor.name.trim();
     onSave(existing?.id ?? null, {
       expectedRevision: existing?.revision ?? 0,
-      name: editor.name.trim(),
+      name: existing === null ? name : householdCategoryNameToSave(existing, name),
       kind: editor.kind,
       parentId: editor.parentId,
       sortOrder: editor.sortOrder,
@@ -129,7 +136,7 @@ export function CategoryManagementPanel({
       {error !== null ? <Alert severity="error">{error}</Alert> : null}
       <Paper variant="outlined" sx={{ p: { xs: 1.75, sm: 2.25 }, borderRadius: 3.5 }}>
         <Typography component="h2" variant="h6" sx={{ fontWeight: 700, mb: 1.5 }}>
-          Household categories
+          {t("categories.title")}
         </Typography>
         <CategoryTree
           categories={categories}
@@ -164,13 +171,14 @@ export function CategoryManagementPanel({
         <Paper
           component="section"
           variant="outlined"
-          aria-label="Confirm category archive"
+          aria-label={t("categories.archiveConfirmLabel")}
           sx={{ p: 2, borderRadius: 3 }}
         >
           <Stack spacing={1.25} sx={{ alignItems: "flex-start" }}>
             <Alert severity="warning">
-              Archive “{archiveCandidate.label}”? Existing transaction assignments and history will
-              be preserved.
+              {t("categories.archiveWarning", {
+                name: householdCategoryDisplayName(archiveCandidate.id, archiveCandidate.label),
+              })}
             </Alert>
             <Stack direction="row" spacing={1}>
               <Button
@@ -179,10 +187,10 @@ export function CategoryManagementPanel({
                 disabled={saving}
                 onClick={confirmArchive}
               >
-                Confirm archive category
+                {t("categories.archiveConfirm")}
               </Button>
               <Button disabled={saving} onClick={() => setArchiveCandidate(null)}>
-                Cancel
+                {t("actions.cancel")}
               </Button>
             </Stack>
           </Stack>
@@ -209,6 +217,7 @@ function CategoryEditor({
   readonly onCancel: () => void;
   readonly onSave: () => void;
 }): React.JSX.Element {
+  const { t } = useTranslation("household");
   const categoryId = editor.category?.id ?? null;
   const blockedIds =
     editor.operation === "reparent" && categoryId !== null
@@ -219,16 +228,16 @@ function CategoryEditor({
   );
   const title =
     editor.operation === "create"
-      ? "Create category"
+      ? t("categories.createTitle")
       : editor.operation === "rename"
-        ? "Rename category"
-        : "Move category";
+        ? t("categories.renameTitle")
+        : t("categories.moveTitle");
   const saveLabel =
     editor.operation === "create"
-      ? "Create category"
+      ? t("categories.createSave")
       : editor.operation === "rename"
-        ? "Save category name"
-        : "Save category move";
+        ? t("categories.renameSave")
+        : t("categories.moveSave");
 
   function changeParent(value: string): void {
     const parentId = value === "" ? null : value;
@@ -255,27 +264,25 @@ function CategoryEditor({
             {title}
           </Typography>
           {editor.operation !== "create" ? (
-            <Typography color="text.secondary">
-              Category type is fixed. Existing assignments stay attached to this category.
-            </Typography>
+            <Typography color="text.secondary">{t("categories.kindFixed")}</Typography>
           ) : null}
         </Box>
         <TextField
-          label="Category name"
+          label={t("categories.name")}
           value={editor.name}
           onChange={(event) => onChange({ ...editor, name: event.target.value })}
           autoFocus
         />
         {editor.operation !== "rename" ? (
           <FormControl size="small" fullWidth>
-            <InputLabel id="category-parent-label">Parent category</InputLabel>
+            <InputLabel id="category-parent-label">{t("categories.parent")}</InputLabel>
             <Select
               labelId="category-parent-label"
-              label="Parent category"
+              label={t("categories.parent")}
               value={editor.parentId ?? ""}
               onChange={(event) => changeParent(event.target.value)}
             >
-              <MenuItem value="">Top-level category</MenuItem>
+              <MenuItem value="">{t("categories.topLevel")}</MenuItem>
               {parentOptions.map((option) => (
                 <MenuItem key={option.id} value={option.id}>
                   {option.path}
@@ -286,7 +293,7 @@ function CategoryEditor({
         ) : null}
         {editor.operation === "create" ? (
           <Typography color="text.secondary">
-            Type: {editor.kind === "income" ? "Income" : "Expense"}
+            {t(editor.kind === "income" ? "categories.typeIncome" : "categories.typeExpense")}
           </Typography>
         ) : null}
         <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
@@ -298,7 +305,7 @@ function CategoryEditor({
             {saveLabel}
           </Button>
           <Button disabled={saving} onClick={onCancel}>
-            Cancel
+            {t("actions.cancel")}
           </Button>
         </Stack>
       </Stack>

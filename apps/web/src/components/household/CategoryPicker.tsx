@@ -1,5 +1,6 @@
 import Autocomplete from "@mui/material/Autocomplete";
 import TextField from "@mui/material/TextField";
+import { useTranslation } from "react-i18next";
 
 import { flattenHouseholdCategories } from "../../household/categories";
 import type { HouseholdCategory } from "../../household/types";
@@ -17,6 +18,7 @@ export function CategoryPicker({
   onSelect,
   disabled = false,
 }: CategoryPickerProps): React.JSX.Element {
+  const { t } = useTranslation("household");
   const options = flattenHouseholdCategories(categories).filter(
     (category) => !category.archived || category.id === selectedId,
   );
@@ -31,8 +33,8 @@ export function CategoryPicker({
       getOptionDisabled={(option) => option.archived}
       isOptionEqualToValue={(option, value) => option.id === value.id}
       onChange={(_event, option) => onSelect(option?.id ?? null)}
-      renderInput={(params) => <TextField {...params} label="Category" />}
-      noOptionsText="No categories match this search."
+      renderInput={(params) => <TextField {...params} label={t("categoryPicker.label")} />}
+      noOptionsText={t("categoryPicker.noMatch")}
       clearOnEscape
     />
   );

@@ -8,6 +8,7 @@ import {
   ServiceShuttingDownError,
   UpstreamResponseError,
 } from "../src/errors.js";
+import type { AnswerLanguage } from "../src/language.js";
 import { ChatRuntime, projectEvidence, summarizeEvidence } from "../src/runtime.js";
 import type { ActiveCopilotRun, CopilotEventSink, CopilotRuntime } from "../src/sdk.js";
 import type { StreamEvent } from "../src/stream.js";
@@ -21,6 +22,7 @@ class FakeCopilotRuntime implements CopilotRuntime {
       aborted: boolean;
       closed: boolean;
       prompt?: string;
+      options: { hasLanguage: boolean; language: AnswerLanguage | undefined };
     }
   >();
   sendGate?: Promise<void>;
@@ -35,6 +37,7 @@ class FakeCopilotRuntime implements CopilotRuntime {
     actorId: string;
     sessionId: string;
     tokenProvider: GitHubTokenProvider;
+    language?: AnswerLanguage | undefined;
     sink: CopilotEventSink;
   }): Promise<ActiveCopilotRun> {
     await this.createGate;
@@ -51,7 +54,12 @@ class FakeCopilotRuntime implements CopilotRuntime {
       }
     }
     if (this.createError !== undefined) throw this.createError;
-    const state = { sink: options.sink, aborted: false, closed: false };
+    const state = {
+      sink: options.sink,
+      aborted: false,
+      closed: false,
+      options: { hasLanguage: "language" in options, language: options.language },
+    };
     this.runs.set(options.sessionId, state);
     return {
       send: async (prompt) => {
@@ -238,6 +246,45 @@ describe("chat runtime isolation and lifecycle", () => {
     await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: "error", ...expected }));
     expect(copilot.runs.size).toBe(0);
     await runtime.close();
+  });
+
+  it("forwards only an explicitly requested answer language to the chat session", async () => {
+    const copilot = new FakeCopilotRuntime();
+    const runtime = new ChatRuntime(
+      syntheticConfig(),
+      copilot,
+      tokenService,
+      new MemoryChatStore(),
+    );
+
+    const german = await runtime.start("actor-a", "Wie hoch ist mein Vermögen?", () => undefined, {
+      language: "de",
+    });
+    await vi.waitFor(() => expect(copilot.runs.get(german)?.prompt).toBeDefined());
+    expect(copilot.runs.get(german)?.options).toEqual({ hasLanguage: true, language: "de" });
+
+    const english = await runtime.start("actor-b", "Net worth?", () => undefined, {
+      language: "en",
+    });
+    await vi.waitFor(() => expect(copilot.runs.get(english)?.prompt).toBeDefined());
+    expect(copilot.runs.get(english)?.options).toEqual({ hasLanguage: true, language: "en" });
+    await runtime.close();
+
+    const defaultCopilot = new FakeCopilotRuntime();
+    const defaultRuntime = new ChatRuntime(
+      syntheticConfig(),
+      defaultCopilot,
+      tokenService,
+      new MemoryChatStore(),
+    );
+    await expect(defaultRuntime.ensureModelAvailable("actor-a")).resolves.toBe(true);
+    const unspecified = await defaultRuntime.start("actor-a", "Net worth?", () => undefined);
+    await vi.waitFor(() => expect(defaultCopilot.runs.get(unspecified)?.prompt).toBeDefined());
+    for (const run of defaultCopilot.runs.values()) {
+      expect(run.options).toEqual({ hasLanguage: false, language: undefined });
+    }
+    expect(defaultCopilot.runs.size).toBe(2);
+    await defaultRuntime.close();
   });
 
   it("isolates actors, propagates cancellation, and retains no transcript", async () => {

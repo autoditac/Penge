@@ -6,6 +6,7 @@
 
 import type { ZodType } from "zod";
 
+import { i18n } from "../i18n";
 import { PengeApiError } from "../errors";
 import {
   accountOverviewResponseSchema,
@@ -128,7 +129,7 @@ async function getAllPages<T extends PagedSeries>(
     if (page.points.length === 0) {
       throw new PengeApiError(
         "api_invalid_pagination",
-        `Penge API returned an empty ${label} page at offset ${points.length} of ${page.total}.`,
+        i18n.t("apiErrors.emptyPage", { label, offset: points.length, total: page.total }),
       );
     }
     points.push(...page.points);
@@ -150,6 +151,10 @@ export type RequestOptions = {
   readonly jsonBody?: unknown;
   readonly formBody?: FormData;
 };
+
+function causeMessage(cause: unknown): string {
+  return cause instanceof Error ? cause.message : String(cause);
+}
 
 /** Extract the FastAPI `detail` string from a 4xx/5xx body, if present. */
 function errorDetail(payload: unknown): string | null {
@@ -193,7 +198,7 @@ export async function requestJson<T>(
   } catch (cause) {
     throw new PengeApiError(
       "api_unreachable",
-      `Penge API at ${apiBaseUrl} is unreachable: ${cause instanceof Error ? cause.message : String(cause)}`,
+      i18n.t("apiErrors.unreachable", { url: apiBaseUrl, cause: causeMessage(cause) }),
     );
   }
 
@@ -204,13 +209,13 @@ export async function requestJson<T>(
     if (!response.ok) {
       throw new PengeApiError(
         "api_http_error",
-        `Penge API returned ${response.status} for ${path}.`,
+        i18n.t("apiErrors.httpStatus", { status: response.status, path }),
         response.status,
       );
     }
     throw new PengeApiError(
       "api_invalid_json",
-      `Penge API response for ${path} is not valid JSON: ${cause instanceof Error ? cause.message : String(cause)}`,
+      i18n.t("apiErrors.invalidJson", { path, cause: causeMessage(cause) }),
       response.status,
     );
   }
@@ -219,7 +224,7 @@ export async function requestJson<T>(
     const detail = errorDetail(payload);
     throw new PengeApiError(
       "api_http_error",
-      detail ?? `Penge API returned ${response.status} for ${path}.`,
+      detail ?? i18n.t("apiErrors.httpStatus", { status: response.status, path }),
       response.status,
     );
   }
@@ -228,7 +233,7 @@ export async function requestJson<T>(
   if (!parsed.success) {
     throw new PengeApiError(
       "api_schema_mismatch",
-      `Penge API response for ${path} failed schema validation: ${parsed.error.message}`,
+      i18n.t("apiErrors.schemaMismatch", { path, cause: parsed.error.message }),
       response.status,
     );
   }

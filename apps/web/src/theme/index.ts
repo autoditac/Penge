@@ -1,8 +1,10 @@
 /** Light/dark theme state persisted to localStorage; drives CSS vars + MUI. */
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import { applyThemeTokens, paletteTokens } from "./tokens";
+import { isLanguage } from "../i18n";
 import { buildMuiTheme } from "./muiTheme";
 import type { ThemeMode } from "./tokens";
 
@@ -56,7 +58,9 @@ export function useTheme(): {
     });
   }, []);
 
-  const muiTheme = useMemo(() => buildMuiTheme(theme), [theme]);
+  const { i18n } = useTranslation();
+  const language = isLanguage(i18n.resolvedLanguage) ? i18n.resolvedLanguage : "en";
+  const muiTheme = useMemo(() => buildMuiTheme(theme, language), [theme, language]);
 
   return { theme, toggleTheme, muiTheme };
 }

@@ -15,6 +15,7 @@ import type {
   MappingSuggestion,
   SuggestionsResponse,
 } from "../api/schemas";
+import { i18n } from "../i18n";
 
 type StoredSession = {
   session: ImportSession;
@@ -161,7 +162,7 @@ function withRows(stored: StoredSession): ImportSessionWithRows {
 function requireSession(sessionId: string): StoredSession {
   const stored = sessions.get(sessionId);
   if (stored === undefined) {
-    throw new Error(`demo import session ${sessionId} not found`);
+    throw new Error(i18n.t("imports:demoErrors.sessionNotFound", { sessionId }));
   }
   return stored;
 }
@@ -230,7 +231,7 @@ export function demoPatchImportRow(
   const index = stored.rows.findIndex((row) => row.id === rowId);
   const row = stored.rows[index];
   if (row === undefined) {
-    throw new Error(`demo import row ${rowId} not found`);
+    throw new Error(i18n.t("imports:demoErrors.rowNotFound", { rowId }));
   }
   let next: ImportRow = row;
   if (patch.payload !== undefined) {
@@ -311,7 +312,9 @@ function demoSuggestionForRow(row: ImportRow): MappingSuggestion[] {
 export function demoSuggestImports(sessionId: string): SuggestionsResponse {
   const stored = requireSession(sessionId);
   if (stored.session.status !== "staged") {
-    throw new Error(`only staged sessions can get suggestions (status: ${stored.session.status})`);
+    throw new Error(
+      i18n.t("imports:demoErrors.suggestNotStaged", { status: stored.session.status }),
+    );
   }
   const considered = stored.rows.filter((row) => !row.excluded);
   return {
@@ -329,11 +332,13 @@ export function demoSuggestImports(sessionId: string): SuggestionsResponse {
 export function demoCommitImport(sessionId: string): CommitResponse {
   const stored = requireSession(sessionId);
   if (stored.session.status !== "staged") {
-    throw new Error(`only staged sessions can be committed (status: ${stored.session.status})`);
+    throw new Error(
+      i18n.t("imports:demoErrors.commitNotStaged", { status: stored.session.status }),
+    );
   }
   const included = stored.rows.filter((row) => !row.excluded);
   if (included.some((row) => row.status === "error")) {
-    throw new Error("fix or exclude error rows before committing");
+    throw new Error(i18n.t("imports:demoErrors.commitErrors"));
   }
   stored.session = { ...stored.session, status: "committed", committed_at: DEMO_TIMESTAMP };
   const transactions = included.filter((row) => row.kind === "transaction").length;
@@ -356,7 +361,7 @@ export function demoCommitImport(sessionId: string): CommitResponse {
 export function demoDiscardImport(sessionId: string): ImportSession {
   const stored = requireSession(sessionId);
   if (stored.session.status === "committed") {
-    throw new Error("committed sessions are kept for audit and cannot be discarded");
+    throw new Error(i18n.t("imports:demoErrors.discardCommitted"));
   }
   stored.session = { ...stored.session, status: "discarded" };
   return stored.session;

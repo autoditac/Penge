@@ -1,5 +1,6 @@
 /** Chart-series transforms from validated API payloads to ECharts inputs. */
 
+import { i18n } from "./i18n";
 import { parseDecimal } from "./money";
 import type { Currency } from "./money";
 import type {
@@ -176,8 +177,6 @@ export function allocationData(
 
 export type ColoredAllocationDatum = AllocationDatum & { readonly color: string };
 
-export const OTHER_ALLOCATION_LABEL = "Other";
-
 /**
  * Assign each allocation datum a distinct palette colour. When there are
  * more categories than colours, the smallest ones are summed into a single
@@ -201,7 +200,7 @@ export function allocationSlices(
   const tail = data.slice(keep);
   const shares = tail.map((datum) => datum.share);
   const other: ColoredAllocationDatum = {
-    name: OTHER_ALLOCATION_LABEL,
+    name: i18n.t("overview:groups.other"),
     value: tail.reduce((sum, datum) => sum + datum.value, 0),
     share: shares.every((share) => share !== null)
       ? shares.reduce<number>((sum, share) => sum + share, 0)

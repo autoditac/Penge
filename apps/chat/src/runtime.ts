@@ -4,6 +4,7 @@ import type { GitHubTokenProvider, SessionEvent } from "@github/copilot-sdk";
 import { z } from "zod/v3";
 
 import { MCP_SOURCE_ALLOWLIST, type ChatConfig } from "./config.js";
+import type { AnswerLanguage } from "./language.js";
 import {
   AuthenticationError,
   AuthorizationError,
@@ -25,6 +26,10 @@ import type { ChatStore } from "./store.js";
 
 export type StreamSink = (event: StreamEvent) => void;
 
+export interface ChatStartOptions {
+  language?: AnswerLanguage | undefined;
+}
+
 interface TokenProviderFactory {
   providerFor(actorId: string): GitHubTokenProvider | undefined;
 }
@@ -38,6 +43,7 @@ interface ToolEvidence {
 interface ActiveSession {
   actorId: string;
   sessionId: string;
+  language: AnswerLanguage | undefined;
   startedAt: number;
   touchedAt: number;
   run?: ActiveCopilotRun;
@@ -410,7 +416,12 @@ export class ChatRuntime {
     );
   }
 
-  async start(actorId: string, question: string, sink: StreamSink): Promise<string> {
+  async start(
+    actorId: string,
+    question: string,
+    sink: StreamSink,
+    options: ChatStartOptions = {},
+  ): Promise<string> {
     this.assertAccepting();
     if (!this.config.productionEnabled) {
       throw new FeatureDisabledError("Ask Penge is not enabled");
@@ -442,6 +453,7 @@ export class ChatRuntime {
     const session: ActiveSession = {
       actorId,
       sessionId,
+      language: options.language,
       startedAt,
       touchedAt: startedAt,
       emit: createEventFactory(sessionId, randomUUID),
@@ -645,6 +657,7 @@ export class ChatRuntime {
         actorId: session.actorId,
         sessionId: session.sessionId,
         tokenProvider: credentials.tokenProvider,
+        ...(session.language !== undefined ? { language: session.language } : {}),
         sink: {
           onEvent: (event) => this.enqueueSdkEvent(session.sessionId, event),
         },

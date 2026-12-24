@@ -17,9 +17,12 @@ import {
   TooltipComponent,
 } from "echarts/components";
 import { SVGRenderer } from "echarts/renderers";
+import langDE from "echarts/lib/i18n/langDE.js";
 import type { ComposeOption } from "echarts/core";
 import type { ECElementEvent } from "echarts/core";
 import type { BarSeriesOption, LineSeriesOption, PieSeriesOption } from "echarts/charts";
+import { currentLanguage } from "../i18n";
+import { formatChartTooltipValue } from "../i18n/format";
 import type {
   AxisPointerComponentOption,
   DataZoomComponentOption,
@@ -44,6 +47,17 @@ echarts.use([
   SVGRenderer,
 ]);
 
+// ECharts ships English and Chinese only; German month and day names for time axes.
+// Month abbreviations follow Intl's de-DE short months ("Mär", not ECharts' "Mrz"),
+// as used by the category axes formatted in src/i18n/format.ts.
+echarts.registerLocale("DE", {
+  ...langDE,
+  time: {
+    ...langDE.time,
+    monthAbbr: ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"],
+  },
+});
+
 export type EChartOption = ComposeOption<
   | BarSeriesOption
   | LineSeriesOption
@@ -56,6 +70,25 @@ export type EChartOption = ComposeOption<
   | MarkPointComponentOption
   | TooltipComponentOption
 >;
+
+function withDefaultValueFormatter(tooltip: TooltipComponentOption): TooltipComponentOption {
+  if (tooltip.formatter !== undefined || tooltip.valueFormatter !== undefined) {
+    return tooltip;
+  }
+  return { ...tooltip, valueFormatter: (value) => formatChartTooltipValue(value) };
+}
+
+/** German charts get German number separators in tooltips that set no formatter of
+ * their own. Series-level formatters still win, and English options pass unchanged. */
+export function localizeChartOption(option: EChartOption): EChartOption {
+  if (currentLanguage() !== "de" || option.tooltip === undefined) {
+    return option;
+  }
+  const tooltip = Array.isArray(option.tooltip)
+    ? option.tooltip.map(withDefaultValueFormatter)
+    : withDefaultValueFormatter(option.tooltip);
+  return { ...option, tooltip };
+}
 
 type EChartProps = {
   readonly option: EChartOption;
@@ -78,7 +111,10 @@ export function EChart({
     if (container === null) {
       return;
     }
-    const chart = echarts.init(container, null, { renderer: "svg" });
+    const chart = echarts.init(container, null, {
+      renderer: "svg",
+      locale: currentLanguage() === "de" ? "DE" : "EN",
+    });
     chartRef.current = chart;
     const observer = new ResizeObserver(() => {
       chart.resize();
@@ -92,7 +128,7 @@ export function EChart({
   }, []);
 
   useEffect(() => {
-    chartRef.current?.setOption(option, { notMerge: true });
+    chartRef.current?.setOption(localizeChartOption(option), { notMerge: true });
   }, [option]);
 
   useEffect(() => {

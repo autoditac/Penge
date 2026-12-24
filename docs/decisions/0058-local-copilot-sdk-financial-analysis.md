@@ -98,6 +98,11 @@ default `isolated` mode across `@penge/mcp`, `@penge/chat`, and `@penge/web`.
     analysis system message requiring `get_source_coverage` first for
     household-wide questions, side-by-side EUR and DKK reporting, and zero
     invented arithmetic.
+  - When a request selects `language: "de"` (see
+    [ADR-0069](0069-web-ui-translation-i18next.md) and the response language
+    amendment in [ADR-0055](0055-isolated-multi-user-chat-runtime.md)), the
+    same `append` system message is followed by a fixed German answer
+    instruction; an absent `language` or `"en"` leaves it unchanged.
 
 ### 2. Unredacted local MCP text and wider transaction search bounds
 
@@ -118,6 +123,7 @@ default `isolated` mode across `@penge/mcp`, `@penge/chat`, and `@penge/web`.
 - `@penge/chat` exposes `pnpm --filter @penge/chat ask` (wrapped as
   `just ask "<question>"`), streaming tool progress and the Copilot SDK's
   grounded answer directly in the terminal (or structured JSON with `--json`).
+  `--language de` requests a German answer through the same fixed instruction.
 - `GET /v1/auth/status` includes `authMode: "local"` in local mode; `@penge/web`
   accepts any non-empty `model.id` when `authMode === "local"` while continuing
   to require `model.id === "hydrafusion"` when `authMode` is `"oauth"` or

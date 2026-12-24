@@ -244,6 +244,19 @@ as they are, because they are what our tax papers say, and get a short
 explanation in brackets the first time they appear in a block.
 Status chips use words ("Looks good", "Needs attention"), never internal codes.
 
+### Language
+
+Every visible text exists in English and German
+([ADR-0069](../../docs/decisions/0069-web-ui-translation-i18next.md)). The
+browser's preferred language decides; Settings can pin Deutsch or English for
+this browser. German copy uses the informal "du" for instructions and
+"wir/unser" for household statements, in the same plain register as the
+English. Numbers, money and dates follow the language (`1.250.819 €`,
+`29.04.2026` in German); currency codes never change. Names that come from data
+(accounts, merchants, renamed categories) are shown as stored. German labels
+run longer, so controls must wrap or truncate gracefully rather than assume
+English widths.
+
 ### Ask Penge
 
 The chat is the whole page: transcript and composer, no model or provider

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { i18n } from "../src/i18n";
 import {
   applyEdits,
   canCommit,
@@ -200,5 +201,47 @@ describe("formatTimestamp", () => {
 
   it("falls back to the raw string when unparsable", () => {
     expect(formatTimestamp("not-a-date")).toBe("not-a-date");
+  });
+});
+
+describe("German labels", () => {
+  it("translates source labels, badges, holding summaries and timestamps", async () => {
+    await i18n.changeLanguage("de");
+
+    expect(sourceLabel("nordnet_holdings")).toBe("Nordnet-Depotbestand (CSV)");
+    expect(sourceLabel("unknown_source")).toBe("unknown_source");
+    expect(rowBadge({ status: "warning", excluded: false })).toEqual({
+      label: "Duplikat",
+      tone: "watch",
+    });
+    expect(
+      rowSummary({
+        kind: "holding",
+        payload: { name: "Synthetic Fund", quantity: "1.5", market_value_dkk: "49888.76" },
+        issues: [],
+      }),
+    ).toBe("Synthetic Fund · 1,5 Stück · 49.888,76 DKK");
+    expect(
+      rowSummary({
+        kind: "product",
+        payload: { scheme_kind: "livrente", balance_dkk: "1250.01" },
+        issues: [],
+      }),
+    ).toBe("livrente · 1.250,01 DKK");
+    expect(
+      rowSummary({
+        kind: "policy_summary",
+        payload: { closing_balance_dkk: "485.98" },
+        issues: [],
+      }),
+    ).toMatch(/^Policenguthaben: 485,98 DKK/);
+    expect(formatTimestamp("2026-06-01T09:00:00Z")).toMatch(/^01\.06\.2026, \d{2}:\d{2}$/);
+  });
+
+  it("pluralises row counts", async () => {
+    await i18n.changeLanguage("de");
+
+    expect(i18n.t("imports:rowCounts.duplicates", { count: 1 })).toBe("1 Duplikat");
+    expect(i18n.t("imports:rowCounts.duplicates", { count: 3 })).toBe("3 Duplikate");
   });
 });

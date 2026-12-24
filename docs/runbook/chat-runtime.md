@@ -9,7 +9,7 @@ The Ask Penge chat service supports two explicit runtime modes:
 
 1. Ensure local PostgreSQL is running (`just up`) and migrated/built (`just migrate-up`, `just refresh-net-worth` or dbt build).
 2. Ensure local GitHub Copilot authentication is active (`gh auth status` / Copilot CLI login, `COPILOT_GITHUB_TOKEN`, or `PENGE_CHAT_GITHUB_TOKEN_FILE` inside `penge-chat.container`).
-3. Run terminal analysis directly with `just ask "<question>"` (pass `--model <id>` to select a specific model, `--verify-mcp` to verify the 17-tool MCP contract before running, or `--json` for structured output).
+3. Run terminal analysis directly with `just ask "<question>"` (pass `--model <id>` to select a specific model, `--language de` for a German answer, `--verify-mcp` to verify the 17-tool MCP contract before running, or `--json` for structured output).
 4. For browser use, start `just chat-local` (`127.0.0.1:3000`) and `just web-ui-ask-local` (`http://127.0.0.1:5173/ask`).
 5. Never expose a `PENGE_CHAT_RUNTIME_MODE=local` listener directly to a LAN or WAN; non-loopback `PENGE_CHAT_HTTP_HOST` values are rejected at startup unless `PENGE_CHAT_ALLOW_CONTAINER_BIND=1` is set inside a loopback-published container (`PublishPort=127.0.0.1:8002:3000`) behind an authenticated reverse proxy ([ADR-0059](../decisions/0059-self-hosted-copilot-sdk-chat-container.md)).
 

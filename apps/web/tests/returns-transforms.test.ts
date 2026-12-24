@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { i18n } from "../src/i18n";
+
 import type { FeeYearRow, NetWorthTotalPoint, ReturnsPoint } from "../src/api/schemas";
 import {
   benchmarkIndexSeries,
@@ -302,5 +304,15 @@ describe("feeDragByYear", () => {
       { account_id: "a1", year: 2024, fees_eur: "2.0000", fees_dkk: null },
     ];
     expect(feeDragByYear(rows, netWorth, "EUR").map((row) => row.year)).toEqual([2024, 2026]);
+  });
+});
+
+describe("return window label", () => {
+  it("pluralises the summary window in English and German", async () => {
+    expect(i18n.t("performance:returns.windowDays", { count: 1 })).toBe("1 day window");
+    expect(i18n.t("performance:returns.windowDays", { count: 30 })).toBe("30 day window");
+    await i18n.changeLanguage("de");
+    expect(i18n.t("performance:returns.windowDays", { count: 1 })).toBe("Zeitraum von 1 Tag");
+    expect(i18n.t("performance:returns.windowDays", { count: 30 })).toBe("Zeitraum von 30 Tagen");
   });
 });

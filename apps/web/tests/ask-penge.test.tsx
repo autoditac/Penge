@@ -14,6 +14,7 @@ import {
 } from "../src/ask-penge/contract";
 import type { AskRequest, AskStreamEvent, AskTransport } from "../src/ask-penge/contract";
 import type { FetchLike } from "../src/ask-penge/liveClient";
+import { i18n } from "../src/i18n";
 
 function envelope(sequence: number): {
   version: typeof ASK_STREAM_PROTOCOL_VERSION;
@@ -1471,7 +1472,9 @@ describe("AskPengePage", () => {
   });
 
   it("fails closed without starting transport or simulating GitHub linkage", () => {
-    const start = vi.fn((_request: AskRequest) => createIdleTransport().start({ question: "x" }));
+    const start = vi.fn((_request: AskRequest) =>
+      createIdleTransport().start({ question: "x", language: "en" }),
+    );
     const transport: AskTransport = { start };
 
     render(<AskPengePage transport={transport} />);
@@ -1513,8 +1516,40 @@ describe("AskPengePage", () => {
 
     await askQuestion(userEvent.setup(), "  Which balances need review?  ");
 
-    expect(request).toEqual({ question: "Which balances need review?" });
+    expect(request).toEqual({ question: "Which balances need review?", language: "en" });
     expect(request).not.toHaveProperty("memberId");
+  });
+
+  it("shows the chat in German and asks for German answers", async () => {
+    await i18n.changeLanguage("de");
+    let request: AskRequest | undefined;
+    const events = createImmediateTransport([
+      toolEvent(0, "query_cashflow", "started"),
+      toolEvent(1, "query_cashflow", "started"),
+      toolEvent(2, "query_cashflow", "failed"),
+      toolEvent(3, "query_cashflow", "complete"),
+      completionEvent(4),
+    ]);
+    const transport: AskTransport = {
+      start(nextRequest) {
+        request = nextRequest;
+        return events.start(nextRequest);
+      },
+    };
+    render(<AskPengePage authState="linked" modelAvailable transport={transport} />);
+
+    expect(
+      screen.getByText("Jede Frage wird für sich beantwortet; der Chat wird nicht gespeichert."),
+    ).toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.type(screen.getByRole("textbox", { name: "Frag Penge" }), QUESTION);
+    await user.click(screen.getByRole("button", { name: "Senden" }));
+
+    expect(request).toEqual({ question: QUESTION, language: "de" });
+    await user.click(await screen.findByRole("button", { name: /2 Belegabfragen ausgeführt/ }));
+    expect(screen.getByText("Einnahmen und Ausgaben abfragen ×2")).toBeVisible();
+    expect(screen.getByText("2 Aufrufe: 1 fertig, 1 fehlgeschlagen")).toBeVisible();
+    expect(screen.getByText("teilweise fehlgeschlagen")).toBeVisible();
   });
 
   it("rejects gaps, cross-session events, and events after a terminal event", () => {

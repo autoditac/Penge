@@ -1,6 +1,8 @@
 /** Calendar timeframe presets shared by the reporting surfaces (#445). */
 
 import { demoMode } from "./api/client";
+import { i18n } from "./i18n";
+import { displayIsoDate } from "./i18n/format";
 import { calendarMonthsAgo } from "./transforms";
 
 export type TimeframePreset =
@@ -13,16 +15,6 @@ export type Timeframe = {
   readonly preset: TimeframeChoice;
   readonly since: string;
   readonly until: string;
-};
-
-export const timeframeLabels: Readonly<Record<TimeframeChoice, string>> = {
-  "this-month": "This month",
-  "last-month": "Last month",
-  "this-year": "This year",
-  "last-3-months": "Last 3 months",
-  "last-12-months": "Last 12 months",
-  all: "All",
-  custom: "Custom",
 };
 
 /** The last day of the synthetic demo history in `src/demo/fixtures.ts`. */
@@ -87,7 +79,10 @@ export function isValidRange(since: string, until: string): boolean {
 /** Human description of a timeframe for panel captions. */
 export function describeTimeframe(timeframe: Timeframe): string {
   if (timeframe.preset === "custom") {
-    return `${timeframe.since} to ${timeframe.until}`;
+    return i18n.t("timeframe.range", {
+      since: displayIsoDate(timeframe.since),
+      until: displayIsoDate(timeframe.until),
+    });
   }
-  return timeframeLabels[timeframe.preset];
+  return i18n.t(`timeframe.${timeframe.preset}`);
 }

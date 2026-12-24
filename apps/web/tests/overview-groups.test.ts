@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { i18n } from "../src/i18n";
+
 import {
   kindGroupAllocationSlices,
   overviewKindGroup,
@@ -86,6 +88,23 @@ describe("kindGroupAllocationSlices", () => {
       },
     ]);
     expect(new Set(slices.map((slice) => slice.color)).size).toBe(3);
+  });
+
+  it("names the groups in the active UI language", async () => {
+    await i18n.changeLanguage("de");
+    const slices = kindGroupAllocationSlices(
+      [
+        { name: "ratepension", value: 30, share: 0.3 },
+        { name: "aktiedepot", value: 20, share: 0.2 },
+        { name: "checking", value: 10, share: 0.1 },
+      ],
+      palette,
+    );
+    expect(slices.map((slice) => slice.name)).toEqual([
+      "Private Altersvorsorge",
+      "Geldanlagen",
+      "Guthaben",
+    ]);
   });
 
   it("reports an unknown group share when any member share is unknown", () => {

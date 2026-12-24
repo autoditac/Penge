@@ -22,6 +22,8 @@
  */
 
 import { useEffect, useState } from "react";
+import type { TFunction } from "i18next";
+import { Trans, useTranslation } from "react-i18next";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -50,6 +52,7 @@ import { ErrorState, LoadingState, PageHeader, Panel, Pill } from "../components
 import type { Tone } from "../components/primitives";
 import { PengeApiError } from "../errors";
 import { LineIcon } from "../components/LineIcon";
+import { dateTimeFormat } from "../i18n/format";
 
 // MUI's "small" TextField input is ~40px tall; bump it to the 44px mobile
 // touch-target minimum (#271 acceptance) without switching to the taller
@@ -65,6 +68,40 @@ const STATUS_TONE: Readonly<Record<string, Tone>> = {
 
 function statusTone(status: string): Tone {
   return STATUS_TONE[status] ?? "info";
+}
+
+type ConnectionsT = TFunction<"connections">;
+
+function statusLabel(status: string, t: ConnectionsT): string {
+  switch (status) {
+    case "authorized":
+    case "linking":
+    case "expired":
+    case "error":
+      return t(`statuses.${status}`);
+    default:
+      return status;
+  }
+}
+
+function syncStatusLabel(status: string, t: ConnectionsT): string {
+  switch (status) {
+    case "ok":
+    case "error":
+      return t(`syncStatuses.${status}`);
+    default:
+      return status;
+  }
+}
+
+function psuTypeLabel(psuType: string, t: ConnectionsT): string {
+  switch (psuType) {
+    case "personal":
+    case "business":
+      return t(`psuTypes.${psuType}`);
+    default:
+      return psuType;
+  }
 }
 
 // Offer renewal a month ahead so a consent never lapses between syncs.
@@ -97,7 +134,14 @@ function formatTimestamp(value: string | null): string {
   if (Number.isNaN(parsed.getTime())) {
     return value;
   }
-  return parsed.toLocaleString();
+  return dateTimeFormat({
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    hour: "numeric",
+    minute: "numeric",
+    second: "numeric",
+  }).format(parsed);
 }
 
 function isDisabled(error: Error): boolean {
@@ -105,12 +149,10 @@ function isDisabled(error: Error): boolean {
 }
 
 export function ConnectionsPage(): React.JSX.Element {
+  const { t } = useTranslation("connections");
   return (
     <>
-      <PageHeader
-        title="Bank connections"
-        description="Link a provider through Enable Banking, authorize the consent once, then sync on demand. A consent is reused for roughly 180 days; renew it from the connection card when it expires — the connection keeps its accounts and history."
-      />
+      <PageHeader title={t("page.title")} description={t("page.description")} />
       <LinkPanel />
       <AuthorizePanel />
       <ConnectionsList />
@@ -119,21 +161,21 @@ export function ConnectionsPage(): React.JSX.Element {
 }
 
 function DisabledNote(): React.JSX.Element {
+  const { t } = useTranslation("connections");
   return (
     <Alert severity="info" variant="outlined" sx={{ borderRadius: 3 }}>
       <Box component="strong" sx={{ display: "block" }}>
-        Bank connections are disabled in this deployment.
+        {t("disabled.title")}
       </Box>
       <Typography sx={{ fontSize: "0.85rem", mt: 0.5 }}>
-        The Enable Banking signing key is not configured here. Mount the key and set{" "}
-        <code>ENABLEBANKING_APPLICATION_ID</code> + <code>ENABLEBANKING_KEY_PATH</code> on the API,
-        or set <code>VITE_PENGE_DEMO=true</code> for a synthetic walkthrough.
+        <Trans ns="connections" i18nKey="disabled.body" components={{ code: <code /> }} />
       </Typography>
     </Alert>
   );
 }
 
 function LinkPanel(): React.JSX.Element {
+  const { t } = useTranslation("connections");
   const aspsps = useAspsps();
   const startLink = useStartConnectionLink();
   const [provider, setProvider] = useState<string>("");
@@ -142,18 +184,22 @@ function LinkPanel(): React.JSX.Element {
 
   if (aspsps.isPending) {
     return (
-      <Panel eyebrow="1 · Start a consent" title="Link a bank">
-        <LoadingState label="banks" />
+      <Panel eyebrow={t("link.eyebrow")} title={t("link.title")}>
+        <LoadingState label={t("link.banksLabel")} />
       </Panel>
     );
   }
   if (aspsps.isError) {
     return (
-      <Panel eyebrow="1 · Start a consent" title="Link a bank">
+      <Panel eyebrow={t("link.eyebrow")} title={t("link.title")}>
         {isDisabled(aspsps.error) ? (
           <DisabledNote />
         ) : (
-          <ErrorState label="banks" error={aspsps.error} onRetry={() => void aspsps.refetch()} />
+          <ErrorState
+            label={t("link.banksLabel")}
+            error={aspsps.error}
+            onRetry={() => void aspsps.refetch()}
+          />
         )}
       </Panel>
     );
@@ -165,7 +211,7 @@ function LinkPanel(): React.JSX.Element {
   const canSubmit = selected !== "" && entityName.trim() !== "" && !startLink.isPending;
 
   return (
-    <Panel eyebrow="1 · Start a consent" title="Link a bank">
+    <Panel eyebrow={t("link.eyebrow")} title={t("link.title")}>
       <Box
         component="form"
         onSubmit={(event) => {
@@ -182,7 +228,7 @@ function LinkPanel(): React.JSX.Element {
       >
         <TextField
           select
-          label="Bank"
+          label={t("link.bank")}
           value={selected}
           onChange={(event) => setProvider(event.target.value)}
           sx={{ minWidth: "16rem", ...TOUCH_TARGET_FIELD_SX }}
@@ -190,29 +236,26 @@ function LinkPanel(): React.JSX.Element {
         >
           {providers.map((aspsp) => (
             <MenuItem key={aspsp.provider} value={aspsp.provider}>
-              {aspsp.aspsp_name} ({aspsp.aspsp_country}) · {aspsp.psu_type}
-              {aspsp.data_role === "payment_detail" ? " · detail-only" : ""}
+              {aspsp.aspsp_name} ({aspsp.aspsp_country}) · {psuTypeLabel(aspsp.psu_type, t)}
+              {aspsp.data_role === "payment_detail" ? t("link.detailOnlySuffix") : ""}
             </MenuItem>
           ))}
         </TextField>
         <TextField
-          label="Belongs to"
+          label={t("link.belongsTo")}
           value={entityName}
-          placeholder="e.g. Alex"
+          placeholder={t("link.belongsToPlaceholder")}
           onChange={(event) => setEntityName(event.target.value)}
           size="small"
           sx={TOUCH_TARGET_FIELD_SX}
         />
         <Button type="submit" variant="contained" disabled={!canSubmit} sx={{ minHeight: 44 }}>
-          {startLink.isPending ? "Starting…" : "Start consent"}
+          {startLink.isPending ? t("link.starting") : t("link.startConsent")}
         </Button>
       </Box>
       {selectedProvider?.data_role === "payment_detail" ? (
         <Alert severity="info" variant="outlined" sx={{ mt: 1.5, borderRadius: 3 }}>
-          PayPal is a detail-only source. Its wallet balance and payment rows are not added as
-          household cashflow; unmatched details require review and an approved link to a checking
-          transaction. PayPal has not been live-authorized in this deployment, so available history
-          and merchant details are not yet verified.
+          {t("link.paypalNote")}
         </Alert>
       ) : null}
       {startLink.isError ? (
@@ -232,8 +275,7 @@ function LinkPanel(): React.JSX.Element {
           }}
         >
           <Typography sx={{ fontSize: "0.9rem" }}>
-            Open the consent URL, complete the bank login (SCA), then copy the <code>code</code>{" "}
-            (and <code>state</code>) from the callback page into step 2.
+            <Trans ns="connections" i18nKey="link.instructions" components={{ code: <code /> }} />
           </Typography>
           <Link
             href={result.consent_url}
@@ -241,7 +283,7 @@ function LinkPanel(): React.JSX.Element {
             rel="noreferrer"
             sx={{ display: "inline-block", mt: 1 }}
           >
-            Open consent page <LineIcon name="external" aria-hidden="true" />
+            {t("link.openConsentPage")} <LineIcon name="external" aria-hidden="true" />
           </Link>
           <Stack
             component="dl"
@@ -255,7 +297,7 @@ function LinkPanel(): React.JSX.Element {
                 color="text.secondary"
                 sx={{ fontSize: "0.72rem", textTransform: "uppercase" }}
               >
-                state
+                {t("link.state")}
               </Typography>
               <Box component="dd" sx={{ m: 0 }}>
                 <Box component="code">{result.state}</Box>
@@ -267,7 +309,7 @@ function LinkPanel(): React.JSX.Element {
                 color="text.secondary"
                 sx={{ fontSize: "0.72rem", textTransform: "uppercase" }}
               >
-                valid until
+                {t("link.validUntil")}
               </Typography>
               <Box component="dd" sx={{ m: 0 }}>
                 {formatTimestamp(result.valid_until)}
@@ -281,6 +323,7 @@ function LinkPanel(): React.JSX.Element {
 }
 
 function AuthorizePanel(): React.JSX.Element {
+  const { t } = useTranslation("connections");
   const authorize = useAuthorizeConnection();
   const [code, setCode] = useState<string>("");
   const [state, setState] = useState<string>("");
@@ -288,14 +331,14 @@ function AuthorizePanel(): React.JSX.Element {
 
   useEffect(() => {
     if (authorize.isSuccess) {
-      notify(`Authorized ${authorize.data.aspsp_name}. You can sync it below.`, "success");
+      notify(t("authorize.notifyAuthorized", { bank: authorize.data.aspsp_name }), "success");
     }
-  }, [authorize.isSuccess, authorize.data, notify]);
+  }, [authorize.isSuccess, authorize.data, notify, t]);
 
   const canSubmit = code.trim() !== "" && !authorize.isPending;
 
   return (
-    <Panel eyebrow="2 · Authorize the callback code" title="Complete the consent">
+    <Panel eyebrow={t("authorize.eyebrow")} title={t("authorize.title")}>
       <Box
         component="form"
         onSubmit={(event) => {
@@ -311,23 +354,23 @@ function AuthorizePanel(): React.JSX.Element {
         sx={{ display: "flex", flexWrap: "wrap", gap: 1.5, alignItems: "flex-end" }}
       >
         <TextField
-          label="Code"
+          label={t("authorize.code")}
           value={code}
-          placeholder="?code= value from the callback"
+          placeholder={t("authorize.codePlaceholder")}
           onChange={(event) => setCode(event.target.value)}
           size="small"
           sx={{ minWidth: "16rem", ...TOUCH_TARGET_FIELD_SX }}
         />
         <TextField
-          label="State (optional)"
+          label={t("authorize.state")}
           value={state}
-          placeholder="?state= value"
+          placeholder={t("authorize.statePlaceholder")}
           onChange={(event) => setState(event.target.value)}
           size="small"
           sx={{ minWidth: "12rem", ...TOUCH_TARGET_FIELD_SX }}
         />
         <Button type="submit" variant="contained" disabled={!canSubmit} sx={{ minHeight: 44 }}>
-          {authorize.isPending ? "Authorizing…" : "Authorize"}
+          {authorize.isPending ? t("authorize.authorizing") : t("authorize.authorize")}
         </Button>
       </Box>
       {authorize.isError ? (
@@ -340,23 +383,24 @@ function AuthorizePanel(): React.JSX.Element {
 }
 
 function ConnectionsList(): React.JSX.Element {
+  const { t } = useTranslation("connections");
   const connections = useConnections();
 
   if (connections.isPending) {
     return (
-      <Panel title="Connections">
-        <LoadingState label="connections" />
+      <Panel title={t("list.title")}>
+        <LoadingState label={t("list.label")} />
       </Panel>
     );
   }
   if (connections.isError) {
     return (
-      <Panel title="Connections">
+      <Panel title={t("list.title")}>
         {isDisabled(connections.error) ? (
           <DisabledNote />
         ) : (
           <ErrorState
-            label="connections"
+            label={t("list.label")}
             error={connections.error}
             onRetry={() => void connections.refetch()}
           />
@@ -368,7 +412,10 @@ function ConnectionsList(): React.JSX.Element {
   const items = connections.data.connections;
 
   return (
-    <Panel title="Connections" actions={demoMode ? <Pill tone="watch">Demo data</Pill> : undefined}>
+    <Panel
+      title={t("list.title")}
+      actions={demoMode ? <Pill tone="watch">{t("list.demoData")}</Pill> : undefined}
+    >
       {items.length === 0 ? (
         <Box
           sx={{
@@ -379,7 +426,7 @@ function ConnectionsList(): React.JSX.Element {
             color: "text.secondary",
           }}
         >
-          No bank connections yet. Start a consent above to link your first account.
+          {t("list.empty")}
         </Box>
       ) : (
         <Stack component="ul" spacing={1.5} sx={{ listStyle: "none", m: 0, p: 0 }}>
@@ -393,6 +440,7 @@ function ConnectionsList(): React.JSX.Element {
 }
 
 function ConnectionCard({ connection }: { readonly connection: Connection }): React.JSX.Element {
+  const { t } = useTranslation("connections");
   const sync = useSyncConnection();
   const notify = useNotify();
   const [renewOpen, setRenewOpen] = useState(false);
@@ -401,18 +449,18 @@ function ConnectionCard({ connection }: { readonly connection: Connection }): Re
   useEffect(() => {
     if (sync.isSuccess) {
       if (sync.data.connection.data_role === "payment_detail") {
-        notify(
-          `Synced ${sync.data.payment_details} payment details; no ledger transactions or balances were added.`,
-          "success",
-        );
+        notify(t("card.notifyPaymentDetails", { count: sync.data.payment_details }), "success");
       } else {
         notify(
-          `Imported ${sync.data.transactions} transactions, ${sync.data.holding_snapshots} snapshots.`,
+          t("card.notifyImported", {
+            transactions: t("card.transactions", { count: sync.data.transactions }),
+            snapshots: t("card.snapshots", { count: sync.data.holding_snapshots }),
+          }),
           "success",
         );
       }
     }
-  }, [sync.isSuccess, sync.data, notify]);
+  }, [sync.isSuccess, sync.data, notify, t]);
   useEffect(() => {
     if (sync.isError) {
       notify(sync.error.message, "error");
@@ -444,8 +492,10 @@ function ConnectionCard({ connection }: { readonly connection: Connection }): Re
           </Typography>
         </Box>
         <Stack direction="row" spacing={0.75}>
-          {connection.data_role === "payment_detail" ? <Pill tone="info">detail-only</Pill> : null}
-          <Pill tone={statusTone(connection.status)}>{connection.status}</Pill>
+          {connection.data_role === "payment_detail" ? (
+            <Pill tone="info">{t("card.detailOnly")}</Pill>
+          ) : null}
+          <Pill tone={statusTone(connection.status)}>{statusLabel(connection.status, t)}</Pill>
         </Stack>
       </Stack>
 
@@ -453,7 +503,7 @@ function ConnectionCard({ connection }: { readonly connection: Connection }): Re
         <Stack component="ul" spacing={0.5} sx={{ listStyle: "none", m: 0, p: 0 }}>
           {connection.accounts.map((account, index) => (
             <Box component="li" key={`${connection.id}-${index}`} sx={{ fontSize: "0.9rem" }}>
-              <Box component="span">{account.name ?? "Account"}</Box>{" "}
+              <Box component="span">{account.name ?? t("card.account")}</Box>{" "}
               <Typography component="small" color="text.secondary" sx={{ fontSize: "0.8rem" }}>
                 {[account.iban_masked, account.currency, account.product]
                   .filter((value): value is string => value !== null && value !== undefined)
@@ -464,7 +514,7 @@ function ConnectionCard({ connection }: { readonly connection: Connection }): Re
         </Stack>
       ) : (
         <Typography color="text.secondary" sx={{ fontSize: "0.85rem" }}>
-          No accounts authorized yet.
+          {t("card.noAccounts")}
         </Typography>
       )}
 
@@ -475,11 +525,13 @@ function ConnectionCard({ connection }: { readonly connection: Connection }): Re
             color="text.secondary"
             sx={{ fontSize: "0.72rem", textTransform: "uppercase" }}
           >
-            Last sync
+            {t("card.lastSync")}
           </Typography>
           <Box component="dd" sx={{ m: 0, fontSize: "0.88rem" }}>
             {formatTimestamp(connection.last_sync_at)}
-            {connection.last_sync_status !== null ? ` · ${connection.last_sync_status}` : ""}
+            {connection.last_sync_status !== null
+              ? ` · ${syncStatusLabel(connection.last_sync_status, t)}`
+              : ""}
           </Box>
         </Box>
         <Box component="div" sx={{ m: 0 }}>
@@ -488,7 +540,7 @@ function ConnectionCard({ connection }: { readonly connection: Connection }): Re
             color="text.secondary"
             sx={{ fontSize: "0.72rem", textTransform: "uppercase" }}
           >
-            Valid until
+            {t("card.validUntil")}
           </Typography>
           <Box component="dd" sx={{ m: 0, fontSize: "0.88rem" }}>
             {formatTimestamp(connection.valid_until)}
@@ -508,10 +560,10 @@ function ConnectionCard({ connection }: { readonly connection: Connection }): Re
           sx={{ minHeight: "2.75rem" }}
         >
           {sync.isPending
-            ? "Syncing…"
+            ? t("card.syncing")
             : connection.data_role === "payment_detail"
-              ? "Sync details"
-              : "Sync now"}
+              ? t("card.syncDetails")
+              : t("card.syncNow")}
         </Button>
         <Button
           type="button"
@@ -520,7 +572,7 @@ function ConnectionCard({ connection }: { readonly connection: Connection }): Re
           onClick={() => setRenewOpen(true)}
           sx={{ minHeight: "2.75rem" }}
         >
-          {connection.status === "linking" ? "Restart consent" : "Renew consent"}
+          {connection.status === "linking" ? t("card.restartConsent") : t("card.renewConsent")}
         </Button>
       </Stack>
       {renewOpen ? (
@@ -540,6 +592,7 @@ export function RenewConsentDialog({
   readonly connection: Connection;
   readonly onClose: () => void;
 }): React.JSX.Element {
+  const { t } = useTranslation("connections");
   const renew = useRenewConnection();
   const authorize = useAuthorizeConnection();
   const notify = useNotify();
@@ -550,12 +603,15 @@ export function RenewConsentDialog({
 
   return (
     <Dialog open onClose={onClose} aria-labelledby={titleId} fullWidth maxWidth="sm">
-      <DialogTitle id={titleId}>Renew consent · {connection.aspsp_name}</DialogTitle>
+      <DialogTitle id={titleId}>{t("renew.title", { bank: connection.aspsp_name })}</DialogTitle>
       <DialogContent>
         <Typography sx={{ fontSize: "0.9rem" }}>
-          {connection.entity_name}&apos;s connection keeps its accounts and transaction history.
-          Start a new consent, log in at the bank, then paste the <code>code</code> from the
-          callback page.
+          <Trans
+            ns="connections"
+            i18nKey="renew.body"
+            values={{ entity: connection.entity_name }}
+            components={{ code: <code /> }}
+          />
         </Typography>
         {started === undefined ? (
           <Button
@@ -565,7 +621,7 @@ export function RenewConsentDialog({
             onClick={() => renew.mutate(connection.id)}
             sx={{ mt: 2, minHeight: 44 }}
           >
-            {renew.isPending ? "Starting…" : "Start consent"}
+            {renew.isPending ? t("link.starting") : t("link.startConsent")}
           </Button>
         ) : (
           <Box
@@ -580,10 +636,7 @@ export function RenewConsentDialog({
                 { code: code.trim(), state: started.state },
                 {
                   onSuccess: (data) => {
-                    notify(
-                      `Renewed ${data.aspsp_name}. Sync now to import new transactions.`,
-                      "success",
-                    );
+                    notify(t("renew.notifyRenewed", { bank: data.aspsp_name }), "success");
                     onClose();
                   },
                 },
@@ -592,18 +645,23 @@ export function RenewConsentDialog({
             sx={{ mt: 2, display: "flex", flexDirection: "column", gap: 1.5 }}
           >
             <Link href={started.consent_url} target="_blank" rel="noreferrer">
-              Open consent page <LineIcon name="external" aria-hidden="true" />
+              {t("link.openConsentPage")} <LineIcon name="external" aria-hidden="true" />
             </Link>
             <TextField
-              label="Code"
+              label={t("authorize.code")}
               value={code}
-              placeholder="?code= value from the callback"
+              placeholder={t("authorize.codePlaceholder")}
               onChange={(event) => setCode(event.target.value)}
               size="small"
               sx={TOUCH_TARGET_FIELD_SX}
             />
             <Typography color="text.secondary" sx={{ fontSize: "0.8rem" }}>
-              State <code>{started.state}</code> is filled in for you.
+              <Trans
+                ns="connections"
+                i18nKey="renew.stateHint"
+                values={{ state: started.state }}
+                components={{ code: <code /> }}
+              />
             </Typography>
           </Box>
         )}
@@ -620,7 +678,7 @@ export function RenewConsentDialog({
       </DialogContent>
       <DialogActions>
         <Button type="button" onClick={onClose} sx={{ minHeight: 44 }}>
-          Cancel
+          {t("renew.cancel")}
         </Button>
         {started !== undefined ? (
           <Button
@@ -630,7 +688,7 @@ export function RenewConsentDialog({
             disabled={!canAuthorize}
             sx={{ minHeight: 44 }}
           >
-            {authorize.isPending ? "Authorizing…" : "Authorize"}
+            {authorize.isPending ? t("authorize.authorizing") : t("authorize.authorize")}
           </Button>
         ) : null}
       </DialogActions>
@@ -639,6 +697,7 @@ export function RenewConsentDialog({
 }
 
 function ErrorDetail({ error }: { readonly error: ConnectionError }): React.JSX.Element {
+  const { t } = useTranslation("connections");
   return (
     <Box
       component="details"
@@ -651,7 +710,12 @@ function ErrorDetail({ error }: { readonly error: ConnectionError }): React.JSX.
       }}
     >
       <Box component="summary" sx={{ cursor: "pointer", fontWeight: 600 }}>
-        Last error in <code>{error.step}</code>
+        <Trans
+          ns="connections"
+          i18nKey="errorDetail.summary"
+          values={{ step: error.step }}
+          components={{ code: <code /> }}
+        />
         {error.code !== null && error.code !== undefined ? ` · ${error.code}` : ""}
         {error.status_code !== null && error.status_code !== undefined
           ? ` (HTTP ${error.status_code})`
@@ -659,7 +723,7 @@ function ErrorDetail({ error }: { readonly error: ConnectionError }): React.JSX.
       </Box>
       <Typography sx={{ mt: 0.5 }}>{error.message}</Typography>
       <Typography component="small" color="text.secondary" sx={{ fontSize: "0.78rem" }}>
-        at {formatTimestamp(error.at)}
+        {t("errorDetail.at", { time: formatTimestamp(error.at) })}
       </Typography>
     </Box>
   );

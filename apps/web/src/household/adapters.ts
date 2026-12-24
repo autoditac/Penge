@@ -1,4 +1,5 @@
 import type { AccountSummary } from "../api/schemas";
+import { i18n } from "../i18n";
 import type {
   HouseholdAliasResponse,
   HouseholdCategoryResponse,
@@ -34,7 +35,7 @@ export function householdCategoryTree(
   const byId = new Map<string, MutableCategory>();
   for (const row of rows) {
     if (byId.has(row.id)) {
-      throw new Error(`The household category response repeats category ${row.id}.`);
+      throw new Error(i18n.t("household:errors.categoryRepeated", { id: row.id }));
     }
     byId.set(row.id, { row, children: [] });
   }
@@ -47,10 +48,10 @@ export function householdCategoryTree(
     }
     const parent = byId.get(node.row.parent_id);
     if (parent === undefined) {
-      throw new Error(`Household category ${node.row.id} has a missing parent.`);
+      throw new Error(i18n.t("household:errors.categoryMissingParent", { id: node.row.id }));
     }
     if (parent.row.kind !== node.row.kind) {
-      throw new Error(`Household category ${node.row.id} has a parent with a different kind.`);
+      throw new Error(i18n.t("household:errors.categoryParentKind", { id: node.row.id }));
     }
     parent.children.push(node);
   }
@@ -73,7 +74,7 @@ export function householdCategoryTree(
   };
   const tree = roots.sort((left, right) => left.row.sort_order - right.row.sort_order).map(mapNode);
   if (visited !== rows.length) {
-    throw new Error("The household category response contains a cycle.");
+    throw new Error(i18n.t("household:errors.categoryCycle"));
   }
   return tree;
 }
@@ -178,9 +179,11 @@ export function mapHouseholdRules(
     merchantName:
       row.merchant_id === null
         ? `${row.provider}: ${row.normalized}`
-        : (merchantNames.get(row.merchant_id) ?? "Unknown household merchant"),
+        : (merchantNames.get(row.merchant_id) ?? i18n.t("household:unknownMerchant")),
     categoryPath:
-      row.category_id === null ? null : (categoryPaths.get(row.category_id) ?? "Archived category"),
+      row.category_id === null
+        ? null
+        : (categoryPaths.get(row.category_id) ?? i18n.t("household:archivedCategory")),
     treatment: row.treatment ?? "unclassified",
     version: row.version,
     state: row.state,
@@ -203,19 +206,22 @@ export function mapReviewTransaction(
       ? null
       : classification.allocations.length > 0
         ? classification.allocations
-            .map(({ category_id }) => categoryPaths.get(category_id) ?? "Archived category")
+            .map(
+              ({ category_id }) =>
+                categoryPaths.get(category_id) ?? i18n.t("household:archivedCategory"),
+            )
             .join(" + ")
         : classification.treatment === "transfer"
-          ? "Own-account transfer"
+          ? i18n.t("household:reviewCategoryLabel.transfer")
           : classification.treatment === "excluded"
-            ? "Excluded"
+            ? i18n.t("household:reviewCategoryLabel.excluded")
             : classification.treatment === "unclassified"
-              ? "Unclassified"
+              ? i18n.t("household:reviewCategoryLabel.unclassified")
               : null;
   return {
     id: row.transaction_id,
     date: row.ts.slice(0, 10),
-    description: row.description ?? row.counterparty ?? "Bank transaction",
+    description: row.description ?? row.counterparty ?? i18n.t("household:bankTransaction"),
     merchant: merchant?.name ?? row.counterparty,
     amount: row.amount,
     currency: row.currency,
@@ -272,8 +278,8 @@ export function mapHouseholdTransactionDetail(
   });
   return {
     transaction,
-    accountLabel: account?.name ?? "Unknown account",
-    entityLabel: account?.entity_name ?? "Unknown household member",
+    accountLabel: account?.name ?? i18n.t("household:unknownAccount"),
+    entityLabel: account?.entity_name ?? i18n.t("household:unknownMember"),
     provider: row.provider,
     sourceCounterparty: row.counterparty,
     merchantId: classification?.merchant_id ?? null,

@@ -8,6 +8,7 @@ import CssBaseline from "@mui/material/CssBaseline";
 import { ThemeProvider } from "@mui/material/styles";
 import { useTranslation } from "react-i18next";
 
+import { AskSignOutGuardProvider } from "./ask-penge/signOutGuard";
 import { NotificationsProvider } from "./components/Notifications";
 import { DisplayCurrencyProvider } from "./displayCurrency";
 import { LanguageSettingProvider } from "./i18n/languageSetting";
@@ -41,9 +42,12 @@ function App(): React.JSX.Element {
         <NotificationsProvider>
           <LanguageSettingProvider>
             <DisplayCurrencyProvider>
-              {/* Remount on a language switch so every label, number and date
-                  format is rebuilt for the new locale. */}
-              <RouterProvider key={i18n.resolvedLanguage} router={router} />
+              <AskSignOutGuardProvider>
+                {/* Remount on a language switch so every label, number and date
+                    format is rebuilt for the new locale. State that must survive
+                    the switch lives in the providers above. */}
+                <RouterProvider key={i18n.resolvedLanguage} router={router} />
+              </AskSignOutGuardProvider>
             </DisplayCurrencyProvider>
           </LanguageSettingProvider>
         </NotificationsProvider>

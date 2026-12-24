@@ -6,6 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { AskPengeLivePage } from "../src/ask-penge/AskPengeLivePage";
+import { AskSignOutGuardProvider } from "../src/ask-penge/signOutGuard";
 import {
   AskChatClientError,
   SseDataParser,
@@ -1185,6 +1186,63 @@ describe("Ask Penge live page", () => {
     await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
     expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it("keeps a failed sign-out blocking after the page remounts for a language switch", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(statusResponse())
+      .mockRejectedValueOnce(new TypeError("synthetic unlink failure"))
+      .mockResolvedValueOnce(statusResponse());
+    const page = (key: string): React.JSX.Element => (
+      <AskSignOutGuardProvider>
+        <AskPengeLivePage key={key} configuredBaseUrl="/chat" fetchFn={asFetch(fetchMock)} />
+      </AskSignOutGuardProvider>
+    );
+    const view = render(page("en"));
+
+    await screen.findByText(READY_NOTICE);
+    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await screen.findByText("Signing out did not finish, so asking is paused.");
+
+    view.rerender(page("de"));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    expect(
+      screen.getByText("Signing out did not finish, so asking is paused."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry sign-out" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Sign out" })).toBeInTheDocument();
+    await userEvent.type(screen.getByRole("textbox", { name: "Ask Penge" }), "Synthetic question");
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+  });
+
+  it("follows a sign-out still in flight when the page remounts for a language switch", async () => {
+    let resolveUnlink!: (response: Response) => void;
+    const pendingUnlink = new Promise<Response>((resolve) => {
+      resolveUnlink = resolve;
+    });
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(statusResponse())
+      .mockReturnValueOnce(pendingUnlink)
+      .mockResolvedValueOnce(statusResponse({ state: "not-linked", login: null }));
+    const page = (key: string): React.JSX.Element => (
+      <AskSignOutGuardProvider>
+        <AskPengeLivePage key={key} configuredBaseUrl="/chat" fetchFn={asFetch(fetchMock)} />
+      </AskSignOutGuardProvider>
+    );
+    const view = render(page("en"));
+
+    await screen.findByText(READY_NOTICE);
+    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    view.rerender(page("de"));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await userEvent.type(screen.getByRole("textbox", { name: "Ask Penge" }), "Synthetic question");
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+
+    resolveUnlink(jsonResponse({ status: "unlinked" }));
+    expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
   it("does not refresh status from a stream error while unlinking is pending", async () => {

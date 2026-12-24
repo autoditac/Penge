@@ -58,6 +58,9 @@ We chose **i18next** (`i18next` 27.2.16, `react-i18next` 18.0.4,
   the browser.
 - Settings offers Automatic, Deutsch and English. Switching remounts the routed
   tree so every label, chart and formatter is rebuilt for the new language.
+  State that must survive the switch lives in providers above the router, for
+  example Ask Penge's sign-out guard, so a failed or pending sign-out keeps
+  asking paused.
 - `src/i18n/format.ts` gives cached `Intl` formatters: `en-DK` for English (as
   before) and `de-DE` for German. Calendar dates in running text stay ISO in
   English and use `29.04.2026` in German. Chart time axes use ECharts' bundled

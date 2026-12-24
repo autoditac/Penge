@@ -330,6 +330,8 @@ The WebUI is available in English and German
   English. **Settings → Language** can pin Deutsch or English for this browser
   (`localStorage` key `penge-webui-language`); **Automatic** removes the pin
   and names the language it resolves to. `<html lang>` follows the choice.
+  Switching remounts the routed pages; state that must survive it, such as Ask
+  Penge's sign-out guard, lives in providers above the router.
 - **Texts**: `src/i18n/` holds the i18next setup and one file per area
   namespace (`common`, `shell`, `overview`, `performance`, `household`,
   `imports`, `connections`, `ask`, `planning`) under `locales/en` and

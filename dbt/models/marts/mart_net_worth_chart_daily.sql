@@ -60,7 +60,7 @@ priced_instruments as (
 
 -- One component per priced instrument, and one per account for every other
 -- non-cash position (`instrument_id` null).
-components as (
+raw_components as (
     select
         pos.account_id,
         pos.account_currency,
@@ -74,6 +74,40 @@ components as (
         pos.account_currency,
         pi.instrument_id,
         pos.as_of
+),
+
+account_components as (
+    select distinct
+        rc.account_id,
+        rc.account_currency,
+        rc.instrument_id
+    from raw_components as rc
+),
+
+account_dates as (
+    select distinct
+        pos.account_id,
+        pos.as_of
+    from positions as pos
+),
+
+-- Zero-fill components missing on part of an account's spine (for example
+-- across a PFA manual-to-imported handover where one side has price history)
+-- so every component shares the account's report anchors.
+components as (
+    select
+        ac.account_id,
+        ac.account_currency,
+        ac.instrument_id,
+        ad.as_of,
+        coalesce(rc.statement_value, 0::numeric(20, 4)) as statement_value
+    from account_components as ac
+    inner join account_dates as ad on ac.account_id = ad.account_id
+    left join raw_components as rc
+        on
+            ac.account_id = rc.account_id
+            and ac.instrument_id is not distinct from rc.instrument_id
+            and ad.as_of = rc.as_of
 ),
 
 report_dates as (
@@ -224,9 +258,8 @@ deltas as (
         v.account_id,
         v.as_of,
         sum(v.chart_value - v.statement_value) as delta_acct_ccy,
-        bool_or(
-            round(v.chart_value, 4) <> round(v.statement_value, 4)
-        ) as is_estimated
+        round(sum(v.chart_value), 4)
+        <> round(sum(v.statement_value), 4) as is_estimated
     from valued as v
     group by v.account_id, v.as_of
 ),

@@ -478,6 +478,149 @@ def test_pfa_manual_cash_balance_handover_bridges_smoothly(engine: Engine, _trun
     assert cash_rows[date(2026, 1, 3)]["is_estimated"] is False
 
 
+def test_pfa_handover_with_priced_imported_fund_interpolates_smoothly(
+    engine: Engine, _truncate: None
+) -> None:
+    """PFA handover still smooths even when the imported fund has a price row."""
+    record_cash_balance(
+        engine,
+        BalanceEntry(
+            entity="Synthetic",
+            account_name="PFA Livrente 55-443-322",
+            currency="DKK",
+            as_of=date(2026, 1, 1),
+            balance=Decimal("1000"),
+        ),
+    )
+
+    with engine.begin() as conn:
+        owner = conn.scalar(text("select id from entity where name = 'Synthetic'"))
+        assert owner is not None
+        imported_id = conn.scalar(
+            text(
+                "insert into account (entity_id, provider, external_id, name, kind, currency) "
+                "values (:owner, 'pfa', '55443322:livrente:1', "
+                "'PFA Livrente 55443322', 'livrente', 'DKK') returning id"
+            ),
+            {"owner": owner},
+        )
+        imported_inst = conn.scalar(
+            text(
+                "insert into instrument (name, kind, currency, ticker) "
+                "values ('PFA Priced Fund', 'fund', 'DKK', 'PFA:PRODUCT:LIVRENTE') "
+                "returning id"
+            )
+        )
+        assert imported_id is not None
+        assert imported_inst is not None
+
+    _insert_fx(engine, as_of=date(2026, 1, 1), quote_ccy="DKK", rate=Decimal("7.5"))
+    _insert_snapshot(
+        engine,
+        account_id=str(imported_id),
+        instrument_id=str(imported_inst),
+        as_of=date(2026, 1, 5),
+        market_value=Decimal("1400"),
+    )
+    # Even a single stale price row makes the imported fund a priced component.
+    _insert_price(
+        engine,
+        instrument_id=str(imported_inst),
+        as_of=date(2025, 6, 1),
+        close=Decimal("100"),
+        currency="DKK",
+    )
+
+    _build_chart_mart()
+
+    rows = _fetch_account_chart(engine, str(imported_id))
+    assert rows[date(2026, 1, 1)]["balance_acct_ccy"] == Decimal("1000.0000")
+    assert rows[date(2026, 1, 1)]["is_estimated"] is False
+    assert rows[date(2026, 1, 3)]["balance_acct_ccy"] == Decimal("1200.0000")
+    assert rows[date(2026, 1, 3)]["statement_balance_acct_ccy"] == Decimal("1000.0000")
+    assert rows[date(2026, 1, 3)]["is_estimated"] is True
+    assert rows[date(2026, 1, 5)]["balance_acct_ccy"] == Decimal("1400.0000")
+    assert rows[date(2026, 1, 5)]["is_estimated"] is False
+
+
+def test_offsetting_component_moves_are_not_marked_estimated(
+    engine: Engine, _truncate: None
+) -> None:
+    """Two priced components moving equally in opposite directions leave the account unchanged."""
+    entity_id = str(uuid.uuid4())
+    depot_id = str(uuid.uuid4())
+    inst_a = str(uuid.uuid4())
+    inst_b = str(uuid.uuid4())
+
+    with engine.begin() as conn:
+        conn.execute(
+            text("insert into entity (id, name, kind) values (:id, 'Synthetic', 'person')"),
+            {"id": entity_id},
+        )
+        conn.execute(
+            text(
+                "insert into account (id, entity_id, provider, external_id, name, kind, currency) "
+                "values (:id, :entity_id, 'nordnet', 'offset-1', "
+                "'Offset Depot', 'aktiedepot', 'DKK')"
+            ),
+            {"id": depot_id, "entity_id": entity_id},
+        )
+        conn.execute(
+            text(
+                "insert into instrument (id, name, kind, currency) values "
+                "(:a, 'Fund A', 'security', 'DKK'), "
+                "(:b, 'Fund B', 'security', 'DKK')"
+            ),
+            {"a": inst_a, "b": inst_b},
+        )
+
+    _insert_fx(engine, as_of=date(2026, 1, 1), quote_ccy="DKK", rate=Decimal("7.5"))
+    # Total is 300 on both Jan 1 and Jan 5, and 150 + 150 = 300 at the midpoint Jan 3.
+    _insert_snapshot(
+        engine,
+        account_id=depot_id,
+        instrument_id=inst_a,
+        as_of=date(2026, 1, 1),
+        market_value=Decimal("100"),
+    )
+    _insert_snapshot(
+        engine,
+        account_id=depot_id,
+        instrument_id=inst_b,
+        as_of=date(2026, 1, 1),
+        market_value=Decimal("200"),
+    )
+    _insert_snapshot(
+        engine,
+        account_id=depot_id,
+        instrument_id=inst_a,
+        as_of=date(2026, 1, 5),
+        market_value=Decimal("200"),
+    )
+    _insert_snapshot(
+        engine,
+        account_id=depot_id,
+        instrument_id=inst_b,
+        as_of=date(2026, 1, 5),
+        market_value=Decimal("100"),
+    )
+    # Give both instruments a stale price row so they become separate components.
+    _insert_price(
+        engine, instrument_id=inst_a, as_of=date(2025, 6, 1), close=Decimal("10"), currency="DKK"
+    )
+    _insert_price(
+        engine, instrument_id=inst_b, as_of=date(2025, 6, 1), close=Decimal("10"), currency="DKK"
+    )
+
+    _build_chart_mart()
+
+    rows = _fetch_account_chart(engine, depot_id)
+    mid = rows[date(2026, 1, 3)]
+    assert mid["balance_acct_ccy"] == Decimal("300.0000")
+    assert mid["statement_balance_acct_ccy"] == Decimal("300.0000")
+    assert mid["is_estimated"] is False
+
+
 def test_api_data_queries_chart_valuation_and_completeness(
     engine: Engine, _truncate: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:

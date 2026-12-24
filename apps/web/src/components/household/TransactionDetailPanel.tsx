@@ -25,11 +25,12 @@ import type {
 import type { HouseholdAuditResponse } from "../../api/schemas";
 import type { TransactionSplitDraft } from "../../household/types";
 import {
+  formatExactSourceAmount,
   formatHouseholdSourceAmount,
   isHouseholdClassificationCurrency,
 } from "../../household/money";
 import { displayHouseholdTimestamp } from "../../household/display";
-import { displayIsoDate } from "../../i18n/format";
+import { displayIsoDate, formatExactDecimal } from "../../i18n/format";
 import { CategoryPicker } from "./CategoryPicker";
 import { SplitEditor } from "./SplitEditor";
 import { Pill } from "../primitives";
@@ -266,7 +267,7 @@ function SourceFacts({
       <Box component="dd">
         <strong>{formatHouseholdSourceAmount(transaction.amount, transaction.currency)}</strong>
         <Typography component="span" color="text.secondary" sx={{ ml: 1 }}>
-          {transaction.amount} {transaction.currency}
+          {formatExactSourceAmount(transaction.amount, transaction.currency)}
         </Typography>
       </Box>
       <Box component="dt">{t("detail.facts.account")}</Box>
@@ -653,7 +654,10 @@ function PaymentDetails({
                 {t("payments.unmatchedTitle")}
               </Typography>
               <Typography color="text.secondary">
-                {t("payments.unmatchedHint", { amount: bankAmount, currency: bankCurrency })}
+                {t("payments.unmatchedHint", {
+                  amount: formatExactDecimal(bankAmount),
+                  currency: bankCurrency,
+                })}
               </Typography>
             </Box>
             <Stack spacing={1}>
@@ -687,7 +691,7 @@ function PaymentDetails({
                         <Typography component="span" color="text.secondary" variant="caption">
                           {t("payments.caption", {
                             kind: eventKindLabel(payment.eventKind),
-                            amount: payment.originalAmount,
+                            amount: formatExactDecimal(payment.originalAmount),
                             currency: payment.originalCurrency,
                             date: displayIsoDate(payment.originalDate),
                             revision: payment.revision,
@@ -721,7 +725,10 @@ function PaymentDetails({
               <>
                 {!validAmounts || !conserved ? (
                   <Alert severity="warning">
-                    {t("payments.amountsInvalid", { amount: bankAmount, currency: bankCurrency })}
+                    {t("payments.amountsInvalid", {
+                      amount: formatExactDecimal(bankAmount),
+                      currency: bankCurrency,
+                    })}
                   </Alert>
                 ) : null}
                 <FormControlLabel
@@ -792,7 +799,7 @@ function PaymentDetailFacts({
         {t("payments.facts.providerAmount")}
       </Box>
       <Box component="dd" sx={{ m: 0 }}>
-        {payment.originalAmount} {payment.originalCurrency}
+        {formatExactSourceAmount(payment.originalAmount, payment.originalCurrency)}
       </Box>
       <Box component="dt" sx={{ color: "text.secondary" }}>
         {t("payments.facts.providerDate")}
@@ -804,7 +811,7 @@ function PaymentDetailFacts({
         {t("payments.facts.bankAmount")}
       </Box>
       <Box component="dd" sx={{ m: 0 }}>
-        {payment.bankAmount} {bankCurrency}
+        {formatExactSourceAmount(payment.bankAmount, bankCurrency)}
       </Box>
     </Box>
   );

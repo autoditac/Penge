@@ -1129,6 +1129,88 @@ describe("German household UI", () => {
     expect(onBulkAssign).toHaveBeenCalledWith(["bank-tx-1"], housingId);
   });
 
+  it("shows exact bank and provider amounts with German separators", async () => {
+    await i18n.changeLanguage("de");
+    const detail: HouseholdTransactionDetail = {
+      transaction: {
+        id: "bank-tx-1",
+        date: "2026-04-03",
+        description: "Synthetic card payment 1",
+        merchant: "Example Market",
+        amount: "-1042.30",
+        currency: "EUR",
+        categoryLabel: "Housing",
+        reviewState: "classified",
+        assignmentReason: "Manually corrected after review",
+        manuallyAssigned: true,
+      },
+      accountLabel: "Synthetic checking",
+      entityLabel: "Member one",
+      provider: "synthetic-bank",
+      sourceCounterparty: "EXAMPLE MARKET 004",
+      merchantId: "merchant-market",
+      identityConfirmed: true,
+      treatment: "expense",
+      classificationRevision: 3,
+      provenance: "manual",
+      ruleId: null,
+      explanation: "Manually corrected after review.",
+      sourceChanged: false,
+      detailChanged: false,
+      splits: [{ id: "allocation-1", categoryId: "housing", amount: "-1042.30" }],
+      paymentDetails: [
+        {
+          id: "detail-1",
+          revision: 5,
+          status: "approved",
+          merchant: "Example Market",
+          reference: "ORDER-42",
+          eventKind: "unknown",
+          originalAmount: "1050.5",
+          originalCurrency: "USD",
+          originalDate: "2026-04-03",
+          bankAmount: "-1042.30",
+        },
+      ],
+    };
+
+    renderWithTheme(
+      <TransactionDetailPanel
+        detail={detail}
+        audit={[]}
+        auditLoading={false}
+        categories={syntheticCategories}
+        merchants={syntheticMerchants}
+        saving={false}
+        onManageMerchants={vi.fn()}
+        onClose={vi.fn()}
+        onSaveCorrection={vi.fn()}
+        onSaveSplits={vi.fn()}
+        onUndoOverride={vi.fn()}
+        onDisableRule={vi.fn()}
+        unmatchedPaymentDetails={[
+          {
+            id: "detail-2",
+            revision: 1,
+            eventKind: "purchase",
+            merchant: "Synthetic Market",
+            reference: "receipt-2",
+            originalAmount: "-2050.25",
+            originalCurrency: "USD",
+            originalDate: "2026-04-03",
+          },
+        ]}
+        onApprovePaymentDetails={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("1.050,5 USD")).toBeInTheDocument();
+    expect(screen.getAllByText("-1.042,30 EUR")).toHaveLength(2);
+    expect(screen.getByText(/-2\.050,25 USD/)).toBeInTheDocument();
+    expect(screen.getByText(/Bankbetrag von -1\.042,30 EUR/)).toBeInTheDocument();
+    expect(screen.queryByText(/1042\.30|1050\.5|2050\.25/)).not.toBeInTheDocument();
+  });
+
   it("pluralises the historical preview and translates rule outcomes", async () => {
     await i18n.changeLanguage("de");
     const candidate = {

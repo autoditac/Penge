@@ -154,6 +154,7 @@ function createIdleTransport(onStart?: (request: AskRequest) => void): AskTransp
 }
 
 const QUESTION = "Synthetic question";
+const READY_NOTICE = "Each question is answered on its own; the conversation is not saved.";
 
 function composer(): HTMLElement {
   return screen.getByRole("textbox", { name: "Ask Penge" });
@@ -177,20 +178,114 @@ async function startInjectedStream(): Promise<void> {
 }
 
 describe("AskPengePage", () => {
-  it.each([true, false])(
-    "labels the exact model as experimental when availability is %s",
-    (modelAvailable) => {
-      render(
-        <AskPengePage
-          authState="linked"
-          modelAvailable={modelAvailable}
-          transport={createImmediateTransport([])}
-        />,
+  it("renders only the chat, without an empty-state panel, suggestions, or model and account branding", async () => {
+    const assertChatOnly = (): void => {
+      expect(screen.getAllByRole("heading").map((heading) => heading.textContent)).toEqual([
+        "Ask Penge",
+      ]);
+      expect(screen.queryByRole("list")).not.toBeInTheDocument();
+      expect(document.body).not.toHaveTextContent(
+        /copilot|fusion|hydrafusion|github|linked as|signed in locally|EUR \+ DKK/i,
       );
+    };
+    const { rerender } = render(
+      <AskPengePage authState="not-linked" modelAvailable transport={createIdleTransport()} />,
+    );
 
-      expect(screen.getByText("Copilot Fusion (experimental · hydrafusion)")).toBeVisible();
-    },
-  );
+    assertChatOnly();
+    expect(screen.getByText("Sign in to start asking.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sign in" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sign out" })).not.toBeInTheDocument();
+
+    const onLinkGitHub = vi.fn();
+    const onUnlinkGitHub = vi.fn();
+    rerender(
+      <AskPengePage
+        authState="linked"
+        modelAvailable
+        transport={createIdleTransport()}
+        onLinkGitHub={onLinkGitHub}
+        onUnlinkGitHub={onUnlinkGitHub}
+      />,
+    );
+
+    assertChatOnly();
+    expect(screen.getByText(READY_NOTICE)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sign in" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(onUnlinkGitHub).toHaveBeenCalledOnce();
+    expect(onLinkGitHub).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["Ask Penge is not set up here.", { serviceState: "not-configured" }, null],
+    ["Connecting…", { serviceState: "loading", authState: "not-linked" }, null],
+    [
+      "Ask Penge could not be reached.",
+      { serviceState: "error", authState: "not-linked" },
+      "Retry",
+    ],
+    [
+      "Synthetic status failure.",
+      { serviceState: "error", serviceError: "Synthetic status failure." },
+      "Retry",
+    ],
+    [
+      "Ask Penge is turned off on the server.",
+      { featureEnabled: false, authState: "not-linked" },
+      null,
+    ],
+    [
+      "Sign-in is not set up on the server.",
+      { authState: "not-configured", modelAvailable: false },
+      null,
+    ],
+    ["Sign in to start asking.", { authState: "not-linked", modelAvailable: false }, "Sign in"],
+    ["Your sign-in expired.", { authState: "expired" }, "Sign in again"],
+    [
+      "Sign in with gh auth login, then retry.",
+      { authMode: "local", authState: "not-linked" },
+      "Retry",
+    ],
+    [
+      "Your sign-in expired. Sign in with gh auth login, then retry.",
+      { authMode: "local", authState: "expired" },
+      "Retry",
+    ],
+    ["Ask Penge is unavailable right now.", { modelAvailable: false }, "Retry"],
+    [READY_NOTICE, {}, null],
+  ] as const)("shows %j under the composer", async (notice, overrides, action) => {
+    const onLinkGitHub = vi.fn();
+    const onRetryStatus = vi.fn();
+    render(
+      <AskPengePage
+        transport={createIdleTransport()}
+        authState="linked"
+        modelAvailable
+        featureEnabled
+        serviceState="ready"
+        onLinkGitHub={onLinkGitHub}
+        onRetryStatus={onRetryStatus}
+        {...overrides}
+      />,
+    );
+
+    const status = screen.getByText(notice);
+    expect(status).toHaveAttribute("role", "status");
+    expect(status).toHaveAttribute("aria-live", "polite");
+    expect(within(status).queryByRole("button")).not.toBeInTheDocument();
+    const line = status.parentElement as HTMLElement;
+    expect(line).toBe(composer().closest("form")?.lastElementChild);
+    if (action === null) {
+      expect(within(line).queryByRole("button")).not.toBeInTheDocument();
+      return;
+    }
+    await userEvent.click(within(line).getByRole("button", { name: action }));
+    const [expected, other] =
+      action === "Retry" ? [onRetryStatus, onLinkGitHub] : [onLinkGitHub, onRetryStatus];
+    expect(expected).toHaveBeenCalledOnce();
+    expect(other).not.toHaveBeenCalled();
+  });
 
   it("does not restore linked status from a stale refresh after unlinking", async () => {
     let resolveStaleStatus!: (response: Response) => void;
@@ -243,20 +338,21 @@ describe("AskPengePage", () => {
     });
 
     render(<AskPengeLivePage configuredBaseUrl="/chat" fetchFn={fetchFn} />);
-    await screen.findByText(/linked as @synthetic-user/i);
+    await screen.findByText(READY_NOTICE);
     await askQuestion(userEvent.setup());
-    await screen.findByText("GitHub session expired");
+    await screen.findByText("Sign-in expired");
     await waitFor(() => expect(statusCalls).toBe(2));
 
-    await userEvent.setup().click(screen.getByRole("button", { name: "Unlink GitHub account" }));
-    await screen.findByRole("button", { name: "Link GitHub account" });
+    await userEvent.setup().click(screen.getByRole("button", { name: "Sign out" }));
+    await screen.findByRole("button", { name: "Sign in" });
     await act(async () => {
       resolveStaleStatus(Response.json(linkedStatus));
       await staleStatus;
     });
 
-    expect(screen.queryByRole("button", { name: "Unlink GitHub account" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Link GitHub account" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sign out" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    expect(screen.getByText("Sign in to start asking.")).toBeInTheDocument();
   });
 
   it("shows the question as its own turn, clears the composer and streams the answer", () => {
@@ -520,16 +616,17 @@ describe("AskPengePage", () => {
     expect(composer()).toHaveFocus();
   });
 
-  it("moves keyboard focus to the composer after a suggestion or Retry starts a new turn", async () => {
+  it("moves keyboard focus to the composer after Retry starts a new turn", async () => {
     const { unmount } = render(
       <AskPengePage authState="linked" modelAvailable transport={createIdleTransport()} />,
     );
     const user = userEvent.setup();
-    const [suggestion] = within(
-      screen.getByRole("list", { name: "Suggested questions" }),
-    ).getAllByRole("button");
-    act(() => suggestion?.focus());
+    await askQuestion(user);
+    await user.click(screen.getByRole("button", { name: "Stop" }));
+    const retryWhileIdle = await screen.findByRole("button", { name: "Retry" });
+    act(() => retryWhileIdle.focus());
     await user.keyboard("{Enter}");
+    // The retried answer keeps streaming, so the enabled Stop button takes focus.
     expect(await screen.findByRole("button", { name: "Stop" })).toHaveFocus();
     unmount();
 
@@ -738,9 +835,8 @@ describe("AskPengePage", () => {
     expect(screen.queryByRole("list", { name: "Conversation transcript" })).not.toBeInTheDocument();
     expect(screen.queryByText(QUESTION)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "New chat" })).not.toBeInTheDocument();
-    expect(
-      screen.getByRole("heading", { name: "Ask about your household finances" }),
-    ).toBeVisible();
+    expect(screen.queryByRole("list")).not.toBeInTheDocument();
+    expect(composer()).toHaveFocus();
 
     await askQuestion(user, "Another question");
     expect(starts).toBe(2);
@@ -854,7 +950,7 @@ describe("AskPengePage", () => {
     );
 
     await startInjectedStream();
-    expect(await screen.findByText("GitHub session expired")).toBeInTheDocument();
+    expect(await screen.findByText("Sign-in expired")).toBeInTheDocument();
     expect(onAuthExpired).toHaveBeenCalledOnce();
   });
 
@@ -955,36 +1051,10 @@ describe("AskPengePage", () => {
 
     await startInjectedStream();
     await waitFor(() =>
-      expect(screen.getByText("Exact Copilot Fusion model is unavailable")).toBeInTheDocument(),
+      expect(screen.getByText("Ask Penge is unavailable right now")).toBeInTheDocument(),
     );
     expect(screen.getByText("Synthetic model-unavailable detail.")).toBeInTheDocument();
     expect(screen.getByRole("log", { name: "Answer updates" })).toHaveTextContent(/^$/);
-  });
-
-  it("labels EUR and DKK as supported currencies, not as evidence", async () => {
-    render(
-      <AskPengePage
-        authState="linked"
-        modelAvailable
-        transport={createImmediateTransport([
-          {
-            ...envelope(0),
-            type: "error",
-            id: "missing-fx",
-            code: "missing_fx",
-            message: "Synthetic FX evidence is missing.",
-            retryable: true,
-          },
-        ])}
-      />,
-    );
-
-    expect(screen.getByText("EUR + DKK supported")).toBeInTheDocument();
-    expect(screen.queryByText("EUR + DKK evidence")).not.toBeInTheDocument();
-    await startInjectedStream();
-    expect(await screen.findByText("EUR/DKK FX evidence is missing")).toBeInTheDocument();
-    expect(screen.getByText("EUR + DKK supported")).toBeInTheDocument();
-    expect(screen.queryByText("EUR + DKK evidence")).not.toBeInTheDocument();
   });
 
   it("rejects unknown protocol versions and extra event fields", () => {
@@ -1040,36 +1110,6 @@ describe("AskPengePage", () => {
     expect(await screen.findByText("Unsupported answer stream")).toBeInTheDocument();
     await waitFor(() => expect(unsubscribed).toBe(true));
     expect(stopped).toBe(true);
-  });
-
-  it("offers suggested questions that send immediately when asking is available", async () => {
-    const requests: string[] = [];
-    render(
-      <AskPengePage
-        authState="linked"
-        modelAvailable
-        transport={createIdleTransport((request) => requests.push(request.question))}
-      />,
-    );
-    const suggestions = within(screen.getByRole("list", { name: "Suggested questions" }));
-    const [first] = suggestions.getAllByRole("button");
-
-    await userEvent.click(first as HTMLElement);
-
-    expect(requests).toEqual([first?.textContent]);
-    expect(screen.queryByRole("list", { name: "Suggested questions" })).not.toBeInTheDocument();
-    expect(screen.getAllByText(first?.textContent ?? "")).toHaveLength(1);
-  });
-
-  it("keeps suggestions disabled and explains why when asking is unavailable", () => {
-    render(<AskPengePage />);
-
-    const suggestions = within(screen.getByRole("list", { name: "Suggested questions" }));
-    for (const button of suggestions.getAllByRole("button")) {
-      expect(button).toBeDisabled();
-    }
-    expect(screen.getByText(/No request has been sent/i)).toBeInTheDocument();
-    expect(screen.queryByRole("list", { name: "Conversation transcript" })).not.toBeInTheDocument();
   });
 
   it("renders typed assumptions and limits next to a finished answer", async () => {
@@ -1153,7 +1193,7 @@ describe("AskPengePage", () => {
   });
 
   it.each([
-    ["auth_expired", "GitHub session expired"],
+    ["auth_expired", "Sign-in expired"],
     ["rate_limit", "Chat limit reached"],
     ["data_missing", "Required source data is missing"],
     ["missing_fx", "EUR/DKK FX evidence is missing"],
@@ -1438,8 +1478,8 @@ describe("AskPengePage", () => {
 
     expect(start).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "GitHub linking unavailable" })).toBeDisabled();
-    expect(screen.getByText("EUR + DKK supported")).toBeInTheDocument();
+    expect(screen.getByText("Sign-in is not set up on the server.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Sign (in|out)/ })).not.toBeInTheDocument();
     expect(screen.queryByText("EUR + DKK evidence")).not.toBeInTheDocument();
     expect(screen.queryByText(/DKK 1\.42M/)).not.toBeInTheDocument();
   });

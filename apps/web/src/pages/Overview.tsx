@@ -1,6 +1,6 @@
 /** Overview: net-worth trend, tracked accounts, allocation. */
 
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
 import { alpha } from "@mui/material/styles";
@@ -29,15 +29,7 @@ import {
   TableScroll,
 } from "../components/primitives";
 import type { SegmentedOption } from "../components/primitives";
-import {
-  formatCompact,
-  formatMoney,
-  formatShare,
-  formatSignedMoney,
-  isoDate,
-  isoDaysAgo,
-  parseDecimal,
-} from "../money";
+import { formatCompact, formatMoney, formatShare, formatSignedMoney, parseDecimal } from "../money";
 import type { Currency } from "../money";
 import {
   kindGroupAllocationSlices,
@@ -48,12 +40,14 @@ import {
 } from "../overviewGroups";
 import type { OverviewKindGroup } from "../overviewGroups";
 import { useThemeMode } from "../theme";
+import { displayFont, uiFont } from "../theme/muiTheme";
 import { paletteTokens } from "../theme/tokens";
 import type { ColorTokens } from "../theme/tokens";
 import { describeTimeframe, presetTimeframe, timeframeToday } from "../timeframe";
 import type { Timeframe, TimeframePreset } from "../timeframe";
 import {
   accountBalanceSnapshots,
+  accountGroupTotal,
   allocationData,
   allocationSlices,
   latestNetWorth,
@@ -63,6 +57,7 @@ import {
 import type {
   AccountBalanceSnapshot,
   AccountDisplayMode,
+  AccountGroupTotal,
   ColoredAllocationDatum,
 } from "../transforms";
 
@@ -94,6 +89,11 @@ const calendarDateFormat = new Intl.DateTimeFormat("en-DK", {
   dateStyle: "medium",
   timeZone: "UTC",
 });
+// ECharts places time-axis ticks at local midnight, so tick labels use the
+// viewer's timezone (unlike calendar dates from the API).
+const axisMonthFormat = new Intl.DateTimeFormat("en-DK", { month: "short" });
+const axisDayFormat = new Intl.DateTimeFormat("en-DK", { day: "numeric", month: "short" });
+const dayMs = 86_400_000;
 const netWorthAxisFormats: Record<Currency, Intl.NumberFormat> = {
   EUR: new Intl.NumberFormat("en-DK", {
     style: "currency",
@@ -119,42 +119,70 @@ function formatCalendarDate(value: string): string {
   return calendarDateFormat.format(new Date(`${value}T00:00:00Z`));
 }
 
+/** The complete run of observations the window's change is measured over:
+ * everything after the latest day without the selected conversion. */
+function comparisonSeries(
+  points: readonly NetWorthTotalPoint[],
+  currency: Currency,
+): ReturnType<typeof netWorthSeries> {
+  const lastIncomplete = points.findLastIndex(
+    (point) => convertedBalance(point, currency) === null,
+  );
+  return netWorthSeries(points.slice(lastIncomplete + 1), currency);
+}
+
+function prefersReducedMotion(): boolean {
+  return typeof window !== "undefined" && "matchMedia" in window
+    ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    : false;
+}
+
 export function OverviewPage(): React.JSX.Element {
+  // One timeframe for the page: the trend and the account changes always
+  // describe the same period. Allocation stays a current snapshot.
+  const [timeframe, setTimeframe] = useState<Timeframe>(() =>
+    presetTimeframe("last-3-months", timeframeToday()),
+  );
   return (
     <>
-      <PageHeader title="Overview" />
-      <NetWorthSection />
-      <AccountsSection />
+      <Box
+        sx={{
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "flex-end",
+          justifyContent: "space-between",
+          columnGap: 2,
+          rowGap: 1.5,
+          minWidth: 0,
+        }}
+      >
+        <PageHeader title="Overview" />
+        <TimeframeSelector
+          value={timeframe}
+          presets={overviewPresets}
+          onChange={setTimeframe}
+          ariaLabel="Overview timeframe"
+        />
+      </Box>
+      <NetWorthSection timeframe={timeframe} />
+      <AccountsSection timeframe={timeframe} />
       <AllocationSection />
     </>
   );
 }
 
-const netWorthPresets: readonly TimeframePreset[] = [
+const overviewPresets: readonly TimeframePreset[] = [
   "last-3-months",
   "this-month",
   "last-month",
   "this-year",
 ];
 
-function NetWorthSection(): React.JSX.Element {
+function NetWorthSection({ timeframe }: { readonly timeframe: Timeframe }): React.JSX.Element {
   const currency = useDisplayCurrency();
-  const [timeframe, setTimeframe] = useState<Timeframe>(() =>
-    presetTimeframe("last-3-months", timeframeToday()),
-  );
 
   return (
-    <Panel
-      title="Household net worth"
-      actions={
-        <TimeframeSelector
-          value={timeframe}
-          presets={netWorthPresets}
-          onChange={setTimeframe}
-          ariaLabel="Net worth timeframe"
-        />
-      }
-    >
+    <Panel title="Household net worth">
       <NetWorthBody timeframe={timeframe} currency={currency} />
     </Panel>
   );
@@ -202,7 +230,7 @@ function NetWorthBody({
       <NetWorthSummary points={points} currency={currency} />
       <EChart
         option={option}
-        height={200}
+        height={232}
         ariaLabel={`Household net worth in ${currency}, ${describeTimeframe(timeframe)}`}
       />
     </Stack>
@@ -214,24 +242,92 @@ export function buildNetWorthOption(
   tokens: ColorTokens,
   currency: Currency,
 ): EChartOption {
+  const line = tokens.chart[0];
+  const comparison = comparisonSeries(points, currency);
+  // The dashed baseline is where the summary's change is measured from.
+  const baseline = comparison.length >= 2 ? comparison[0] : undefined;
+  const latest = points.at(-1);
+  const latestValue = latest === undefined ? null : convertedBalance(latest, currency);
+  const ring = { color: line, borderColor: tokens.background, borderWidth: 2 };
+  const first = points[0];
+  const spanDays =
+    first === undefined || latest === undefined
+      ? 0
+      : (Date.parse(latest.as_of) - Date.parse(first.as_of)) / dayMs;
+  // Long windows read by month, short ones by week; never a tick per few days.
+  const byMonth = spanDays > 45;
+
   return {
-    color: [tokens.chart[0]],
-    tooltip: { trigger: "axis", confine: true },
-    grid: { left: 72, right: 16, top: 12, bottom: 28 },
+    animation: !prefersReducedMotion(),
+    animationDuration: 700,
+    animationEasing: "cubicOut",
+    color: [line],
+    textStyle: { fontFamily: uiFont },
+    tooltip: {
+      trigger: "axis",
+      confine: true,
+      backgroundColor: tokens.backgroundRaised,
+      borderColor: tokens.border,
+      borderWidth: 1,
+      padding: [6, 10],
+      textStyle: { color: tokens.text, fontSize: 12, fontFamily: uiFont },
+      extraCssText: "box-shadow: none; border-radius: 3px;",
+      axisPointer: {
+        type: "line",
+        lineStyle: { color: tokens.textMuted, width: 1, type: "dashed" },
+      },
+      // Only the net-worth line; the endpoint dot is decoration.
+      formatter: (params) => {
+        const item = (Array.isArray(params) ? params : [params]).find(
+          (entry) => entry.seriesIndex === 0,
+        );
+        if (item === undefined || !Array.isArray(item.value)) {
+          return "";
+        }
+        const [date, value] = item.value;
+        const amount = typeof value === "number" ? value : null;
+        return [
+          `<div style="color:${tokens.textMuted}">${formatCalendarDate(String(date))}</div>`,
+          `<div style="font-variant-numeric:tabular-nums;font-weight:500">`,
+          `${formatMoney(amount, currency)}</div>`,
+        ].join("");
+      },
+    },
+    grid: { left: 0, right: 10, top: 14, bottom: 26 },
     xAxis: {
       type: "time",
       min: "dataMin",
       max: "dataMax",
-      axisLabel: { color: tokens.textMuted, hideOverlap: true },
+      minInterval: (byMonth ? 28 : 7) * dayMs,
+      axisLine: { lineStyle: { color: tokens.border } },
+      axisTick: { show: false },
+      axisLabel: {
+        color: tokens.textMuted,
+        fontSize: 11,
+        hideOverlap: true,
+        showMinLabel: false,
+        showMaxLabel: false,
+        formatter: (value: number) => (byMonth ? axisMonthFormat : axisDayFormat).format(value),
+      },
+      splitLine: { show: false },
     },
     yAxis: {
       type: "value",
       scale: true,
+      splitNumber: 3,
+      axisLine: { show: false },
+      axisTick: { show: false },
+      // Labels sit inside the plot, just above their gridline.
       axisLabel: {
+        inside: true,
+        margin: 0,
+        verticalAlign: "bottom",
+        padding: [0, 0, 4, 0],
         color: tokens.textMuted,
+        fontSize: 11,
         formatter: (value: number) => netWorthAxisFormats[currency].format(value),
       },
-      splitLine: { lineStyle: { color: tokens.border, opacity: 0.55 } },
+      splitLine: { lineStyle: { color: tokens.border } },
     },
     series: [
       {
@@ -241,7 +337,8 @@ export function buildNetWorthOption(
         connectNulls: false,
         markPoint: {
           symbol: "circle",
-          symbolSize: 8,
+          symbolSize: 7,
+          itemStyle: ring,
           label: { show: false },
           data: points.flatMap((point, index) => {
             const value = convertedBalance(point, currency);
@@ -254,12 +351,48 @@ export function buildNetWorthOption(
               : [];
           }),
         },
-        lineStyle: { width: 2 },
-        data: points.map((point) => [point.as_of, convertedBalance(point, currency)]),
-        tooltip: {
-          valueFormatter: (value) => formatMoney(parseDecimal(String(value)), currency),
+        ...(baseline === undefined
+          ? {}
+          : {
+              markLine: {
+                silent: true,
+                symbol: "none",
+                label: { show: false },
+                lineStyle: { color: tokens.textMuted, width: 1, type: [2, 4], opacity: 0.7 },
+                data: [{ yAxis: baseline[1] }],
+              },
+            }),
+        lineStyle: { width: 1.75, color: line },
+        areaStyle: {
+          color: {
+            type: "linear",
+            x: 0,
+            y: 0,
+            x2: 0,
+            y2: 1,
+            colorStops: [
+              { offset: 0, color: alpha(line, 0.22) },
+              { offset: 1, color: alpha(line, 0) },
+            ],
+          },
         },
+        data: points.map((point) => [point.as_of, convertedBalance(point, currency)]),
       },
+      ...(latest === undefined || latestValue === null
+        ? []
+        : [
+            {
+              name: "Latest",
+              type: "line" as const,
+              silent: true,
+              showSymbol: true,
+              symbol: "circle",
+              symbolSize: 9,
+              itemStyle: ring,
+              z: 3,
+              data: [[latest.as_of, latestValue]],
+            },
+          ]),
     ],
   };
 }
@@ -273,10 +406,7 @@ export function NetWorthSummary({
 }): React.JSX.Element {
   const latest = latestNetWorth(points);
   const balance = latest === null ? null : convertedBalance(latest, currency);
-  const lastIncomplete = points.findLastIndex(
-    (point) => convertedBalance(point, currency) === null,
-  );
-  const series = netWorthSeries(points.slice(lastIncomplete + 1), currency);
+  const series = comparisonSeries(points, currency);
   const change = balance === null || series.length < 2 ? null : periodChange(series);
   const since = series[0]?.[0] ?? null;
 
@@ -290,11 +420,12 @@ export function NetWorthSummary({
           component="dd"
           sx={{
             m: 0,
-            fontSize: { xs: "1.625rem", sm: "1.875rem", xl: "2rem" },
-            fontWeight: 600,
-            letterSpacing: "-0.02em",
-            lineHeight: 1.15,
-            fontVariantNumeric: "tabular-nums",
+            fontFamily: displayFont,
+            fontSize: { xs: "2.25rem", sm: "2.75rem" },
+            fontWeight: 400,
+            letterSpacing: "-0.015em",
+            lineHeight: 1.1,
+            fontVariantNumeric: "lining-nums tabular-nums",
           }}
         >
           {formatMoney(balance, currency)}
@@ -309,7 +440,7 @@ export function NetWorthSummary({
               component="span"
               sx={{
                 color: change < 0 ? "warning.main" : "success.main",
-                fontWeight: 600,
+                fontWeight: 500,
                 fontVariantNumeric: "tabular-nums",
               }}
             >
@@ -403,18 +534,21 @@ export function AllocationDonut({
 }): React.JSX.Element {
   const total = slices.reduce((sum, slice) => sum + slice.value, 0);
   const option: EChartOption = {
+    animation: !prefersReducedMotion(),
+    animationDuration: 700,
+    animationEasing: "cubicOut",
     tooltip: { trigger: "item" },
     series: [
       {
         name: dimensionLabels[dimension],
         type: "pie",
-        radius: ["66%", "86%"],
+        radius: ["74%", "86%"],
         center: ["50%", "50%"],
         // Gaps come from padAngle rather than a thick border, and minAngle
         // keeps sub-2 % slices visible without rounding them into blobs.
-        padAngle: 1.5,
+        padAngle: 2,
         minAngle: 3,
-        itemStyle: { borderRadius: 2, borderWidth: 0 },
+        itemStyle: { borderRadius: 3, borderWidth: 0 },
         label: { show: false },
         labelLine: { show: false },
         emphasis: { scale: true, scaleSize: 4 },
@@ -429,10 +563,10 @@ export function AllocationDonut({
 
   return (
     <Stack useFlexGap spacing={1.5} sx={{ mt: 1 }}>
-      <Box sx={{ position: "relative", width: 156, height: 156, mx: "auto" }}>
+      <Box sx={{ position: "relative", width: 184, height: 184, mx: "auto" }}>
         <EChart
           option={option}
-          height={156}
+          height={184}
           ariaLabel={`Allocation by ${dimensionLabels[dimension]} (${currency})`}
         />
         <Box
@@ -447,10 +581,25 @@ export function AllocationDonut({
             pointerEvents: "none",
           }}
         >
-          <Typography sx={{ fontWeight: 600, fontSize: "1.125rem", lineHeight: 1.1 }}>
+          <Typography
+            sx={{
+              fontFamily: displayFont,
+              fontSize: "1.5rem",
+              fontWeight: 400,
+              lineHeight: 1.1,
+              fontVariantNumeric: "lining-nums",
+            }}
+          >
             {formatCompact(total)}
           </Typography>
-          <Typography sx={{ color: "text.secondary", fontSize: "0.75rem" }}>
+          <Typography
+            sx={{
+              color: "text.secondary",
+              fontSize: "0.6875rem",
+              letterSpacing: "0.08em",
+              mt: 0.25,
+            }}
+          >
             {currency} TOTAL
           </Typography>
         </Box>
@@ -485,9 +634,9 @@ export function AllocationDonut({
                       data-testid="allocation-swatch"
                       data-color={slice.color}
                       sx={{
-                        width: 10,
-                        height: 10,
-                        borderRadius: "3px",
+                        width: 9,
+                        height: 9,
+                        borderRadius: "50%",
                         flexShrink: 0,
                         backgroundColor: slice.color,
                       }}
@@ -506,9 +655,14 @@ export function AllocationDonut({
   );
 }
 
-function AccountsSection(): React.JSX.Element {
-  const params = useMemo(() => ({ since: isoDaysAgo(400), until: isoDate(new Date()) }), []);
-  const overview = useAccountOverview(params);
+function AccountsSection({ timeframe }: { readonly timeframe: Timeframe }): React.JSX.Element {
+  // Each balance is the last one in the period; its change is measured from
+  // the balance on the period's first day, like the net-worth change above.
+  const overview = useAccountOverview({
+    since: timeframe.since,
+    until: timeframe.until,
+    compare_to: timeframe.since,
+  });
 
   if (overview.isPending) {
     return <LoadingState label="accounts" />;
@@ -528,7 +682,21 @@ function AccountsSection(): React.JSX.Element {
     return <EmptyState label="accounts" />;
   }
 
-  return <AccountOverview accounts={overview.data.accounts} snapshots={overview.data.snapshots} />;
+  const period = {
+    balance:
+      timeframe.until === timeframeToday()
+        ? "Balance"
+        : `Balance on ${formatCalendarDate(timeframe.until)}`,
+    change: `Change since ${formatCalendarDate(timeframe.since)}`,
+  };
+  return (
+    <AccountOverview
+      accounts={overview.data.accounts}
+      snapshots={overview.data.snapshots}
+      balanceLabel={period.balance}
+      changeLabel={period.change}
+    />
+  );
 }
 
 // Older builds stored "EUR" for converted balances; anything but "account"
@@ -547,6 +715,9 @@ function readAccountDisplayMode(): AccountDisplayMode {
 type AccountOverviewProps = {
   readonly accounts: readonly AccountSummary[];
   readonly snapshots: readonly AccountOverviewSnapshot[];
+  /** Column labels naming the period the snapshots were requested for. */
+  readonly balanceLabel?: string;
+  readonly changeLabel?: string;
 };
 
 function supportedCurrency(value: string): Currency | null {
@@ -607,13 +778,9 @@ function DeltaValue({
   readonly snapshot: AccountBalanceSnapshot | undefined;
   readonly currencyCode: string;
 }): React.JSX.Element {
-  if (snapshot?.monthDelta === null || snapshot === undefined) {
+  if (snapshot?.change === null || snapshot === undefined) {
     return (
-      <Box
-        component="span"
-        aria-label="Monthly change unavailable"
-        sx={{ color: "text.secondary" }}
-      >
+      <Box component="span" aria-label="Change unavailable" sx={{ color: "text.secondary" }}>
         —
       </Box>
     );
@@ -622,25 +789,25 @@ function DeltaValue({
   const currency = supportedCurrency(currencyCode);
   const value =
     currency === null
-      ? `${snapshot.monthDelta >= 0 ? "+" : ""}${formatCompact(snapshot.monthDelta)} ${currencyCode}`
-      : formatSignedMoney(snapshot.monthDelta, currency);
+      ? `${snapshot.change >= 0 ? "+" : ""}${formatCompact(snapshot.change)} ${currencyCode}`
+      : formatSignedMoney(snapshot.change, currency);
   const direction =
-    snapshot.monthDelta > 0 ? "Increased" : snapshot.monthDelta < 0 ? "Decreased" : "Unchanged";
+    snapshot.change > 0 ? "Increased" : snapshot.change < 0 ? "Decreased" : "Unchanged";
 
   return (
     <Box
       component="span"
-      aria-label={`${direction} by ${value} since ${snapshot.comparisonAsOf ?? "last month"}`}
-      title={`Compared with ${snapshot.comparisonAsOf ?? "last month"}`}
+      aria-label={`${direction} by ${value} since ${snapshot.comparisonAsOf ?? "the comparison day"}`}
+      title={`Compared with ${snapshot.comparisonAsOf ?? "the comparison day"}`}
       sx={{
         color:
-          snapshot.monthDelta > 0
+          snapshot.change > 0
             ? "success.main"
-            : snapshot.monthDelta < 0
+            : snapshot.change < 0
               ? "error.main"
               : "text.secondary",
         fontVariantNumeric: "tabular-nums",
-        fontWeight: 600,
+        fontWeight: 500,
       }}
     >
       {value}
@@ -650,6 +817,81 @@ function DeltaValue({
 
 // Shared by the column header and every row so balances align in one column.
 const accountRowColumns = "1fr auto 1.25rem";
+
+/** A group's summed balance and change, always in the display currency
+ * because a sum cannot mix account currencies. */
+function GroupTotal({
+  label,
+  changeLabel,
+  total,
+  currency,
+}: {
+  readonly label: string;
+  readonly changeLabel: string;
+  readonly total: AccountGroupTotal;
+  readonly currency: Currency;
+}): React.JSX.Element {
+  const delta = total.change;
+  return (
+    <Box
+      component="p"
+      data-testid="account-group-total"
+      sx={{
+        m: 0,
+        display: "flex",
+        flexWrap: "wrap",
+        justifyContent: "flex-end",
+        alignItems: "baseline",
+        columnGap: 1,
+        textAlign: "right",
+        fontVariantNumeric: "tabular-nums",
+      }}
+    >
+      <Box component="span" sx={visuallyHidden}>
+        {label} total:{" "}
+      </Box>
+      <Box component="span" sx={{ fontSize: "0.9375rem", fontWeight: 500 }}>
+        {total.balance === null ? (
+          <>
+            <span aria-hidden="true">—</span>
+            <Box component="span" sx={visuallyHidden}>
+              unavailable
+            </Box>
+          </>
+        ) : (
+          formatMoney(total.balance, currency)
+        )}
+      </Box>
+      <Box component="span" sx={visuallyHidden}>
+        , {changeLabel.toLowerCase()}:{" "}
+      </Box>
+      <Box
+        component="span"
+        sx={{
+          fontSize: "0.8125rem",
+          fontWeight: 500,
+          color:
+            delta === null || delta === 0
+              ? "text.secondary"
+              : delta > 0
+                ? "success.main"
+                : "error.main",
+        }}
+      >
+        {delta === null ? (
+          <>
+            <span aria-hidden="true">—</span>
+            <Box component="span" sx={visuallyHidden}>
+              unavailable
+            </Box>
+          </>
+        ) : (
+          formatSignedMoney(delta, currency)
+        )}
+      </Box>
+    </Box>
+  );
+}
 
 const ellipsis = {
   display: "block",
@@ -661,6 +903,8 @@ const ellipsis = {
 export function AccountOverview({
   accounts,
   snapshots: accountSnapshots,
+  balanceLabel = "Balance",
+  changeLabel = "1-month change",
 }: AccountOverviewProps): React.JSX.Element {
   const displayCurrency = useDisplayCurrency();
   const { theme } = useThemeMode();
@@ -670,9 +914,18 @@ export function AccountOverview({
     () => accountBalanceSnapshots(accountSnapshots, mode, displayCurrency),
     [accountSnapshots, mode, displayCurrency],
   );
-  const orderedAccounts = useMemo(() => sortAccountsByKindGroup(accounts), [accounts]);
-  // A faint wash of the group's donut colour; dark mode needs a touch more to register.
-  const tintOpacity = theme === "dark" ? 0.08 : 0.07;
+  const groups = useMemo(() => {
+    const byGroup = new Map<OverviewKindGroup, AccountSummary[]>();
+    for (const account of sortAccountsByKindGroup(accounts)) {
+      const group = overviewKindGroup(account.reporting_kind);
+      byGroup.set(group, [...(byGroup.get(group) ?? []), account]);
+    }
+    return [...byGroup];
+  }, [accounts]);
+  const headingId = useId();
+  // Each group reads as one soft wash of its donut colour, fading out before
+  // the balances; dark mode needs a touch more colour to register.
+  const [washStart, washMid] = theme === "dark" ? [0.17, 0.07] : [0.13, 0.05];
   const modeOptions: readonly SegmentedOption<AccountDisplayMode>[] = [
     { value: "display", label: displayCurrency },
     { value: "account", label: "Account currency" },
@@ -717,38 +970,102 @@ export function AccountOverview({
           borderBottom: "1px solid",
           borderColor: "divider",
           color: "text.secondary",
-          fontSize: "0.78rem",
-          fontWeight: 600,
-          letterSpacing: "0.05em",
+          fontSize: "0.72rem",
+          fontWeight: 500,
+          letterSpacing: "0.08em",
           textTransform: "uppercase",
         }}
       >
         <span>Account</span>
         <Box component="span" sx={{ textAlign: "right" }}>
-          Balance · 1-month change
+          {balanceLabel} · {changeLabel}
         </Box>
       </Box>
-      <Box
-        component="ul"
-        // Explicit role: Safari drops list semantics once list-style is removed.
-        role="list"
-        aria-label="Tracked accounts"
-        sx={{ listStyle: "none", m: 0, p: 0 }}
-      >
-        {orderedAccounts.map((account) => {
-          const group = overviewKindGroup(account.reporting_kind);
+      <Stack spacing={2.25} sx={{ mt: 1.5 }}>
+        {groups.map(([group, groupAccounts]) => {
+          const color = overviewKindGroupColor(group, paletteTokens[theme].chart);
+          const id = `${headingId}-${group}`;
           return (
-            <AccountRow
-              key={account.account_id}
-              account={account}
-              group={group}
-              tint={alpha(overviewKindGroupColor(group, paletteTokens[theme].chart), tintOpacity)}
-              currencyCode={mode === "account" ? account.currency : displayCurrency}
-              snapshot={snapshots.get(account.account_id)}
-            />
+            <Box key={group} data-kind-group={group}>
+              <Box
+                sx={{
+                  display: "grid",
+                  gridTemplateColumns: accountRowColumns,
+                  columnGap: 1.5,
+                  alignItems: "baseline",
+                  mb: 0.75,
+                  px: 1,
+                }}
+              >
+                <Box
+                  component="h3"
+                  id={id}
+                  sx={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 1,
+                    m: 0,
+                    minWidth: 0,
+                    fontFamily: displayFont,
+                    fontSize: "1.0625rem",
+                    fontWeight: 400,
+                    lineHeight: 1.3,
+                  }}
+                >
+                  <Box
+                    component="span"
+                    aria-hidden="true"
+                    data-testid="account-group-swatch"
+                    data-color={color}
+                    sx={{
+                      width: 9,
+                      height: 9,
+                      borderRadius: "50%",
+                      flexShrink: 0,
+                      bgcolor: color,
+                    }}
+                  />
+                  {overviewKindGroupLabel(group)}
+                </Box>
+                <GroupTotal
+                  label={overviewKindGroupLabel(group)}
+                  changeLabel={changeLabel}
+                  total={accountGroupTotal(
+                    groupAccounts.map((account) => account.account_id),
+                    accountSnapshots,
+                    displayCurrency,
+                  )}
+                  currency={displayCurrency}
+                />
+              </Box>
+              <Box
+                component="ul"
+                // Explicit role: Safari drops list semantics once list-style is removed.
+                role="list"
+                aria-labelledby={id}
+                sx={{
+                  listStyle: "none",
+                  m: 0,
+                  p: 0,
+                  borderRadius: "3px",
+                  background: `linear-gradient(90deg, ${alpha(color, washStart)} 0%, ${alpha(color, washMid)} 42%, ${alpha(color, 0)} 100%)`,
+                }}
+              >
+                {groupAccounts.map((account) => (
+                  <AccountRow
+                    key={account.account_id}
+                    account={account}
+                    group={group}
+                    ruleColor={alpha(color, 0.2)}
+                    currencyCode={mode === "account" ? account.currency : displayCurrency}
+                    snapshot={snapshots.get(account.account_id)}
+                  />
+                ))}
+              </Box>
+            </Box>
           );
         })}
-      </Box>
+      </Stack>
     </Panel>
   );
 }
@@ -758,13 +1075,13 @@ export function AccountOverview({
 function AccountRow({
   account,
   group,
-  tint,
+  ruleColor,
   currencyCode,
   snapshot,
 }: {
   readonly account: AccountSummary;
   readonly group: OverviewKindGroup;
-  readonly tint: string;
+  readonly ruleColor: string;
   readonly currencyCode: string;
   readonly snapshot: AccountBalanceSnapshot | undefined;
 }): React.JSX.Element {
@@ -777,9 +1094,8 @@ function AccountRow({
       component="li"
       data-kind-group={group}
       sx={{
-        bgcolor: tint,
         borderBottom: "1px solid",
-        borderColor: "divider",
+        borderColor: ruleColor,
         "&:last-of-type": { border: 0 },
       }}
     >
@@ -808,10 +1124,7 @@ function AccountRow({
           }}
         >
           <Box component="span" sx={{ minWidth: 0 }}>
-            <Box component="span" sx={visuallyHidden}>
-              {overviewKindGroupLabel(group)}:{" "}
-            </Box>
-            <Box component="span" title={account.name} sx={{ ...ellipsis, fontWeight: 600 }}>
+            <Box component="span" title={account.name} sx={{ ...ellipsis, fontWeight: 500 }}>
               {account.name}
             </Box>
             <Box
@@ -826,7 +1139,7 @@ function AccountRow({
             <Box
               component="span"
               title={snapshot ? `Balance as of ${snapshot.asOf}` : undefined}
-              sx={{ display: "block", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}
+              sx={{ display: "block", fontWeight: 500, fontVariantNumeric: "tabular-nums" }}
             >
               {balanceLabel(snapshot, currencyCode)}
             </Box>

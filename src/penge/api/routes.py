@@ -272,16 +272,34 @@ def accounts() -> list[AccountSummary]:
     return [_account_summary(row) for row in data.fetch_accounts()]
 
 
+_CompareToParam = Annotated[
+    date | None,
+    Query(
+        description=(
+            "Compare each latest balance with the last balance on or before this day "
+            "(within since..until). Default: one calendar month before each latest balance."
+        )
+    ),
+]
+
+
 @router.get("/accounts/overview", response_model=AccountOverviewResponse)
 def account_overview(
     since: _SinceParam = None,
     until: _UntilParam = None,
+    compare_to: _CompareToParam = None,
 ) -> AccountOverviewResponse:
     """Accounts and their balance snapshots from one consistent database view."""
     resolved_since, resolved_until = _window(since, until)
+    if compare_to is not None and not resolved_since <= compare_to <= resolved_until:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="compare_to must fall within since..until",
+        )
     accounts_rows, snapshot_rows = data.fetch_account_overview(
         since=resolved_since,
         until=resolved_until,
+        compare_to=compare_to,
     )
     return AccountOverviewResponse(
         accounts=[_account_summary(row) for row in accounts_rows],

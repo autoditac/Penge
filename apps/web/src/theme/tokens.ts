@@ -43,9 +43,9 @@ const dark: ColorTokens = {
 };
 
 const light: ColorTokens = {
-  background: "#f4f4f2",
+  background: "#fafaf8",
   backgroundRaised: "#ffffff",
-  backgroundInset: "#eeeeeb",
+  backgroundInset: "#f1f1ee",
   border: "rgba(0, 0, 0, 0.12)",
   text: "#191919",
   textMuted: "#5c5c5a",

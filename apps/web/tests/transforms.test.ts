@@ -9,6 +9,7 @@ import type {
 import { liquidKinds } from "../src/config/targets";
 import {
   accountBalanceSnapshots,
+  accountGroupTotal,
   allocationData,
   allocationSlices,
   allocationDrift,
@@ -333,7 +334,7 @@ describe("accountBalanceSnapshots", () => {
       asOf: "2026-03-31",
       balance: 150,
       comparisonAsOf: "2026-02-27",
-      monthDelta: 50,
+      change: 50,
     });
   });
 
@@ -346,7 +347,7 @@ describe("accountBalanceSnapshots", () => {
       "account",
       "EUR",
     );
-    expect(clamped.get("a1")?.monthDelta).toBe(10);
+    expect(clamped.get("a1")?.change).toBe(10);
     expect(clamped.get("a1")?.comparisonAsOf).toBe("2026-02-28");
 
     const unavailable = accountBalanceSnapshots(
@@ -357,7 +358,7 @@ describe("accountBalanceSnapshots", () => {
       "account",
       "EUR",
     );
-    expect(unavailable.get("a2")?.monthDelta).toBeNull();
+    expect(unavailable.get("a2")?.change).toBeNull();
     expect(unavailable.get("a2")?.comparisonAsOf).toBeNull();
   });
 
@@ -370,7 +371,7 @@ describe("accountBalanceSnapshots", () => {
       { ...netWorthPoint("a2", "2026-03-31", null), balance_acct_ccy: "900" },
     ].map((point) => ({ ...point, account_currency: "DKK" }));
     const converted = accountBalanceSnapshots(accountOverviewSnapshots(history), "display", "EUR");
-    expect(converted.get("a1")).toMatchObject({ balance: 110, monthDelta: null });
+    expect(converted.get("a1")).toMatchObject({ balance: 110, change: null });
     expect(converted.has("a2")).toBe(false);
     expect(
       accountBalanceSnapshots(accountOverviewSnapshots(history), "account", "EUR").get("a2")
@@ -385,8 +386,67 @@ describe("accountBalanceSnapshots", () => {
       { ...netWorthPoint("a2", "2026-03-31", "50"), balance_dkk: null },
     ]);
     const dkk = accountBalanceSnapshots(snapshots, "display", "DKK");
-    expect(dkk.get("a1")).toMatchObject({ balance: 820, monthDelta: 74 });
+    expect(dkk.get("a1")).toMatchObject({ balance: 820, change: 74 });
     expect(dkk.has("a2")).toBe(false);
+  });
+});
+
+describe("accountGroupTotal", () => {
+  const history = [
+    { ...netWorthPoint("a1", "2026-02-27", "100"), balance_dkk: "746" },
+    { ...netWorthPoint("a1", "2026-03-31", "110"), balance_dkk: "820" },
+    { ...netWorthPoint("a2", "2026-02-27", "20"), balance_dkk: "149" },
+    { ...netWorthPoint("a2", "2026-03-31", "25"), balance_dkk: "186" },
+  ];
+
+  it("sums balances and one-month changes in the requested currency", () => {
+    const snapshots = accountOverviewSnapshots(history);
+    expect(accountGroupTotal(["a1", "a2"], snapshots, "EUR")).toEqual({
+      balance: 135,
+      change: 15,
+    });
+    expect(accountGroupTotal(["a1", "a2"], snapshots, "DKK")).toEqual({
+      balance: 1006,
+      change: 111,
+    });
+  });
+
+  it("stays unknown rather than partial when any member lacks data", () => {
+    const unconverted = accountOverviewSnapshots([
+      ...history,
+      { ...netWorthPoint("a3", "2026-02-27", "5"), balance_dkk: "37" },
+      { ...netWorthPoint("a3", "2026-03-31", null), balance_acct_ccy: "40", balance_dkk: "40" },
+    ]);
+    expect(accountGroupTotal(["a1", "a3"], unconverted, "EUR")).toEqual({
+      balance: null,
+      change: null,
+    });
+
+    const newAccount = accountOverviewSnapshots([
+      ...history,
+      netWorthPoint("a4", "2026-03-31", "7"),
+    ]);
+    expect(accountGroupTotal(["a1", "a4"], newAccount, "EUR")).toEqual({
+      balance: 117,
+      change: null,
+    });
+
+    expect(accountGroupTotal(["a1", "missing"], newAccount, "EUR")).toEqual({
+      balance: null,
+      change: null,
+    });
+  });
+
+  it("counts an unconverted native zero as zero", () => {
+    const snapshots = accountOverviewSnapshots([
+      ...history,
+      netWorthPoint("a5", "2026-02-27", "0"),
+      { ...netWorthPoint("a5", "2026-03-31", null), balance_acct_ccy: "0" },
+    ]);
+    expect(accountGroupTotal(["a1", "a5"], snapshots, "EUR")).toEqual({
+      balance: 110,
+      change: 10,
+    });
   });
 });
 

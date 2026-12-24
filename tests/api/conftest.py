@@ -390,7 +390,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
     monkeypatch.setattr(
         data,
         "fetch_account_overview",
-        lambda *, since, until: (
+        lambda *, since, until, compare_to=None: (
             synthetic_account_rows(),
             synthetic_account_overview_snapshots(),
         ),

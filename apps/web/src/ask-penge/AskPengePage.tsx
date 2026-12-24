@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
-import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Link from "@mui/material/Link";
@@ -7,7 +6,6 @@ import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 
 import { LineIcon } from "../components/LineIcon";
-import type { Tone } from "../components/primitives";
 import { Composer, isKeyboardFocus } from "./Composer";
 import { AssistantTurn, UserMessage, turnStatusAnnouncement } from "./TurnView";
 import type { AskStreamEvent, AskTransport, AskTransportSession } from "./contract";
@@ -31,8 +29,6 @@ type AskPengePageProps = {
   readonly transport?: AskTransport;
   readonly authMode?: AuthMode;
   readonly authState?: AuthState;
-  readonly githubLogin?: string | null;
-  readonly modelId?: string;
   readonly modelAvailable?: boolean;
   readonly featureEnabled?: boolean;
   readonly serviceState?: ServiceState;
@@ -40,6 +36,8 @@ type AskPengePageProps = {
   readonly onLinkGitHub?: () => void;
   readonly onUnlinkGitHub?: () => void;
   readonly onRetryStatus?: () => void;
+  /** Names what the service-error Retry action repeats; defaults to "Retry". */
+  readonly retryLabel?: string;
   readonly onAuthExpired?: () => void;
   readonly onModelUnavailable?: () => void;
 };
@@ -47,27 +45,83 @@ type AskPengePageProps = {
 const ANSWER_BUFFER_MS = 120;
 const FOLLOW_THRESHOLD_PX = 160;
 
-const SUGGESTIONS = [
-  "Which balances and tax-check items need a fresh review before the next quarter?",
-  "How fresh is each connected source, and where is coverage missing?",
-  "Where do our net worth and cashflow stand in EUR and DKK today?",
-  "Which risks in our retirement plan matter most?",
-] as const;
-
-const toneColor: Record<Tone, string> = {
-  good: "success.main",
-  watch: "warning.main",
-  critical: "error.main",
-  info: "text.secondary",
-  neutral: "text.secondary",
+type ChatNotice = {
+  readonly text: string;
+  readonly action?: { readonly label: string; readonly onClick: () => void };
 };
+
+/** One quiet line under the composer that says why asking is blocked, with
+ * the single action that unblocks it. The chat is the whole page, so service
+ * and sign-in states never get their own panels. */
+function chatNotice({
+  authMode,
+  authState,
+  featureEnabled,
+  modelAvailable,
+  serviceState,
+  serviceError,
+  onLinkGitHub,
+  onRetryStatus,
+  retryLabel,
+}: {
+  readonly authMode: AuthMode;
+  readonly authState: AuthState;
+  readonly featureEnabled: boolean;
+  readonly modelAvailable: boolean;
+  readonly serviceState: ServiceState;
+  readonly serviceError: string | null;
+  readonly onLinkGitHub: (() => void) | undefined;
+  readonly onRetryStatus: (() => void) | undefined;
+  readonly retryLabel: string;
+}): ChatNotice {
+  const retry = onRetryStatus ? { label: "Retry", onClick: onRetryStatus } : undefined;
+  const withAction = (text: string, action: ChatNotice["action"]): ChatNotice =>
+    action === undefined ? { text } : { text, action };
+
+  switch (serviceState) {
+    case "not-configured":
+      return { text: "Ask Penge is not set up here." };
+    case "loading":
+      return { text: "Connecting…" };
+    case "error":
+      return withAction(
+        serviceError ?? "Ask Penge could not be reached.",
+        onRetryStatus ? { label: retryLabel, onClick: onRetryStatus } : undefined,
+      );
+    case "ready":
+      break;
+  }
+  if (!featureEnabled) {
+    return { text: "Ask Penge is turned off on the server." };
+  }
+  if (authState === "not-configured") {
+    return { text: "Sign-in is not set up on the server." };
+  }
+  if (authState !== "linked") {
+    const expired = authState === "expired";
+    if (authMode === "local") {
+      return withAction(
+        `${expired ? "Your sign-in expired. " : ""}Sign in with gh auth login, then retry.`,
+        retry,
+      );
+    }
+    return withAction(
+      expired ? "Your sign-in expired." : "Sign in to start asking.",
+      onLinkGitHub
+        ? { label: expired ? "Sign in again" : "Sign in", onClick: onLinkGitHub }
+        : undefined,
+    );
+  }
+  if (!modelAvailable) {
+    return withAction("Ask Penge is unavailable right now.", retry);
+  }
+  return { text: "Each question is answered on its own; the conversation is not saved." };
+}
 
 export function AskPengePage({
   transport,
   authMode = "oauth",
   authState = "not-configured",
-  githubLogin = null,
-  modelId = "hydrafusion",
   modelAvailable = false,
   featureEnabled = transport !== undefined,
   serviceState = transport === undefined ? "not-configured" : "ready",
@@ -75,6 +129,7 @@ export function AskPengePage({
   onLinkGitHub,
   onUnlinkGitHub,
   onRetryStatus,
+  retryLabel = "Retry",
   onAuthExpired,
   onModelUnavailable,
 }: AskPengePageProps): React.JSX.Element {
@@ -352,11 +407,6 @@ export function AskPengePage({
     refocusComposerRef.current = active !== null && isKeyboardFocus(active);
   };
 
-  const askSuggestion = (question: string): void => {
-    rememberKeyboardFocus();
-    ask(question);
-  };
-
   const retry = (question: string): void => {
     rememberKeyboardFocus();
     startSession(question, true);
@@ -375,25 +425,24 @@ export function AskPengePage({
     composerRef.current?.focus();
   };
 
-  const modelLabel = isLocalAuth
-    ? `GitHub Copilot SDK (local · ${modelId})`
-    : "Copilot Fusion (experimental · hydrafusion)";
-  const availability: { readonly tone: Tone; readonly label: string } =
-    serviceState === "loading"
-      ? { tone: "info", label: "Checking Ask Penge status" }
-      : serviceState === "error"
-        ? { tone: "critical", label: "Ask Penge status unavailable" }
-        : serviceState === "ready" && featureEnabled && modelAvailable
-          ? {
-              tone: "good",
-              label: isLocalAuth
-                ? `Copilot SDK ready (${modelId})`
-                : "Exact Copilot Fusion available",
-            }
-          : {
-              tone: "critical",
-              label: isLocalAuth ? "Copilot SDK unavailable" : "Exact Copilot Fusion unavailable",
-            };
+  const notice = chatNotice({
+    authMode,
+    authState,
+    featureEnabled,
+    modelAvailable,
+    serviceState,
+    serviceError,
+    onLinkGitHub,
+    onRetryStatus,
+    retryLabel,
+  });
+  const textAction = {
+    minHeight: "2.25rem",
+    px: 1.25,
+    color: "text.secondary",
+    fontWeight: 500,
+    "&:hover": { color: "text.primary" },
+  } as const;
 
   return (
     <Box
@@ -410,148 +459,38 @@ export function AskPengePage({
     >
       <Box
         component="header"
-        sx={{
-          display: "flex",
-          alignItems: "flex-start",
-          justifyContent: "space-between",
-          flexWrap: "wrap",
-          gap: 1.5,
-        }}
+        sx={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 0.5 }}
       >
-        <Box sx={{ minWidth: 0 }}>
-          <Typography component="h1" variant="h4" sx={{ fontWeight: 600 }}>
-            Ask Penge
-          </Typography>
-          <Stack
-            direction="row"
-            sx={{
-              mt: 0.5,
-              alignItems: "center",
-              flexWrap: "wrap",
-              columnGap: 1.5,
-              rowGap: 0.25,
-              color: "text.secondary",
-              fontSize: "0.8125rem",
-            }}
-          >
-            <Box component="span">{modelLabel}</Box>
-            <Box component="span" sx={{ display: "inline-flex", alignItems: "center", gap: 0.75 }}>
-              <Box
-                component="span"
-                aria-hidden="true"
-                sx={{
-                  width: 8,
-                  height: 8,
-                  borderRadius: "50%",
-                  bgcolor: toneColor[availability.tone],
-                }}
-              />
-              {availability.label}
-            </Box>
-            {authState === "linked" && isLocalAuth ? (
-              <Box component="span">
-                {githubLogin === null
-                  ? "Signed in locally"
-                  : `Signed in locally as @${githubLogin}`}
-              </Box>
-            ) : null}
-            {authState === "linked" && !isLocalAuth ? (
-              <Box component="span">
-                {githubLogin === null ? "GitHub linked" : `Linked as @${githubLogin}`}
-              </Box>
-            ) : null}
-            {authState === "linked" && !isLocalAuth && onUnlinkGitHub ? (
-              <Link
-                component="button"
-                type="button"
-                onClick={onUnlinkGitHub}
-                sx={{ fontSize: "inherit", color: "inherit" }}
-              >
-                Unlink GitHub account
-              </Link>
-            ) : null}
-            <Box component="span">EUR + DKK supported</Box>
-          </Stack>
-        </Box>
+        <Typography component="h1" sx={visuallyHidden}>
+          Ask Penge
+        </Typography>
         {turns.length > 0 ? (
           <Button
-            variant="outlined"
+            variant="text"
             color="inherit"
             size="small"
             startIcon={<LineIcon name="add" />}
             onClick={startNewChat}
-            sx={{ borderColor: "divider", minHeight: "2.25rem" }}
+            sx={textAction}
           >
             New chat
           </Button>
         ) : null}
+        {onUnlinkGitHub ? (
+          <Button
+            variant="text"
+            color="inherit"
+            size="small"
+            onClick={onUnlinkGitHub}
+            sx={textAction}
+          >
+            Sign out
+          </Button>
+        ) : null}
       </Box>
 
-      {serviceState === "loading" ? (
-        <Alert severity="info" variant="outlined" sx={{ borderRadius: "6px" }}>
-          Checking the server-derived GitHub linkage, feature gate, and exact Copilot Fusion
-          availability.
-        </Alert>
-      ) : serviceState === "error" ? (
-        <Alert
-          severity="error"
-          variant="outlined"
-          action={
-            onRetryStatus ? (
-              <Button color="inherit" size="small" onClick={onRetryStatus}>
-                Retry status
-              </Button>
-            ) : undefined
-          }
-          sx={{ borderRadius: "6px" }}
-        >
-          <Box component="strong" sx={{ display: "block" }}>
-            Ask Penge status is unavailable
-          </Box>
-          {serviceError ?? "The trusted chat status could not be loaded. No request will be sent."}
-        </Alert>
-      ) : serviceState === "ready" && !featureEnabled ? (
-        <Alert severity="warning" variant="outlined" sx={{ borderRadius: "6px" }}>
-          <Box component="strong" sx={{ display: "block" }}>
-            Ask Penge is disabled by the service
-          </Box>
-          The backend feature gate is closed. No request will be sent.
-        </Alert>
-      ) : !modelAvailable ? (
-        <Alert severity="warning" variant="outlined" sx={{ borderRadius: "6px" }}>
-          <Box component="strong" sx={{ display: "block" }}>
-            {isLocalAuth
-              ? "Local Copilot SDK model is unavailable"
-              : "Exact Copilot Fusion is unavailable"}
-          </Box>
-          {isLocalAuth ? (
-            <>
-              Configured model <Box component="code">{modelId}</Box> is unavailable or local GitHub
-              Copilot authentication is not ready.
-            </>
-          ) : (
-            <>
-              The exact <Box component="code">hydrafusion</Box> entitlement is unavailable or the
-              chat backend is not configured. Ask Penge will not send a request or substitute
-              another model.
-            </>
-          )}
-        </Alert>
-      ) : null}
-
-      {authState !== "linked" ? (
-        <GitHubStatusCard
-          authMode={authMode}
-          authState={authState}
-          onLink={onLinkGitHub}
-          onUnlink={onUnlinkGitHub}
-        />
-      ) : null}
-
       <Box sx={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
-        {turns.length === 0 ? (
-          <EmptyConversation canAsk={canAsk} onSuggest={askSuggestion} />
-        ) : (
+        {turns.length === 0 ? null : (
           <Stack
             component="ol"
             aria-label="Conversation transcript"
@@ -612,151 +551,29 @@ export function AskPengePage({
           inputRef={composerRef}
           actionRef={composerActionRef}
           note={
-            canAsk
-              ? "Each question is answered on its own; the conversation is not saved."
-              : "Asking stays disabled until identity and exact-model availability are confirmed by the backend."
+            <>
+              {/* Persistent so screen readers hear every availability change;
+                  the action stays outside so it is not read as part of it. */}
+              <Box component="span" role="status" aria-live="polite" aria-atomic="true">
+                {notice.text}
+              </Box>
+              {notice.action ? (
+                <>
+                  {" "}
+                  <Link
+                    component="button"
+                    type="button"
+                    onClick={notice.action.onClick}
+                    sx={{ font: "inherit", verticalAlign: "baseline" }}
+                  >
+                    {notice.action.label}
+                  </Link>
+                </>
+              ) : null}
+            </>
           }
         />
       </Box>
-    </Box>
-  );
-}
-
-function EmptyConversation({
-  canAsk,
-  onSuggest,
-}: {
-  readonly canAsk: boolean;
-  readonly onSuggest: (question: string) => void;
-}): React.JSX.Element {
-  return (
-    <Stack
-      sx={{
-        flex: 1,
-        justifyContent: "center",
-        gap: 2.5,
-        pt: { xs: 2, md: 4 },
-        pb: { xs: 2, md: 12 },
-        minWidth: 0,
-      }}
-    >
-      <Box>
-        <Typography component="h2" sx={{ fontSize: "1.25rem", fontWeight: 600, lineHeight: 1.3 }}>
-          Ask about your household finances
-        </Typography>
-        <Typography sx={{ mt: 0.75, color: "text.secondary", maxWidth: "52ch" }}>
-          Answers come from read-only Penge evidence, with tool progress, source freshness and
-          coverage shown next to every answer.
-        </Typography>
-        {canAsk ? null : (
-          <Typography sx={{ mt: 1.5, color: "text.secondary" }}>
-            No request has been sent. Linkage, exact-model entitlement, and the bounded backend must
-            be available first.
-          </Typography>
-        )}
-      </Box>
-      <Box
-        component="ul"
-        aria-label="Suggested questions"
-        sx={{
-          m: 0,
-          p: 0,
-          listStyle: "none",
-          display: "grid",
-          gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" },
-          gap: 1,
-        }}
-      >
-        {SUGGESTIONS.map((suggestion) => (
-          <li key={suggestion}>
-            <Button
-              variant="outlined"
-              color="inherit"
-              disabled={!canAsk}
-              onClick={() => onSuggest(suggestion)}
-              sx={{
-                width: "100%",
-                height: "100%",
-                minHeight: "2.75rem",
-                justifyContent: "flex-start",
-                textAlign: "left",
-                fontWeight: 500,
-                lineHeight: 1.4,
-                borderColor: "divider",
-                px: 1.5,
-                py: 1,
-              }}
-            >
-              {suggestion}
-            </Button>
-          </li>
-        ))}
-      </Box>
-    </Stack>
-  );
-}
-
-export function GitHubStatusCard({
-  authMode = "oauth",
-  authState,
-  onLink,
-  onUnlink,
-}: {
-  readonly authMode?: AuthMode;
-  readonly authState: AuthState;
-  readonly onLink: (() => void) | undefined;
-  readonly onUnlink: (() => void) | undefined;
-}): React.JSX.Element {
-  const frame = {
-    border: "1px solid",
-    borderColor: "divider",
-    borderRadius: "4px",
-    p: 1.5,
-  } as const;
-
-  if (authMode === "local") {
-    return (
-      <Box sx={frame}>
-        <Stack spacing={0.5}>
-          <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-            Local GitHub Copilot SDK
-          </Typography>
-          <Typography color="text.secondary">
-            Sign in locally with <code>gh auth login</code> or set <code>COPILOT_GITHUB_TOKEN</code>
-            , then refresh status.
-          </Typography>
-        </Stack>
-      </Box>
-    );
-  }
-  return (
-    <Box sx={frame}>
-      <Stack spacing={1}>
-        <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-          GitHub account
-        </Typography>
-        <Typography color="text.secondary">
-          {authState === "expired"
-            ? "This GitHub authorization expired. Reauthenticate before a live bounded session."
-            : authState === "not-configured"
-              ? "GitHub account linking is not configured. No local control can simulate a verified identity."
-              : "Connect your own account before asking for exact Copilot Fusion or Copilot-backed household answers."}
-        </Typography>
-        {onLink ? (
-          <Link component="button" type="button" onClick={onLink} sx={{ textAlign: "left" }}>
-            {authState === "expired" ? "Reauthenticate GitHub account" : "Link GitHub account"}
-          </Link>
-        ) : (
-          <Button variant="outlined" size="small" disabled sx={{ alignSelf: "flex-start" }}>
-            GitHub linking unavailable
-          </Button>
-        )}
-        {authState === "expired" && onUnlink ? (
-          <Link component="button" type="button" onClick={onUnlink} sx={{ textAlign: "left" }}>
-            Unlink GitHub account
-          </Link>
-        ) : null}
-      </Stack>
     </Box>
   );
 }

@@ -239,7 +239,16 @@ export function fetchAccounts(): Promise<readonly AccountSummary[]> {
   return getJson("/accounts", {}, accountsResponseSchema);
 }
 
-export function fetchAccountOverview(params: SeriesParams): Promise<AccountOverviewResponse> {
+export type AccountOverviewParams = {
+  readonly since: string;
+  readonly until: string;
+  /** Compare with the last balance on or before this day (default: one month earlier). */
+  readonly compare_to?: string;
+};
+
+export function fetchAccountOverview(
+  params: AccountOverviewParams,
+): Promise<AccountOverviewResponse> {
   return getJson("/accounts/overview", params, accountOverviewResponseSchema);
 }
 

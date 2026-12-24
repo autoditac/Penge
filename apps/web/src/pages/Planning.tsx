@@ -19,10 +19,22 @@ const questionTone: Record<PlanningQuestion["status"], Tone> = {
   info: "info",
 };
 
+const questionLabel: Record<PlanningQuestion["status"], string> = {
+  ready: "Looks good",
+  watch: "Keep an eye on it",
+  info: "Good to know",
+};
+
 const riskTone: Record<Risk["severity"], Tone> = {
   info: "info",
   warning: "watch",
   critical: "critical",
+};
+
+const riskLabel: Record<Risk["severity"], string> = {
+  info: "Good to know",
+  warning: "Needs attention",
+  critical: "Act now",
 };
 
 export function PlanningPage(): React.JSX.Element {
@@ -32,27 +44,31 @@ export function PlanningPage(): React.JSX.Element {
     <>
       <PageHeader
         title="Planning"
-        description="Deterministic household reporting stays primary; AI explains linked evidence through the MCP planning surface instead of inventing numbers."
-        badge={<Pill tone="info">Synthetic preview — live MCP wiring lands with #210</Pill>}
+        description="Our own reports always come first. The assistant only explains what they show and never makes up numbers."
+        badge={<Pill tone="info">Example data — not our real numbers yet</Pill>}
       />
       <Panel
-        eyebrow="AI assistant boundary"
-        title="MCP-backed planning questions"
-        actions={<Pill tone="good">Copilot SDK compatible</Pill>}
+        eyebrow="Answered from our own numbers"
+        title="Big questions about our future"
+        actions={<Pill tone="good">Works with the assistant</Pill>}
       >
         <Typography color="text.secondary" sx={{ mb: 2 }}>
-          These cards mirror the existing <code>answer_planning_question</code> tool. A future
-          Copilot SDK agent calls the same typed tool and streams explanations, while the UI keeps
-          assumptions, risks, and source links visible.
+          Each card answers one big question about our plan. Later, the assistant will answer the
+          same questions in plain words. We will always see what it assumed, what could go wrong and
+          where the numbers come from.
         </Typography>
         {demoDashboard.planningQuestions.map((question) => (
           <QuestionCard key={question.id} question={question} />
         ))}
       </Panel>
       <Panel
-        eyebrow="Risk register"
-        title="Review before deciding"
-        actions={<Pill tone="watch">{warningCount} active watch items</Pill>}
+        eyebrow="Things that could change our plan"
+        title="Check these before we decide"
+        actions={
+          <Pill tone="watch">
+            {warningCount} {warningCount === 1 ? "needs" : "need"} attention
+          </Pill>
+        }
       >
         <Box sx={{ display: "flex", flexDirection: "column", gap: 1.25 }}>
           {demoDashboard.risks.map((risk) => (
@@ -73,7 +89,7 @@ function QuestionCard({ question }: { readonly question: PlanningQuestion }): Re
         borderColor: "divider",
       }}
     >
-      <Pill tone={questionTone[question.status]}>{question.status}</Pill>
+      <Pill tone={questionTone[question.status]}>{questionLabel[question.status]}</Pill>
       <Typography component="h3" sx={{ fontSize: "1rem", fontWeight: 700, mt: 1, mb: 0.5 }}>
         {question.question}
       </Typography>
@@ -81,7 +97,7 @@ function QuestionCard({ question }: { readonly question: PlanningQuestion }): Re
         {question.summary}
       </Typography>
       <Typography component="small" color="text.secondary" sx={{ fontSize: "0.78rem" }}>
-        {question.evidenceCount} linked evidence items
+        Based on {question.evidenceCount} {question.evidenceCount === 1 ? "source" : "sources"}
       </Typography>
     </Box>
   );
@@ -94,12 +110,13 @@ function RiskItem({ risk }: { readonly risk: Risk }): React.JSX.Element {
         py: 1.25,
         display: "flex",
         flexDirection: "column",
+        alignItems: "flex-start",
         gap: 0.5,
         borderBottom: "1px solid",
         borderColor: "divider",
       }}
     >
-      <Pill tone={riskTone[risk.severity]}>{risk.severity}</Pill>
+      <Pill tone={riskTone[risk.severity]}>{riskLabel[risk.severity]}</Pill>
       <Typography component="h3" sx={{ fontSize: "1rem", fontWeight: 700 }}>
         {risk.title}
       </Typography>
@@ -107,7 +124,7 @@ function RiskItem({ risk }: { readonly risk: Risk }): React.JSX.Element {
         {risk.nextAction}
       </Typography>
       <Typography component="small" color="text.secondary" sx={{ fontSize: "0.78rem" }}>
-        {risk.code}
+        Reference: {risk.code}
       </Typography>
     </Box>
   );

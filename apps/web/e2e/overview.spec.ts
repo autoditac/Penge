@@ -29,7 +29,7 @@ test("keeps Overview in one column from the total through the allocation legend"
   const sections = [
     page.getByRole("definition").first(),
     page.getByRole("img", { name: /Household net worth in EUR/ }),
-    page.getByRole("list", { name: "Tracked accounts" }),
+    page.getByRole("list", { name: "Cash" }),
     page.getByRole("img", { name: /Allocation by Asset kind/ }),
     page.getByRole("table"),
   ];
@@ -50,12 +50,18 @@ test("keeps Overview in one column from the total through the allocation legend"
     let previousInset = 0;
     for (const width of [1200, 1440, 1920]) {
       await page.setViewportSize({ width, height: 1080 });
-      const heading = page.getByRole("heading", { name: "Overview" });
-      const { left, right } = await heading.evaluate((el) => {
-        const bounds = el.getBoundingClientRect();
+      // The heading shares its row with the timeframe control, so the full-width
+      // net worth panel defines the page column.
+      const column = page.getByRole("heading", { name: "Household net worth" });
+      const { left, right } = await column.evaluate((el) => {
+        const panel = el.closest("section");
+        if (panel === null) throw new Error("net worth panel not found");
+        const bounds = panel.getBoundingClientRect();
         return { left: bounds.left, right: document.documentElement.clientWidth - bounds.right };
       });
-      const logo = page.getByRole("link", { name: "Penge", exact: true });
+      const heading = page.getByRole("heading", { name: "Overview" });
+      expect(await heading.evaluate((el) => el.getBoundingClientRect().left)).toBeCloseTo(left);
+      const logo = page.getByRole("link", { name: "The Penge", exact: true });
       expect(await logo.evaluate((el) => el.getBoundingClientRect().left)).toBeCloseTo(left);
       expect(left).toBeCloseTo(right);
       expect(left).toBeGreaterThanOrEqual(48);

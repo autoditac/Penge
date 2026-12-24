@@ -299,6 +299,36 @@ class TestAccounts:
         assert snapshot["comparison_balance_dkk"] == "7460.0000"
         assert "DK5000400440116243" not in response.text
 
+    def test_overview_forwards_a_comparison_day_inside_the_window(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        seen: dict[str, object] = {}
+
+        def fake_overview(
+            *, since: date, until: date, compare_to: date | None = None
+        ) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
+            seen.update(since=since, until=until, compare_to=compare_to)
+            return [], []
+
+        monkeypatch.setattr(data, "fetch_account_overview", fake_overview)
+        params = {"since": "2026-01-29", "until": "2026-04-29", "compare_to": "2026-01-29"}
+
+        assert client.get("/accounts/overview", params=params).status_code == 200
+        assert seen == {
+            "since": date(2026, 1, 29),
+            "until": date(2026, 4, 29),
+            "compare_to": date(2026, 1, 29),
+        }
+
+    def test_overview_rejects_a_comparison_day_outside_the_window(self, client: TestClient) -> None:
+        response = client.get(
+            "/accounts/overview",
+            params={"since": "2026-01-29", "until": "2026-04-29", "compare_to": "2026-01-28"},
+        )
+
+        assert response.status_code == 422
+        assert response.json()["detail"] == "compare_to must fall within since..until"
+
 
 class TestFreshness:
     def test_reports_every_served_mart(self, client: TestClient) -> None:

@@ -21,6 +21,7 @@ import type {
   ReturnsSeriesResponse,
   ReturnsSummaryResponse,
 } from "../api/schemas";
+import type { AccountOverviewParams } from "../api/client";
 import { accountOverviewSnapshots } from "../transforms";
 
 export const demoAccounts: readonly AccountSummary[] = [
@@ -144,10 +145,12 @@ export const demoNetWorthByAccount: NetWorthSeriesResponse = {
   total: 720,
 };
 
-export const demoAccountOverview: AccountOverviewResponse = {
-  accounts: [...demoAccounts],
-  snapshots: accountOverviewSnapshots(demoNetWorthByAccount.points),
-};
+export function demoAccountOverview(params: AccountOverviewParams): AccountOverviewResponse {
+  return {
+    accounts: [...demoAccounts],
+    snapshots: accountOverviewSnapshots(demoNetWorthByAccount.points, params),
+  };
+}
 
 export const demoAllocationByKind: AllocationResponse = {
   as_of: "2026-04-29",

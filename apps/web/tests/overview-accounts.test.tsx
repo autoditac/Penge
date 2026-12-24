@@ -144,7 +144,7 @@ describe("AccountOverview", () => {
     expect(depot?.textContent).toContain("—");
   });
 
-  it("sorts rows by Overview kind group and tints each group in its donut colour", () => {
+  it("sorts rows into Overview kind groups washed in their donut colour", () => {
     const grouped: readonly AccountSummary[] = [
       {
         ...accounts[1]!,
@@ -208,11 +208,25 @@ describe("AccountOverview", () => {
       "private-pension",
       "real-estate",
     ]);
-    const tint = alpha(overviewKindGroupColor("private-pension", paletteTokens.dark.chart), 0.08);
-    expect(rows[3]).toHaveStyle({ backgroundColor: tint });
-    expect(rows[4]).toHaveStyle({ backgroundColor: tint });
-    expect(rows[0]).not.toHaveStyle({ backgroundColor: tint });
-    expect(within(rows[3]!).getByText(/^Private pension:/)).toBeInTheDocument();
+    // Each group is its own list, named by its heading, so assistive tech
+    // announces the group without a per-row prefix.
+    const lists = screen.getAllByRole("list");
+    expect(lists.map((list) => list.getAttribute("aria-labelledby")).every(Boolean)).toBe(true);
+    expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
+      "Cash",
+      "Investment funds",
+      "Private pension",
+      "Real estate",
+    ]);
+    const pension = screen.getByRole("list", { name: "Private pension" });
+    expect(within(pension).getAllByRole("listitem")).toHaveLength(2);
+    const pensionColor = overviewKindGroupColor("private-pension", paletteTokens.dark.chart);
+    expect(screen.getAllByTestId("account-group-swatch").map((s) => s.dataset.color)).toEqual(
+      (["cash", "investment-funds", "private-pension", "real-estate"] as const).map((group) =>
+        overviewKindGroupColor(group, paletteTokens.dark.chart),
+      ),
+    );
+    expect(getComputedStyle(pension).backgroundImage).toContain(alpha(pensionColor, 0.17));
   });
 
   it("shows the original source kind on account-specific rows", () => {
@@ -232,17 +246,33 @@ describe("AccountOverview", () => {
       <AccountOverview accounts={accounts} snapshots={accountOverviewSnapshots(points)} />,
     );
 
-    expect(screen.getByRole("list", { name: "Tracked accounts" })).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Cash" })).toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(screen.getAllByRole("listitem")).toHaveLength(2);
     expect(screen.getByText("bank · checking · Person A")).toBeInTheDocument();
-    expect(within(screen.getByRole("list")).getByText("EUR")).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Cash" })).getByText("EUR")).toBeInTheDocument();
     expect(document.querySelector('time[datetime="2026-04-01T08:30:00Z"]')).not.toBeNull();
     expect(screen.getByLabelText("Last data import unavailable")).toBeInTheDocument();
     expect(screen.getByText("••••1234")).toBeInTheDocument();
     expect(screen.getByLabelText("IBAN not applicable")).toBeInTheDocument();
     expect(screen.getByLabelText(/Increased by.*250.*since 2026-02-28/)).toBeInTheDocument();
-    expect(screen.getByLabelText("Monthly change unavailable")).toBeInTheDocument();
+    expect(screen.getByLabelText("Change unavailable")).toBeInTheDocument();
+  });
+
+  it("totals each group in the display currency, even when rows show account currencies", () => {
+    window.localStorage.setItem("penge-webui-overview-account-currency", "account");
+    renderWithTheme(
+      <AccountOverview accounts={accounts} snapshots={accountOverviewSnapshots(points)} />,
+    );
+
+    const totals = screen.getAllByTestId("account-group-total");
+    const cash = totals.find((total) => total.closest('[data-kind-group="cash"]') !== null);
+    const depot = totals.find((total) => total !== cash);
+    expect(cash?.textContent).toContain(formatMoney(1250, "EUR"));
+    expect(cash?.textContent).toContain(formatSignedMoney(250, "EUR"));
+    // The depot row shows DKK, but its group total stays converted.
+    expect(depot?.textContent).toContain(formatMoney(6700, "EUR"));
+    expect(depot?.textContent).toMatch(/1-month change: —?unavailable/);
   });
 
   it("keeps identifiers and freshness behind a collapsed disclosure on each row", async () => {

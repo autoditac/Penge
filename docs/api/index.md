@@ -45,7 +45,7 @@ Database resolution follows the same rules as every other component:
 | `/cashflow/daily`     | Daily inflow/outflow/net per account                             |
 | `/allocation/current` | Latest-day allocation by `entity`, `currency`, or reporting kind |
 | `/accounts`           | Masked account dimension with source kind, reporting kind, and latest import timestamp |
-| `/accounts/overview`  | Account directory and one-month balance snapshots from one consistent database view |
+| `/accounts/overview`  | Account directory and balance-change snapshots from one consistent database view |
 | `/meta/freshness`     | Latest data date and row count per mart, for staleness banners   |
 | `POST /meta/refresh`  | Trigger a guarded dbt-only refresh (shadow build/test + atomic promotion); does not re-sync bank connections |
 | `GET /vendors/reference-index/status` | Public catalog version, provenance, freshness, and sanitized failure state |
@@ -58,10 +58,14 @@ default; Overview opts into `require_complete_eur=true` or
 `require_complete_dkk=true` for the selected display currency, so incomplete
 days are gaps ([ADR-0065](../decisions/0065-global-display-currency.md)).
 `/allocation/current` returns `weight_eur` and `weight_dkk`, each a share of
-the total converted to that currency. `/accounts/overview` accepts `since` and `until` and returns
-account metadata with each account's latest balance and one-month comparison
-(`balance_*` and `comparison_balance_*` in account currency, EUR and DKK)
-from the same repeatable-read database snapshot.
+the total converted to that currency. `/accounts/overview` accepts `since`,
+`until` and an optional `compare_to` day within that window. It returns account
+metadata with each account's latest balance in the window and a comparison
+balance (`balance_*` and `comparison_balance_*` in account currency, EUR and DKK)
+from the same repeatable-read database snapshot. The comparison is the last
+balance on or before `compare_to`, or one calendar month before the latest
+balance when `compare_to` is omitted. Overview passes the selected period's
+first day.
 
 Household income and expense reports use the isolated projection described in
 [Household reporting](household-reporting.md) and

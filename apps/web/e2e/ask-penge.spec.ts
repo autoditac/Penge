@@ -13,6 +13,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 const QUESTION = "What is my latest household balance?";
+const READY_NOTICE = "Each question is answered on its own; the conversation is not saved.";
 
 async function ask(page: Page, question = QUESTION): Promise<void> {
   await page.getByRole("textbox", { name: "Ask Penge" }).fill(question);
@@ -35,10 +36,10 @@ test("fails closed without overflow and keeps the composer reachable", async ({ 
   });
   await page.goto("/ask");
 
-  await expect(page.getByRole("heading", { name: "Ask Penge", level: 1 })).toBeVisible();
-  await expect(page.getByText("Copilot Fusion (experimental · hydrafusion)")).toBeVisible();
-  await expect(page.getByText("Exact Copilot Fusion is unavailable")).toBeVisible();
-  await expect(page.getByText(/No request has been sent/i)).toBeVisible();
+  // The page title stays available to assistive technology while the chat is the only visible UI.
+  await expect(page.getByRole("heading", { name: "Ask Penge", level: 1 })).toBeAttached();
+  await expect(page.getByText("Ask Penge is not set up here.")).toBeVisible();
+  await expect(page.getByText(/copilot|hydrafusion/i)).toHaveCount(0);
   await expect(page.getByRole("log", { name: "Answer updates" })).toHaveText("");
   await expect(page.getByRole("list", { name: "Conversation transcript" })).toHaveCount(0);
 
@@ -63,12 +64,12 @@ test("fails closed without overflow and keeps the composer reachable", async ({ 
   expect(chatRequests).toEqual([]);
 });
 
-test("does not simulate GitHub linkage or a synthetic financial answer", async ({ page }) => {
+test("does not simulate a sign-in or a synthetic financial answer", async ({ page }) => {
   await page.goto("/ask");
 
-  await expect(page.getByRole("button", { name: "GitHub linking unavailable" })).toBeDisabled();
-  await expect(page.getByText(/No local control can simulate a verified identity/i)).toBeVisible();
-  await expect(page.getByText("Exact Copilot Fusion unavailable")).toBeVisible();
+  await expect(page.getByText("Ask Penge is not set up here.")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Sign (in|out)/ })).toHaveCount(0);
+  await expect(page.getByText(/github/i)).toHaveCount(0);
   await expect(page.getByText(/DKK 1\.42M/)).toHaveCount(0);
 });
 
@@ -77,10 +78,12 @@ test("exercises the isolated synthetic stream, cancellation, tools, sources, and
 }) => {
   await page.goto("/ask/e2e");
 
-  await expect(page.getByText("Copilot Fusion (experimental · hydrafusion)")).toBeVisible();
+  await expect(page.getByText(READY_NOTICE)).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "Ask about your household finances" }),
-  ).toBeVisible();
+  ).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "Suggested questions" })).toHaveCount(0);
+  await expect(page.getByText(/copilot|hydrafusion/i)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
 
   await ask(page);
@@ -139,10 +142,12 @@ test("keeps keyboard focus in the composer when Send turns into Stop and back", 
   await expect(composer).toBeFocused();
 });
 
-test("keeps keyboard focus in the composer after a suggestion or Retry", async ({ page }) => {
+test("keeps keyboard focus in the composer after Retry", async ({ page }) => {
   await page.goto("/ask/e2e");
-  const suggestions = page.getByRole("list", { name: "Suggested questions" }).getByRole("button");
-  await suggestions.first().focus();
+  const composer = page.getByRole("textbox", { name: "Ask Penge" });
+  await composer.fill(QUESTION);
+  await composer.focus();
+  await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   const stop = page.getByRole("button", { name: "Stop", exact: true });
   await expect(stop).toBeFocused();
@@ -154,9 +159,12 @@ test("keeps keyboard focus in the composer after a suggestion or Retry", async (
   await expect(stop).toBeFocused();
 });
 
-test("leaves focus alone when a suggestion is chosen with the pointer", async ({ page }) => {
+test("leaves focus alone when Retry is chosen with the pointer", async ({ page }) => {
   await page.goto("/ask/e2e");
-  await page.getByRole("list", { name: "Suggested questions" }).getByRole("button").first().click();
+  await ask(page);
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  await expect(page.getByText(/Answer cancelled/i)).toBeVisible();
+  await page.getByRole("button", { name: "Retry", exact: true }).click();
   await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Stop", exact: true })).not.toBeFocused();
   await expect(page.getByRole("textbox", { name: "Ask Penge" })).not.toBeFocused();

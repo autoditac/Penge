@@ -62,11 +62,9 @@ export function answerStatusBadge(
 export function streamErrorTitle(error: AskStreamErrorEvent, isLocalAuth: boolean): string {
   switch (error.code) {
     case "auth_expired":
-      return isLocalAuth ? "Local GitHub Copilot sign-in required" : "GitHub session expired";
+      return isLocalAuth ? "Local sign-in required" : "Sign-in expired";
     case "hydrafusion_unavailable":
-      return isLocalAuth
-        ? "Configured Copilot model is unavailable"
-        : "Exact Copilot Fusion model is unavailable";
+      return "Ask Penge is unavailable right now";
     case "rate_limit":
       return "Chat limit reached";
     case "session_interrupted":

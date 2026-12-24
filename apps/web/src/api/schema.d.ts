@@ -1001,7 +1001,10 @@ export interface components {
     };
     /**
      * AccountOverviewSnapshot
-     * @description Latest and one-month-prior balances for one account.
+     * @description Latest balance and its comparison balance for one account.
+     *
+     *     The comparison is the last balance on or before the requested
+     *     ``compare_to`` day, or one calendar month before the latest balance.
      */
     AccountOverviewSnapshot: {
       /** Account Id */
@@ -2994,6 +2997,8 @@ export interface operations {
         since?: string | null;
         /** @description Last day of the window (inclusive). Default: today. */
         until?: string | null;
+        /** @description Compare each latest balance with the last balance on or before this day (within since..until). Default: one calendar month before each latest balance. */
+        compare_to?: string | null;
       };
       header?: never;
       path?: never;

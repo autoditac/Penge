@@ -31,14 +31,13 @@ question as its own right-aligned turn, the answer as unframed prose under a
 On mobile the composer sits above the navigation bar.
 Both layouts preserve EUR and DKK context and current freshness indicators.
 
-The page header is a title and one quiet status line (model, availability,
-linked identity, supported currencies) plus a "New chat" action once a
-conversation exists.
-Service states (unavailable model, disabled feature, status errors, expired
-authorization) stay full alerts, and the GitHub linkage card only appears
-while an account is not linked.
-With no conversation the page shows a short prompt and suggested questions
-that send immediately.
+The chat is the whole page: the transcript and the composer, with no model or
+provider branding, no status line and no empty-state panel.
+The page title is visually hidden; "New chat" (once a conversation exists) and
+"Sign out" are quiet text actions above the transcript.
+Service and sign-in states (connecting, not set up, turned off, sign-in needed
+or expired, model unavailable) are one line under the composer with the single
+action that unblocks them.
 
 Each question is answered on its own: the backend receives the single
 question, not the earlier turns, and the conversation is kept in the browser

@@ -87,7 +87,11 @@ class NetWorthTotalSeriesResponse(_FrozenModel):
 
 
 class AccountOverviewSnapshot(_FrozenModel):
-    """Latest and one-month-prior balances for one account."""
+    """Latest balance and its comparison balance for one account.
+
+    The comparison is the last balance on or before the requested
+    ``compare_to`` day, or one calendar month before the latest balance.
+    """
 
     account_id: str
     as_of: date

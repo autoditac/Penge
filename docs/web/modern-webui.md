@@ -32,8 +32,10 @@ Page sections stay in one column at every screen size. Navigation and controls
 adapt to the available space, and tables keep their columns for comparison.
 
 - **Overview** — household net worth shows one total and one trend in the
-  display currency. A timeframe selector offers **Last 3 months** (default),
-  **This month**, **Last month**, **This year**, and **Custom**.
+  display currency. A timeframe selector next to the page title offers
+  **Last 3 months** (default), **This month**, **Last month**, **This year**,
+  and **Custom**. It sets the period for both the trend and the tracked-account
+  balances and changes; allocation stays a current snapshot.
   The trend requests `require_complete_eur` or `require_complete_dkk` for the
   selected currency, so a day with any non-zero account balance missing that
   conversion is incomplete: its total is unavailable and the chart shows a gap.
@@ -51,15 +53,28 @@ adapt to the available space, and tables keep their columns for comparison.
   each; by currency or entity, each category gets its own colour from
   the 8-colour theme palette by rank, and any categories beyond that are grouped as
   "Other". **Tracked accounts** defaults to the display currency. Select **Account currency**
-  to switch both balances and one-month changes to each account's own currency.
+  to switch both balances and changes to each account's own currency.
   The browser remembers this choice separately from the display currency.
   Accounts are sorted into household categories, in this order: Cash
   (`checking`, `savings`), Investment funds (`aktiedepot`, `aktiesparekonto`),
   Private pension (`ratepension`, `livrente`, `aldersopsparing`), Real estate,
-  and Other. The API order is kept within a category. Each row carries a faint
-  wash of its category's donut colour ([ADR-0066](../decisions/0066-overview-kind-groups.md)).
-  The absolute change compares the latest balance with the last balance on
-  or before one calendar month earlier, using each date's own converted value.
+  and Other. The API order is kept within a category. Each category is its own
+  list under a small heading with a dot in its donut colour, and its rows share
+  a soft wash of that colour that fades out to the right
+  ([ADR-0066](../decisions/0066-overview-kind-groups.md)).
+  Each category heading shows the category's summed balance and change,
+  always in the display currency because a sum cannot mix account currencies.
+  The sum shows a dash when any member's balance or comparison balance is
+  unknown in that currency; it is never a partial sum.
+  The trend chart draws a dotted baseline at the value the change is measured
+  from and a dot on the latest day; both are omitted when that value is
+  unavailable. Headings, the total and the donut centre use an installed serif
+  (Iowan Old Style, Charter or Georgia); nothing is downloaded.
+  Each account shows its latest balance in the selected period, and the
+  absolute change compares it with the balance on the period's first day
+  (`/accounts/overview?compare_to=`), using each date's own converted value.
+  The column header names the period, and the balance date too when the
+  period ends before today.
   A missing conversion appears as a dash, never as a native amount.
   The import timestamp is the newest source-row creation time across transactions,
   holding snapshots, and account documents; re-importing rows that already
@@ -67,7 +82,7 @@ adapt to the available space, and tables keep their columns for comparison.
   last changed (`balance_changed_on`: the latest `mart_net_worth_daily` day
   whose account-currency balance differs from the previous day). Accounts
   render as compact aligned rows (name, provider, original source `kind`,
-  owner, balance, and one-month change); each row is a native disclosure
+  owner, balance, and change over the period); each row is a native disclosure
   that reveals the masked IBAN, currency, import timestamp, and
   balance-change date. For reporting, `opsparingskonto` is grouped
   with `savings`; the canonical account kind remains unchanged for connector
@@ -133,8 +148,11 @@ adapt to the available space, and tables keep their columns for comparison.
   provenance and an "AI mapped" badge; rejections stay local. When the
   endpoint answers 503 (no `PENGE_MCP_SUGGEST_COMMAND` configured) the
   wizard says so and falls back to manual review.
-- **Planning** — labelled synthetic preview of the MCP
-  `answer_planning_question` surface until live wiring lands.
+- **Planning** — labelled example-data preview of the MCP
+  `answer_planning_question` surface until live wiring lands. Its copy is
+  plain household language ("Can we stop working when we planned?"); tax
+  terms such as lagerbeskatning or Vorabpauschale keep their official names
+  with a short explanation, and status chips show words, not codes.
 - **Ask Penge** — fail-closed evidence-first workbench for the private chat
   backend in #346.
   The route consumes a strict `1.0` zod-validated event envelope for ordered
@@ -162,21 +180,28 @@ adapt to the available space, and tables keep their columns for comparison.
   Production enables the fetch-stream adapter only when
   `VITE_PENGE_CHAT_BASE_URL` is set to a same-origin base path. The adapter reads
   GitHub linkage, the backend feature gate, and exact `hydrafusion` availability
-  from `GET <base>/v1/auth/status`; the interface labels Copilot Fusion as
-  experimental and shows its exact model ID. It never derives identity or
+  from `GET <base>/v1/auth/status`. The page is only the chat: a transcript
+  and the composer, with no model or provider branding and no empty-state
+  panel. One line under the composer says why asking is blocked (connecting,
+  not set up, turned off, sign-in needed or expired, model unavailable) with
+  the single action that unblocks it (**Retry**, **Sign in**, **Sign in again**),
+  and **Sign out** sits next to **New chat**. It never derives identity or
   entitlement in the browser. In `isolated` OAuth mode (`authMode` omitted or
   `"oauth"`), `model.id` must be `"hydrafusion"`, linking navigates to
   `<base>/oauth/github/start`, and linked or expired accounts can be unlinked
   without reauthorization using `DELETE <base>/v1/auth/github`. In explicit
   local owner mode (`authMode: "local"`, [ADR-0058](../decisions/0058-local-copilot-sdk-financial-analysis.md)),
   the workbench accepts the configured Copilot SDK model ID (`"auto"` or any
-  selected model), displays local Copilot SDK authentication status without
+  selected model), asks the owner to sign in with `gh auth login` without
   OAuth redirect actions, and connects over Vite's same-origin `/ask/api/`
   loopback proxy via `just chat-local` + `just web-ui-ask-local`. Bounded
   questions (maximum 8,000 characters) stream from `POST <base>/v1/chat`.
   Concurrent status refreshes
   cannot overwrite a newer unlink result. Unlink requests cannot overlap, and
-  a successful unlink is followed by a status refresh. Status and unlink each
+  a successful unlink is followed by a status refresh. A failed unlink keeps
+  asking paused, ignores status refreshes, and offers **Retry sign-out**, which
+  repeats the unlink rather than only refreshing status. The notice text is a
+  persistent polite live region, so availability changes are announced. Status and unlink each
   have a 15-second deadline that covers the response body. A timeout uses the
   existing error and retry controls rather than leaving the workbench loading.
   User cancellation stops
@@ -198,12 +223,11 @@ adapt to the available space, and tables keep their columns for comparison.
   without assuming a Copilot outage.
   Exact-model errors refresh server-derived availability before another request
   is enabled. If that refresh is rate-limited while a session finishes, asking
-  stays disabled and **Retry status** lets the user check again. A rejected
+  stays disabled and **Retry** lets the user check again. A rejected
   stream cannot show a completion summary or ready badge,
   although validated partial answer text remains visible. Only completed answers
   with full, fresh evidence receive success styling; partial, stale, and
-  cancelled results remain warnings. The status line
-  describes EUR and DKK support, while each source identifies the
+  cancelled results remain warnings. Each source identifies the
   currencies actually present in that source.
   The incremental SSE parser handles chunk boundaries and CRLF/LF/CR framing;
   incomplete, malformed, out-of-order, cross-session, and post-terminal events

@@ -109,64 +109,97 @@ snapshot_reconciliation as (
     from snapshot_tx_totals
 ),
 
--- Detect when an earlier snapshot already showed the exact same balance while
--- intervening transactions booked later: direct evidence that the earlier
--- reading reflected pending payment(s) that have now settled at `sr.as_of`.
-scored_anchors as (
+-- Count distinct reconciled balance levels per implied offset rather than raw
+-- snapshot rows, so repeated unchanged readings of a persistent pending hold
+-- only count as 1 state while real balance movements across booked
+-- transactions independently corroborate the settled ledger offset.
+offset_stats as (
+    select
+        account_id,
+        instrument_id,
+        implied_offset,
+        count(distinct market_value) as reconciled_states
+    from snapshot_reconciliation
+    group by
+        account_id,
+        instrument_id,
+        implied_offset
+),
+
+ranked_offsets as (
+    select
+        account_id,
+        instrument_id,
+        implied_offset,
+        reconciled_states,
+        count(*) over (
+            partition by account_id, instrument_id
+        ) as distinct_offsets,
+        max(reconciled_states) over (
+            partition by account_id, instrument_id
+        ) as max_reconciled_states
+    from offset_stats
+),
+
+offset_leaders as (
+    select
+        account_id,
+        instrument_id,
+        implied_offset,
+        reconciled_states,
+        distinct_offsets,
+        max_reconciled_states,
+        sum(
+            case
+                when reconciled_states = max_reconciled_states then 1
+                else 0
+            end
+        ) over (
+            partition by account_id, instrument_id
+        ) as leaders_at_max
+    from ranked_offsets
+),
+
+-- Accept an implied offset only when:
+--   1. Every observed snapshot agrees (`distinct_offsets = 1`), OR
+--   2. One unique offset is corroborated across at least 2 distinct balance
+--      states (`reconciled_states >= 2` and `leaders_at_max = 1`).
+-- Otherwise defer reconstruction until booked balance movements settle the
+-- conflict.
+accepted_offsets as (
+    select
+        account_id,
+        instrument_id,
+        implied_offset
+    from offset_leaders
+    where
+        distinct_offsets = 1
+        or (
+            reconciled_states >= 2
+            and reconciled_states = max_reconciled_states
+            and leaders_at_max = 1
+        )
+),
+
+anchor_candidates as (
     select
         sr.account_id,
         sr.instrument_id,
         sr.as_of as anchor_as_of,
         sr.market_value as anchor_market_value,
         sr.first_observed_as_of,
-        sr.tx_count_on_day,
-        count(*) over (
-            partition by sr.account_id, sr.instrument_id
-        ) as total_snapshot_count,
-        count(*) over (
-            partition by sr.account_id, sr.instrument_id, sr.implied_offset
-        ) as reconciling_snapshot_count,
-        exists(
-            select 1
-            from snapshot_reconciliation as prev
-            where
-                prev.account_id = sr.account_id
-                and prev.instrument_id = sr.instrument_id
-                and prev.as_of < sr.as_of
-                and prev.market_value = sr.market_value
-                and prev.implied_offset <> sr.implied_offset
-        ) as has_settled_pending_evidence
-    from snapshot_reconciliation as sr
-),
-
--- Require settlement evidence whenever multiple snapshots disagree:
---   1. Reconciled consensus (`reconciling_snapshot_count >= 2`),
---   2. Single observed snapshot (no conflict), or
---   3. Quiet snapshot with direct pending-to-booked settlement evidence.
--- Conflicting, unconfirmed offsets defer reconstruction until a later sync
--- confirms which balance is settled.
-anchor_candidates as (
-    select
-        account_id,
-        instrument_id,
-        anchor_as_of,
-        anchor_market_value,
-        first_observed_as_of,
         row_number() over (
-            partition by account_id, instrument_id
+            partition by sr.account_id, sr.instrument_id
             order by
-                reconciling_snapshot_count desc,
-                (
-                    tx_count_on_day = 0 and has_settled_pending_evidence
-                ) desc,
-                (tx_count_on_day = 0) desc,
-                anchor_as_of desc
+                (sr.tx_count_on_day = 0) desc,
+                sr.as_of desc
         ) as rn
-    from scored_anchors
-    where
-        reconciling_snapshot_count >= 2
-        or total_snapshot_count = 1
-        or (tx_count_on_day = 0 and has_settled_pending_evidence)
+    from snapshot_reconciliation as sr
+    inner join accepted_offsets as ao
+        on
+            sr.account_id = ao.account_id
+            and sr.instrument_id = ao.instrument_id
+            and sr.implied_offset = ao.implied_offset
 ),
 
 anchors as (

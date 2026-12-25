@@ -41,13 +41,12 @@ An account is eligible when all of the following hold:
 
 ### Reconciled Anchor Selection
 
-To avoid both day-1 intraday booking races and pending-payment offsets (whether early or on the latest day), every observed cash snapshot is scored by its implied pre-history ledger offset (`market_value - sum(tx <= as_of)`). Snapshots that reconcile across intervening bookings share the exact same offset, while intraday or pending readings diverge. Each eligible `(account_id, instrument_id)` only reconstructs history when a candidate anchor has settlement evidence:
+To avoid both day-1 intraday booking races and pending-payment offsets (whether early, persistent across unchanged readings, or on the latest day), every observed cash snapshot is scored by its implied pre-history ledger offset (`market_value - sum(tx <= as_of)`). Snapshots that reconcile across intervening bookings share the exact same offset, while intraday or pending readings diverge. Each eligible `(account_id, instrument_id)` accepts an offset only when:
 
-1. **Reconciled consensus:** at least two observed snapshots share the exact same `implied_offset` (largest count wins, rejecting isolated early or late pending/intraday anomalies).
-2. **Single snapshot:** only one observed snapshot exists (no conflict).
-3. **Pending-to-booked settlement evidence:** a quiet snapshot (`tx_count = 0`) whose exact `market_value` already appeared on an earlier snapshot with a different `implied_offset` (meaning intervening bookings settled the pending payment reflected in the earlier reading).
+1. **No conflict:** every observed snapshot agrees on the exact same `implied_offset` (`distinct_offsets = 1`, which also covers single-snapshot accounts).
+2. **Independent balance-state corroboration:** when offsets conflict, one unique offset is corroborated across at least two **distinct `market_value` levels** (`count(distinct market_value) >= 2`, strictly outranking every competing offset). Counting distinct reconciled balance levels rather than raw snapshot rows ensures that repeated unchanged readings of a persistent unbooked hold only count as one state and cannot outweigh settled history, while real balance movements across booked transactions independently prove the settled ledger offset.
 
-When multiple snapshots disagree and none meets the settlement criteria above (for example, a single settled snapshot followed by a single live snapshot reflecting an unbooked payment), reconstruction is deferred until a subsequent sync confirms which offset is settled.
+When snapshots conflict and no unique offset is corroborated across at least two distinct balance levels (for example, a persistent hold before new settled bookings arrive, or a booked credit offset by a new pending debit), reconstruction is deferred until subsequent booked balance movements confirm the settled offset.
 
 Transaction booking dates use `(transaction.ts at time zone 'UTC')::date` because Enable Banking maps `booking_date` to UTC midnight in `ts`, and booked bank balances track booking dates rather than `value_date` (which is null on Lunar and reflects interest valuation on German banks).
 `mart_returns_daily` likewise dates Enable Banking flows by `(transaction.ts at time zone 'UTC')::date` so flow timing matches booked cash balances while preserving `coalesce(value_date, ts::date)` for all other providers.

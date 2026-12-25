@@ -329,10 +329,12 @@ def test_reconstructs_pre_snapshot_history_and_seamless_handover(
 def test_reconciled_anchor_rejects_early_and_late_pending_and_intraday_offsets(
     engine: Engine, _truncate: None
 ) -> None:
-    """Anchor reconciliation handles consensus, pending-to-booked, and unconfirmed conflicts."""
+    """Conflicting offsets require distinct-balance corroboration; otherwise defer cleanly."""
     entity_id = str(uuid.uuid4())
     gls_acct = str(uuid.uuid4())
-    pending_first_acct = str(uuid.uuid4())
+    persistent_hold_acct = str(uuid.uuid4())
+    settled_after_hold_acct = str(uuid.uuid4())
+    credit_plus_pending_acct = str(uuid.uuid4())
     conflicting_acct = str(uuid.uuid4())
     eur_cash = str(uuid.uuid4())
 
@@ -349,15 +351,27 @@ def test_reconciled_anchor_rejects_early_and_late_pending_and_intraday_offsets(
             [
                 {"id": gls_acct, "entity_id": entity_id, "ext": "gls-1", "name": "GLS"},
                 {
-                    "id": pending_first_acct,
+                    "id": persistent_hold_acct,
                     "entity_id": entity_id,
                     "ext": "gls-2",
-                    "name": "GLS early pending",
+                    "name": "GLS persistent hold",
+                },
+                {
+                    "id": settled_after_hold_acct,
+                    "entity_id": entity_id,
+                    "ext": "gls-3",
+                    "name": "GLS settled after hold",
+                },
+                {
+                    "id": credit_plus_pending_acct,
+                    "entity_id": entity_id,
+                    "ext": "gls-4",
+                    "name": "GLS credit plus pending debit",
                 },
                 {
                     "id": conflicting_acct,
                     "entity_id": entity_id,
-                    "ext": "gls-3",
+                    "ext": "gls-5",
                     "name": "GLS unconfirmed conflict",
                 },
             ],
@@ -372,8 +386,8 @@ def test_reconciled_anchor_rejects_early_and_late_pending_and_intraday_offsets(
 
     _insert_fx(engine, as_of=date(2026, 1, 1), quote_ccy="DKK", rate=Decimal("7.46"))
 
-    # Case A: intraday first snapshot + two reconciling settled days + latest pending day.
-    # Pre-snapshot history: opening 750 -> +200 on Jul 10 = 950.
+    # Case A: intraday first snapshot + two distinct reconciled balance states (900, 880) +
+    # latest pending day (850). Pre-snapshot history: opening 750 -> +200 on Jul 10 = 950.
     _insert_tx(
         engine,
         account_id=gls_acct,
@@ -381,7 +395,6 @@ def test_reconciled_anchor_rejects_early_and_late_pending_and_intraday_offsets(
         booking_date=date(2026, 7, 10),
         amount=Decimal("200"),
     )
-    # First snapshot day (Jul 21): intraday snapshot 950 taken BEFORE a -50 same-day booking.
     _insert_tx(
         engine,
         account_id=gls_acct,
@@ -396,7 +409,6 @@ def test_reconciled_anchor_rejects_early_and_late_pending_and_intraday_offsets(
         as_of=date(2026, 7, 21),
         market_value=Decimal("950"),
     )
-    # Two settled days reconciling to offset 750 (Jul 22 = 900; -20 on Jul 23 -> 880).
     _insert_snapshot(
         engine,
         account_id=gls_acct,
@@ -418,7 +430,6 @@ def test_reconciled_anchor_rejects_early_and_late_pending_and_intraday_offsets(
         as_of=date(2026, 7, 23),
         market_value=Decimal("880"),
     )
-    # Latest day (Jul 24): 0 booked tx yet, live balance reflects a -30 pending payment.
     _insert_snapshot(
         engine,
         account_id=gls_acct,
@@ -427,40 +438,98 @@ def test_reconciled_anchor_rejects_early_and_late_pending_and_intraday_offsets(
         market_value=Decimal("850"),
     )
 
-    # Case B: early quiet snapshot already reflects a pending -30 that books the next day.
-    # +100 booked Jan 1 (opening 0); Jan 10 snapshot = 70 (pending -30); -30 books Jan 11;
-    # Jan 12 settled snapshot = 70. Must select Jan 12 (offset 0), not Jan 10 (offset -30).
+    # Case B: persistent unbooked hold across two unchanged snapshots (Jan 10 & Jan 11 = 70),
+    # then -30 books Jan 12 and Jan 13 settles at 70. Repeated unchanged readings only count as
+    # 1 balance state, so the pending hold cannot outweigh the settled snapshot -> defer until
+    # corroborated by a distinct balance movement.
+    for acct in (persistent_hold_acct, settled_after_hold_acct):
+        _insert_tx(
+            engine,
+            account_id=acct,
+            instrument_id=eur_cash,
+            booking_date=date(2026, 1, 1),
+            amount=Decimal("100"),
+        )
+        _insert_snapshot(
+            engine,
+            account_id=acct,
+            instrument_id=eur_cash,
+            as_of=date(2026, 1, 10),
+            market_value=Decimal("70"),
+        )
+        _insert_snapshot(
+            engine,
+            account_id=acct,
+            instrument_id=eur_cash,
+            as_of=date(2026, 1, 11),
+            market_value=Decimal("70"),
+        )
+        _insert_tx(
+            engine,
+            account_id=acct,
+            instrument_id=eur_cash,
+            booking_date=date(2026, 1, 12),
+            amount=Decimal("-30"),
+        )
+        _insert_snapshot(
+            engine,
+            account_id=acct,
+            instrument_id=eur_cash,
+            as_of=date(2026, 1, 13),
+            market_value=Decimal("70"),
+        )
+
+    # Case C: once a subsequent booking (-10 on Jan 14 -> settled balance 60) corroborates the
+    # settled offset across 2 distinct balance states ({70, 60}), it outranks the 2-day unchanged
+    # hold ({70}, 1 state) and reconstructs Jan 1 = 100 with no invented -30 opening row.
     _insert_tx(
         engine,
-        account_id=pending_first_acct,
+        account_id=settled_after_hold_acct,
+        instrument_id=eur_cash,
+        booking_date=date(2026, 1, 14),
+        amount=Decimal("-10"),
+    )
+    _insert_snapshot(
+        engine,
+        account_id=settled_after_hold_acct,
+        instrument_id=eur_cash,
+        as_of=date(2026, 1, 14),
+        market_value=Decimal("60"),
+    )
+
+    # Case D: booked credit (+30 on Jan 11) offset by a new pending debit (-30) so Jan 12 stays
+    # at 100. Must NOT misclassify Jan 12 as settled -> defer reconstruction.
+    _insert_tx(
+        engine,
+        account_id=credit_plus_pending_acct,
         instrument_id=eur_cash,
         booking_date=date(2026, 1, 1),
         amount=Decimal("100"),
     )
     _insert_snapshot(
         engine,
-        account_id=pending_first_acct,
+        account_id=credit_plus_pending_acct,
         instrument_id=eur_cash,
         as_of=date(2026, 1, 10),
-        market_value=Decimal("70"),
+        market_value=Decimal("100"),
     )
     _insert_tx(
         engine,
-        account_id=pending_first_acct,
+        account_id=credit_plus_pending_acct,
         instrument_id=eur_cash,
         booking_date=date(2026, 1, 11),
-        amount=Decimal("-30"),
+        amount=Decimal("30"),
     )
     _insert_snapshot(
         engine,
-        account_id=pending_first_acct,
+        account_id=credit_plus_pending_acct,
         instrument_id=eur_cash,
         as_of=date(2026, 1, 12),
-        market_value=Decimal("70"),
+        market_value=Decimal("100"),
     )
 
-    # Case C: settled Jan 10 = 100 followed by Jan 11 = 70 (unbooked pending -30, no intervening
-    # booking). Both offsets are unconfirmed with no settlement evidence -> defer reconstruction.
+    # Case E: settled Jan 10 = 100 followed by Jan 11 = 70 (unbooked pending -30, no intervening
+    # booking). Both offsets have only 1 balance state -> defer reconstruction.
     _insert_tx(
         engine,
         account_id=conflicting_acct,
@@ -485,16 +554,20 @@ def test_reconciled_anchor_rejects_early_and_late_pending_and_intraday_offsets(
 
     _build_valuation_marts()
 
-    # Case A: consensus offset 750 -> Jul 10 = 950, Jul 9 opening = 750.
+    # Case A: 2 distinct reconciled balance states (900, 880) -> offset 750.
     assert _fetch_backfill(engine, gls_acct) == {
         date(2026, 7, 9): Decimal("750.0000"),
         date(2026, 7, 10): Decimal("950.0000"),
     }
-    # Case B: Jan 12 settled anchor (offset 0) -> Jan 1 = 100 and no invented -30 opening row.
-    assert _fetch_backfill(engine, pending_first_acct) == {
+    # Case B: repeated pending hold does NOT outweigh settled snapshot -> deferred.
+    assert _fetch_backfill(engine, persistent_hold_acct) == {}
+    # Case C: corroborated across {70, 60} -> settled offset 0 wins (Jan 1 = 100, no -30 opening).
+    assert _fetch_backfill(engine, settled_after_hold_acct) == {
         date(2026, 1, 1): Decimal("100.0000"),
     }
-    # Case C: conflicting unconfirmed offsets defer reconstruction rather than corrupting Jan 1.
+    # Case D: booked credit offset by new pending debit -> deferred, not misclassified as settled.
+    assert _fetch_backfill(engine, credit_plus_pending_acct) == {}
+    # Case E: conflicting unconfirmed offsets -> deferred.
     assert _fetch_backfill(engine, conflicting_acct) == {}
 
 

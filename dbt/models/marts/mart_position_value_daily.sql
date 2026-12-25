@@ -4,8 +4,10 @@
 -- account currency, EUR, and DKK.
 --
 -- Mechanics (extracted from `mart_net_worth_daily`, see ADR-0039):
---   1. Apply linked PFA source windows to snapshots, then build a daily
---      date spine spanning the remaining active range.
+--   1. Combine observed snapshots with reconstructed pre-snapshot Enable
+--      Banking cash balances (`int_bank_cash_snapshot`, ADR-0071), apply
+--      linked PFA source windows, then build a daily date spine spanning
+--      the remaining active range.
 --   2. For each (account, instrument) pair ever observed, forward-fill
 --      the most recent `market_value` snapshot at-or-before each spine
 --      date. Days before the first snapshot of a pair carry 0. Cash is
@@ -58,7 +60,7 @@ pfa_snapshots as (
         )
 ),
 
-active_snapshots as (
+non_pfa_snapshots as (
     select
         hs.account_id,
         hs.instrument_id,
@@ -71,6 +73,30 @@ active_snapshots as (
             from pfa_windows as w
             where hs.account_id = w.source_id
         )
+
+    union all
+
+    select
+        bcs.account_id,
+        bcs.instrument_id,
+        bcs.as_of,
+        bcs.market_value
+    from {{ ref('int_bank_cash_snapshot') }} as bcs
+    where
+        not exists (
+            select 1
+            from pfa_windows as w
+            where bcs.account_id = w.source_id
+        )
+),
+
+active_snapshots as (
+    select
+        hs.account_id,
+        hs.instrument_id,
+        hs.as_of,
+        hs.market_value
+    from non_pfa_snapshots as hs
 
     union all
 
@@ -105,6 +131,7 @@ panel as (
     select
         ai.instrument_id,
         ds.as_of,
+        ai.account_id as source_account_id,
         case
             when w.source_id is not null
                 then (
@@ -119,7 +146,7 @@ panel as (
                 )
             else (
                 select hs.market_value
-                from {{ source('raw', 'holding_snapshot') }} as hs
+                from non_pfa_snapshots as hs
                 where
                     hs.account_id = ai.account_id
                     and hs.instrument_id = ai.instrument_id
@@ -128,7 +155,6 @@ panel as (
                 limit 1
             )
         end as market_value,
-        ai.account_id as source_account_id,
         coalesce(w.pfa_id, ai.account_id) as account_id
     from account_instrument as ai
     left join pfa_windows as w on ai.account_id = w.source_id

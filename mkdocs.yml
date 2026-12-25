@@ -171,6 +171,7 @@ nav:
       - "ADR-0068 Blackletter wordmark font": decisions/0068-blackletter-wordmark-font.md
       - "ADR-0069 Web UI translation": decisions/0069-web-ui-translation-i18next.md
       - "ADR-0070 Chart valuation between statements": decisions/0070-chart-valuation-between-statements.md
+      - "ADR-0071 Bank cash balance backfill": decisions/0071-bank-cash-balance-backfill.md
   - Privacy: privacy.md
   - Terms: terms.md
 

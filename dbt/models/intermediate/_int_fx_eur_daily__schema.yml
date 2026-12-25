@@ -4,9 +4,10 @@ models:
   - name: int_fx_eur_daily
     description: >
       Daily ECB rate per currency as units of the currency per 1 EUR, with
-      weekend/holiday forward-fill, over every holding snapshot date. The one
-      FX path shared by `mart_position_value_daily` and
-      `mart_net_worth_chart_daily` (ADR-0008, ADR-0070).
+      weekend/holiday forward-fill, over every observed holding snapshot and
+      reconstructed Enable Banking cash snapshot date. The one FX path shared
+      by `mart_position_value_daily` and `mart_net_worth_chart_daily`
+      (ADR-0008, ADR-0070, ADR-0071).
     columns:
       - name: as_of
         description: Calendar date the rate applies to.

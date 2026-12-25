@@ -6,11 +6,13 @@ models:
       Daily forward-filled position values per (account, instrument), in
       account currency, EUR, and DKK. Owns the valuation panel and the
       ECB FX bridge shared by `mart_net_worth_daily` (account sums) and
-      `mart_returns_daily` (return scopes). Days before a position's
-      first holding_snapshot carry zero. Matched PFA schemes use manual
-      positions only before the first imported valuation. The date spine
-      is derived after those source windows, so discarded snapshots do not
-      extend it. See ADR-0039 and ADR-0063.
+      `mart_returns_daily` (return scopes). Enable Banking bank accounts
+      include reconstructed pre-snapshot cash balances from
+      `int_bank_cash_snapshot` (ADR-0071); days before a position's earliest
+      observed or reconstructed snapshot carry zero. Matched PFA schemes use
+      manual positions only before the first imported valuation. The date
+      spine is derived after those source windows, so discarded snapshots do
+      not extend it. See ADR-0039, ADR-0063, and ADR-0071.
     columns:
       - name: entity_id
         description: Owning entity, copied from `raw.account.entity_id`.

@@ -6,14 +6,25 @@
 -- One FX path for every valuation mart: `mart_position_value_daily`
 -- (statement values) and `mart_net_worth_chart_daily` (chart values,
 -- ADR-0070) both convert through this model. The calendar spans every
--- holding snapshot date, so it covers each mart's date spine.
+-- observed holding snapshot and reconstructed Enable Banking cash
+-- snapshot date (ADR-0071), so it covers each mart's date spine.
 
 with
+snapshot_dates as (
+    select hs.as_of
+    from {{ source('raw', 'holding_snapshot') }} as hs
+
+    union all
+
+    select bcs.as_of
+    from {{ ref('int_bank_cash_snapshot') }} as bcs
+),
+
 date_bounds as (
     select
-        min(hs.as_of) as min_d,
-        max(hs.as_of) as max_d
-    from {{ source('raw', 'holding_snapshot') }} as hs
+        min(sd.as_of) as min_d,
+        max(sd.as_of) as max_d
+    from snapshot_dates as sd
 ),
 
 date_spine as (

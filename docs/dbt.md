@@ -120,20 +120,27 @@ currencies in parallel: account currency, EUR, and DKK
 
 **Mechanics.**
 
-1. Build a daily date spine spanning the active range of
-   `raw.holding_snapshot` (`min(as_of)` … `max(as_of)`).
-2. For every `(account, instrument)` pair ever observed,
+1. Reconstruct pre-snapshot cash balances for Enable Banking bank
+   accounts (`gls`, `ebank`, `lunar`) in `int_bank_cash_snapshot`
+   ([ADR-0071](decisions/0071-bank-cash-balance-backfill.md)) by
+   walking backwards from a quiet observed balance anchor using
+   booked transactions, strictly before each account's first
+   observed `holding_snapshot`.
+2. Build a daily date spine spanning the active range of observed
+   and reconstructed snapshots (`min(as_of)` … `max(as_of)`).
+3. For every `(account, instrument)` pair ever observed,
    forward-fill the most recent `market_value` snapshot at-or-before
    each spine date. Cash is materialised as `instrument.kind =
    'cash'` synthetic instruments with `quantity = saldo`,
    `price = 1` per [ADR-0008](decisions/0008-nordnet-account-modelling.md),
    so the same panel covers cash and securities uniformly.
-3. Sum per `(account_id, as_of)` to derive the account-currency
+4. Sum per `(account_id, as_of)` to derive the account-currency
    balance.
-4. Convert to EUR and DKK using the snapshot-date ECB FX rate
+5. Convert to EUR and DKK using the snapshot-date ECB FX rate
    (`raw.fx_rate`, `base_ccy = 'EUR'`), forward-filled across
-   weekends/holidays so every spine date has a non-null rate
-   whenever the source has at least one rate at-or-before it.
+   weekends/holidays via `int_fx_eur_daily` so every spine date has
+   a non-null rate whenever the source has at least one rate
+   at-or-before it.
 
 **Columns.** `entity_id`, `account_id`, `account_currency`,
 `as_of`, `balance_acct_ccy`, `balance_eur`, `balance_dkk`. See

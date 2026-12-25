@@ -1,0 +1,46 @@
+version: 2
+
+models:
+  - name: int_bank_cash_snapshot
+    description: >
+      Reconstructed pre-snapshot cash balances for Enable Banking bank
+      accounts (`gls`, `ebank`, `lunar`), walked backwards from a quiet
+      observed `holding_snapshot` anchor using booked transactions
+      (ADR-0071). Emits rows strictly before each account's earliest
+      observed snapshot so newly connected accounts contribute truthful
+      historical cash balances without polluting raw `holding_snapshot`.
+    columns:
+      - name: account_id
+        description: Enable Banking cash account being reconstructed.
+        data_tests:
+          - not_null
+          - relationships:
+              to: source('raw', 'account')
+              field: id
+      - name: instrument_id
+        description: Synthetic cash instrument of the account (`kind = 'cash'`).
+        data_tests:
+          - not_null
+          - relationships:
+              to: source('raw', 'instrument')
+              field: id
+      - name: as_of
+        description: >
+          Calendar date of the reconstructed end-of-day cash balance
+          (either a historical booking date `< first_observed_as_of`, or
+          `min(booking_date) - 1 day` for a non-zero opening balance).
+        data_tests:
+          - not_null
+      - name: market_value
+        description: >
+          Reconstructed end-of-day cash balance in the account's currency.
+        data_tests:
+          - not_null
+      - name: is_opening_balance
+        description: >
+          True only for the synthetic pre-history opening balance emitted on
+          `min(booking_date) - 1 day`; consumed by `mart_returns_daily` as
+          initialization capital so pre-history balances never appear as
+          investment gain.
+        data_tests:
+          - not_null

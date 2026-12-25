@@ -208,11 +208,38 @@ flows_raw as (
         t.kind,
         t.amount,
         i.kind as instrument_kind,
-        coalesce(t.value_date, (t.ts at time zone 'UTC')::date) as as_of
+        -- Enable Banking balances move on booking date (`ts` UTC); keep
+        -- `value_date` precedence for non-Enable-Banking providers (ADR-0071).
+        case
+            when a.provider in ('gls', 'ebank', 'lunar')
+                then (t.ts at time zone 'UTC')::date
+            else coalesce(t.value_date, (t.ts at time zone 'UTC')::date)
+        end as as_of
     from {{ source('raw', 'transaction') }} as t
+    inner join {{ source('raw', 'account') }} as a on t.account_id = a.id
     left join {{ source('raw', 'instrument') }} as i
         on t.instrument_id = i.id
     where t.amount is not null
+
+    union all
+
+    -- Pre-history opening capital introduced by `int_bank_cash_snapshot` on
+    -- `min(booking_date) - 1 day` is treated as an initialization flow so
+    -- staggered account histories never count pre-existing cash as return
+    -- (ADR-0071).
+    select
+        bcs.account_id as source_account_id,
+        case
+            when bcs.market_value >= 0 then 'deposit'
+            else 'withdrawal'
+        end as kind,
+        bcs.market_value as amount,
+        i.kind as instrument_kind,
+        bcs.as_of
+    from {{ ref('int_bank_cash_snapshot') }} as bcs
+    inner join {{ source('raw', 'instrument') }} as i
+        on bcs.instrument_id = i.id
+    where bcs.is_opening_balance
 ),
 
 flows_in_source_window as (

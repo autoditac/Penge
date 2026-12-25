@@ -712,6 +712,60 @@ export const householdExpenseDriversSchema = z.object({
 });
 export type HouseholdExpenseDriversResponse = z.infer<typeof householdExpenseDriversSchema>;
 
+const householdReimbursementPayerSchema = z.object({
+  amount: householdReportCurrencyPairSchema,
+  payer: z.string(),
+  share_of_expenses_pct: householdCurrencyPercentPairSchema,
+  share_of_reimbursements_pct: householdCurrencyPercentPairSchema,
+  transaction_count: z.number().int().nonnegative(),
+});
+const householdReimbursementPeriodTotalsSchema = z.object({
+  expense_count: z.number().int().nonnegative(),
+  gross_expenses: householdReportCurrencyPairSchema,
+  open_advance: householdReportCurrencyPairSchema,
+  payers: z.array(householdReimbursementPayerSchema),
+  reimbursement_count: z.number().int().nonnegative(),
+  reimbursement_rate_pct: householdCurrencyPercentPairSchema,
+  total_reimbursements: householdReportCurrencyPairSchema,
+});
+const householdReimbursementYearSchema = z.object({
+  totals: householdReimbursementPeriodTotalsSchema,
+  year: z.number().int(),
+});
+const householdReimbursementMonthlyPointSchema = z.object({
+  cumulative_gross_expenses: householdReportCurrencyPairSchema,
+  cumulative_open_advance: householdReportCurrencyPairSchema,
+  cumulative_reimbursements: householdReportCurrencyPairSchema,
+  gross_expenses: householdReportCurrencyPairSchema,
+  month: isoDateString,
+  reimbursements: householdReportCurrencyPairSchema,
+});
+const householdReimbursementLedgerItemSchema = z.object({
+  amount_native: decimalString,
+  amount_reporting: householdReportCurrencyPairSchema,
+  category_id: z.string(),
+  category_name: z.string(),
+  counterparty: z.string().nullable(),
+  currency: z.string(),
+  description: z.string().nullable(),
+  kind: z.enum(["expense", "reimbursement"]),
+  payer_or_provider: z.string(),
+  transaction_id: z.string(),
+  value_date: isoDateString,
+});
+export const householdReimbursementsSchema = z.object({
+  category_ids: z.array(z.string()),
+  coverage: householdReportCoverageSchema,
+  filters: householdReportFiltersSchema,
+  freshness: householdReportFreshnessSchema,
+  items: z.array(householdReimbursementLedgerItemSchema),
+  monthly: z.array(householdReimbursementMonthlyPointSchema),
+  total_items: z.number().int().nonnegative(),
+  totals: householdReimbursementPeriodTotalsSchema,
+  years: z.array(householdReimbursementYearSchema),
+});
+export type HouseholdReimbursementsResponse = z.infer<typeof householdReimbursementsSchema>;
+
 /* ---- public merchant reference index (#332) ---- */
 
 export const vendorReferenceIndexStatusSchema = z.object({

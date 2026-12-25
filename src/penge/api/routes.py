@@ -27,6 +27,7 @@ from penge.api.household_models import (
     HouseholdCategoryReportResponse,
     HouseholdExpenseDriversResponse,
     HouseholdGranularity,
+    HouseholdReimbursementsResponse,
     HouseholdReportFilters,
     HouseholdReportFreshness,
     HouseholdReportSummaryResponse,
@@ -35,6 +36,7 @@ from penge.api.household_models import (
 from penge.api.household_reporting import (
     build_category_response,
     build_drivers_response,
+    build_reimbursements_response,
     build_report_coverage,
     build_summary_response,
     build_transactions_response,
@@ -354,6 +356,13 @@ _HouseholdExcludeCategoryParam = Annotated[
     list[str] | None,
     Query(
         description="Repeat to exclude expense category ids (and their descendants) from drivers."
+    ),
+]
+_HouseholdReimbursementCategoryParam = Annotated[
+    list[str],
+    Query(
+        min_length=1,
+        description="One or more expense category ids (descendant-inclusive) to track.",
     ),
 ]
 
@@ -684,6 +693,94 @@ def household_report_drivers(
         baseline_months=baseline_months,
         sparkline_months=sparkline_months,
         exclude_category_ids=frozenset(excluded_ids),
+    )
+
+
+@router.get(
+    "/household/reports/reimbursements",
+    response_model=HouseholdReimbursementsResponse,
+)
+def household_report_reimbursements(
+    category_id: _HouseholdReimbursementCategoryParam,
+    since: _SinceParam = None,
+    until: _UntilParam = None,
+    account_id: _HouseholdAccountParam = None,
+    entity_id: _HouseholdEntityParam = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 500,
+) -> HouseholdReimbursementsResponse:
+    """Return cumulative, annual, and monthly reimbursement tracking for expense categories."""
+    resolved_until = until or datetime.now(UTC).date()
+    _, _, account_ids, entity_ids = _household_scope(
+        since=since or resolved_until,
+        until=resolved_until,
+        account_ids=account_id,
+        entity_ids=entity_id,
+    )
+    categories = categories_from_rows(data.fetch_household_categories())
+    category_by_id = {category.category_id: category for category in categories}
+    selected_ids = list(dict.fromkeys(category_id))
+    for selected in selected_ids:
+        _validate_household_category(categories, selected)
+        if category_by_id[selected].kind != "expense":
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"reimbursement tracking requires expense categories: {selected}",
+            )
+    freshness, history_start = _household_freshness(
+        account_ids=account_ids,
+        entity_ids=entity_ids,
+        until=resolved_until,
+    )
+    if since is not None:
+        resolved_since = since
+    elif history_start is not None and history_start <= resolved_until:
+        resolved_since = history_start
+    else:
+        resolved_since = resolved_until
+    if resolved_since > resolved_until:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="since must be on or before until",
+        )
+    filters = _household_filters(
+        since=resolved_since,
+        until=resolved_until,
+        account_ids=account_ids,
+        entity_ids=entity_ids,
+        category_id=selected_ids[0] if len(selected_ids) == 1 else None,
+        granularity=HouseholdGranularity.MONTH,
+    )
+    transactions = _household_category_transactions(
+        rows=data.fetch_household_report_facts(
+            since=resolved_since,
+            until=resolved_until,
+            account_ids=account_ids,
+            entity_ids=entity_ids,
+        ),
+    )
+    coverage = build_report_coverage(
+        transactions=transactions,
+        categories=categories,
+        since=resolved_since,
+        until=resolved_until,
+        account_ids=account_ids,
+        entity_ids=entity_ids,
+        category_id=filters.category_id,
+        history_start=history_start,
+        unmatched_detail_count=data.fetch_household_unmatched_payment_detail_count(
+            since=resolved_since,
+            until=resolved_until,
+            entity_ids=entity_ids,
+        ),
+    )
+    return build_reimbursements_response(
+        transactions=transactions,
+        categories=categories,
+        category_ids=selected_ids,
+        filters=filters,
+        coverage=coverage,
+        freshness=freshness,
+        ledger_limit=limit,
     )
 
 

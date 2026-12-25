@@ -2,12 +2,14 @@ import { getJson } from "./client";
 import type { HouseholdFilters } from "../household/types";
 import {
   householdExpenseDriversSchema,
+  householdReimbursementsSchema,
   householdReportCategoriesSchema,
   householdReportSummarySchema,
   householdReportTransactionsSchema,
 } from "./schemas";
 import type {
   HouseholdExpenseDriversResponse,
+  HouseholdReimbursementsResponse,
   HouseholdReportCategoriesResponse,
   HouseholdReportSummaryResponse,
   HouseholdReportTransactionsResponse,
@@ -20,6 +22,14 @@ export type ExpenseDriversQueryParams = {
   readonly entityIds: readonly string[];
   readonly excludeCategoryIds: readonly string[];
   readonly baselineMonths?: number | undefined;
+};
+
+export type ReimbursementsQueryParams = {
+  readonly categoryIds: readonly string[];
+  readonly since?: string | undefined;
+  readonly until?: string | undefined;
+  readonly accountIds: readonly string[];
+  readonly entityIds: readonly string[];
 };
 
 function reportParams(
@@ -65,6 +75,22 @@ export function fetchHouseholdExpenseDrivers(
       until: params.until,
     },
     householdExpenseDriversSchema,
+  );
+}
+
+export function fetchHouseholdReimbursements(
+  params: ReimbursementsQueryParams,
+): Promise<HouseholdReimbursementsResponse> {
+  return getJson(
+    "/household/reports/reimbursements",
+    {
+      account_id: params.accountIds,
+      category_id: params.categoryIds,
+      entity_id: params.entityIds,
+      since: params.since,
+      until: params.until,
+    },
+    householdReimbursementsSchema,
   );
 }
 

@@ -41,11 +41,13 @@ An account is eligible when all of the following hold:
 
 ### Reconciled Anchor Selection
 
-To avoid both day-1 intraday booking races and pending-payment offsets (whether early or on the latest day), every observed cash snapshot is scored by its implied pre-history ledger offset (`market_value - sum(tx <= as_of)`). Snapshots that reconcile across intervening bookings share the exact same offset, while intraday or pending readings diverge. Each eligible `(account_id, instrument_id)` selects one anchor by:
+To avoid both day-1 intraday booking races and pending-payment offsets (whether early or on the latest day), every observed cash snapshot is scored by its implied pre-history ledger offset (`market_value - sum(tx <= as_of)`). Snapshots that reconcile across intervening bookings share the exact same offset, while intraday or pending readings diverge. Each eligible `(account_id, instrument_id)` only reconstructs history when a candidate anchor has settlement evidence:
 
-1. Largest number of observed snapshots sharing the same `implied_offset` (reconciled ledger consensus rejects isolated early or late pending/intraday anomalies).
-2. On a tie, a quiet day with **zero booked transactions**.
-3. On a further tie (such as two snapshots bracketing a newly booked pending payment), the **later snapshot** once the pending payment has booked.
+1. **Reconciled consensus:** at least two observed snapshots share the exact same `implied_offset` (largest count wins, rejecting isolated early or late pending/intraday anomalies).
+2. **Single snapshot:** only one observed snapshot exists (no conflict).
+3. **Pending-to-booked settlement evidence:** a quiet snapshot (`tx_count = 0`) whose exact `market_value` already appeared on an earlier snapshot with a different `implied_offset` (meaning intervening bookings settled the pending payment reflected in the earlier reading).
+
+When multiple snapshots disagree and none meets the settlement criteria above (for example, a single settled snapshot followed by a single live snapshot reflecting an unbooked payment), reconstruction is deferred until a subsequent sync confirms which offset is settled.
 
 Transaction booking dates use `(transaction.ts at time zone 'UTC')::date` because Enable Banking maps `booking_date` to UTC midnight in `ts`, and booked bank balances track booking dates rather than `value_date` (which is null on Lunar and reflects interest valuation on German banks).
 `mart_returns_daily` likewise dates Enable Banking flows by `(transaction.ts at time zone 'UTC')::date` so flow timing matches booked cash balances while preserving `coalesce(value_date, ts::date)` for all other providers.
@@ -54,9 +56,9 @@ Transaction booking dates use `(transaction.ts at time zone 'UTC')::date` becaus
 
 For every eligible `(account_id, instrument_id)`:
 
-- For each distinct booking date `d < first_observed_as_of`, emit the end-of-day balance:
+- For each distinct booking date `d < first_observed_as_of`, emit the end-of-day balance (`is_opening_balance = false`):
   `anchor_market_value - sum(amount for booking_date > d and booking_date <= anchor_as_of)`.
-- If the implied opening balance immediately before `min(booking_date)` is non-zero, also emit one opening-balance row on `min(booking_date) - 1 day` (`anchor_market_value - sum(amount for booking_date <= anchor_as_of)`). This records the pre-history balance truthfully and prevents `mart_returns_daily` from computing a spurious inception-day return when the earliest imported transaction is a deposit on top of an existing balance.
+- If the implied opening balance immediately before `min(booking_date)` is non-zero, also emit one opening-balance row on `min(booking_date) - 1 day` (`is_opening_balance = true`, `anchor_market_value - sum(amount for booking_date <= anchor_as_of)`). `mart_returns_daily` consumes `is_opening_balance = true` rows as initialization capital flows across account, cash asset-class, and household scopes so pre-history cash balances never appear as investment gain when other accounts already have earlier history.
 
 ### Downstream Integration
 

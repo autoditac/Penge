@@ -36,3 +36,11 @@ models:
           Reconstructed end-of-day cash balance in the account's currency.
         data_tests:
           - not_null
+      - name: is_opening_balance
+        description: >
+          True only for the synthetic pre-history opening balance emitted on
+          `min(booking_date) - 1 day`; consumed by `mart_returns_daily` as
+          initialization capital so pre-history balances never appear as
+          investment gain.
+        data_tests:
+          - not_null

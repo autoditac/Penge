@@ -220,6 +220,26 @@ flows_raw as (
     left join {{ source('raw', 'instrument') }} as i
         on t.instrument_id = i.id
     where t.amount is not null
+
+    union all
+
+    -- Pre-history opening capital introduced by `int_bank_cash_snapshot` on
+    -- `min(booking_date) - 1 day` is treated as an initialization flow so
+    -- staggered account histories never count pre-existing cash as return
+    -- (ADR-0071).
+    select
+        bcs.account_id as source_account_id,
+        case
+            when bcs.market_value >= 0 then 'deposit'
+            else 'withdrawal'
+        end as kind,
+        bcs.market_value as amount,
+        i.kind as instrument_kind,
+        bcs.as_of
+    from {{ ref('int_bank_cash_snapshot') }} as bcs
+    inner join {{ source('raw', 'instrument') }} as i
+        on bcs.instrument_id = i.id
+    where bcs.is_opening_balance
 ),
 
 flows_in_source_window as (

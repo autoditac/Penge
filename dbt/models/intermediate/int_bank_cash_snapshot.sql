@@ -6,10 +6,12 @@
 --
 -- Emits rows strictly before each account's earliest observed
 -- `holding_snapshot`:
---   * one end-of-day row per historical booking date `< first_observed_as_of`,
+--   * one end-of-day row per historical booking date `< first_observed_as_of`
+--     (`is_opening_balance = false`),
 --   * plus one opening-balance row on `min(booking_date) - 1 day` when the
---     implied pre-history balance is non-zero (prevents spurious inception-day
---     returns in `mart_returns_daily`).
+--     implied pre-history balance is non-zero (`is_opening_balance = true`,
+--     so `mart_returns_daily` treats the introduced pre-history balance as
+--     initialization capital rather than investment return).
 --
 -- Observed snapshots on and after `first_observed_as_of` remain untouched.
 
@@ -66,10 +68,10 @@ daily_tx as (
         (t.ts at time zone 'UTC')::date
 ),
 
--- Compute each observed snapshot's implied pre-history ledger offset
--- (`market_value - sum(tx <= as_of)`). Snapshots that reconcile across
--- intervening bookings share the exact same offset; intraday syncs and
--- pending-payment balances diverge from the settled ledger offset.
+-- Compute each observed snapshot's cumulative booked transactions and implied
+-- pre-history ledger offset (`market_value - sum(tx <= as_of)`). Snapshots
+-- that reconcile across intervening bookings share the exact same offset;
+-- intraday syncs and pending-payment balances diverge.
 snapshot_tx_totals as (
     select
         ocs.account_id,
@@ -107,24 +109,42 @@ snapshot_reconciliation as (
     from snapshot_tx_totals
 ),
 
+-- Detect when an earlier snapshot already showed the exact same balance while
+-- intervening transactions booked later: direct evidence that the earlier
+-- reading reflected pending payment(s) that have now settled at `sr.as_of`.
 scored_anchors as (
     select
-        account_id,
-        instrument_id,
-        as_of as anchor_as_of,
-        market_value as anchor_market_value,
-        first_observed_as_of,
-        tx_count_on_day,
+        sr.account_id,
+        sr.instrument_id,
+        sr.as_of as anchor_as_of,
+        sr.market_value as anchor_market_value,
+        sr.first_observed_as_of,
+        sr.tx_count_on_day,
         count(*) over (
-            partition by account_id, instrument_id, implied_offset
-        ) as reconciling_snapshot_count
-    from snapshot_reconciliation
+            partition by sr.account_id, sr.instrument_id
+        ) as total_snapshot_count,
+        count(*) over (
+            partition by sr.account_id, sr.instrument_id, sr.implied_offset
+        ) as reconciling_snapshot_count,
+        exists(
+            select 1
+            from snapshot_reconciliation as prev
+            where
+                prev.account_id = sr.account_id
+                and prev.instrument_id = sr.instrument_id
+                and prev.as_of < sr.as_of
+                and prev.market_value = sr.market_value
+                and prev.implied_offset <> sr.implied_offset
+        ) as has_settled_pending_evidence
+    from snapshot_reconciliation as sr
 ),
 
--- Prefer the offset confirmed by the largest number of reconciling snapshots
--- (rejecting both early and late pending/intraday anomalies). On a tie (such
--- as two snapshots bracketing a newly booked pending payment), prefer a quiet
--- day and then the later snapshot once the booking has settled.
+-- Require settlement evidence whenever multiple snapshots disagree:
+--   1. Reconciled consensus (`reconciling_snapshot_count >= 2`),
+--   2. Single observed snapshot (no conflict), or
+--   3. Quiet snapshot with direct pending-to-booked settlement evidence.
+-- Conflicting, unconfirmed offsets defer reconstruction until a later sync
+-- confirms which balance is settled.
 anchor_candidates as (
     select
         account_id,
@@ -136,10 +156,17 @@ anchor_candidates as (
             partition by account_id, instrument_id
             order by
                 reconciling_snapshot_count desc,
+                (
+                    tx_count_on_day = 0 and has_settled_pending_evidence
+                ) desc,
                 (tx_count_on_day = 0) desc,
                 anchor_as_of desc
         ) as rn
     from scored_anchors
+    where
+        reconciling_snapshot_count >= 2
+        or total_snapshot_count = 1
+        or (tx_count_on_day = 0 and has_settled_pending_evidence)
 ),
 
 anchors as (
@@ -186,7 +213,8 @@ reconstructed_tx_days as (
         tx_date as as_of,
         (
             anchor_market_value - coalesce(tx_after_day, 0::numeric)
-        )::numeric(20, 4) as market_value
+        )::numeric(20, 4) as market_value,
+        false as is_opening_balance
     from tx_up_to_anchor
     where tx_date < first_observed_as_of
 ),
@@ -200,7 +228,8 @@ opening_days as (
             anchor_market_value
             - coalesce(tx_after_day, 0::numeric)
             - day_net
-        )::numeric(20, 4) as market_value
+        )::numeric(20, 4) as market_value,
+        true as is_opening_balance
     from tx_up_to_anchor
     where
         tx_date = first_tx_date
@@ -217,7 +246,8 @@ final as (
         account_id,
         instrument_id,
         as_of,
-        market_value
+        market_value,
+        is_opening_balance
     from reconstructed_tx_days
 
     union all
@@ -226,7 +256,8 @@ final as (
         account_id,
         instrument_id,
         as_of,
-        market_value
+        market_value,
+        is_opening_balance
     from opening_days
 )
 

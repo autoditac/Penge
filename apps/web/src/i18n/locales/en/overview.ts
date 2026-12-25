@@ -14,8 +14,6 @@ const overview = {
     changeUnavailable: "Change over this window unavailable",
     estimatedTag: "estimated",
     reportedValue: "Reported: {{value}}",
-    estimatedNote:
-      "Between monthly statements, the line estimates changes for accounts updated less often. All figures remain reported values.",
   },
   allocation: {
     title: "Allocation",

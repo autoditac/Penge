@@ -282,8 +282,8 @@ describe("Overview history", () => {
     ]);
     expect(screen.getByText(/^\+10\s?%$/)).toBeInTheDocument();
     expect(
-      screen.getByText(/Between monthly statements, the line estimates changes/),
-    ).toBeInTheDocument();
+      screen.queryByText(/Between monthly statements, the line estimates changes/),
+    ).not.toBeInTheDocument();
   });
 });
 

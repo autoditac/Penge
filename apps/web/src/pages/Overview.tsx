@@ -242,7 +242,6 @@ function NetWorthBody({
     return <EmptyState label={t("netWorth.emptyLabel")} />;
   }
   const option = buildNetWorthOption(points, paletteTokens[theme], currency);
-  const hasEstimated = points.some((point) => point.estimated);
 
   return (
     <Stack spacing={2}>
@@ -255,11 +254,6 @@ function NetWorthBody({
           timeframe: describeTimeframe(timeframe),
         })}
       />
-      {hasEstimated ? (
-        <Typography variant="caption" color="text.secondary" sx={{ m: 0 }}>
-          {t("netWorth.estimatedNote")}
-        </Typography>
-      ) : null}
     </Stack>
   );
 }

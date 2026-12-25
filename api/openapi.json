@@ -2588,6 +2588,284 @@
         "title": "HouseholdPaymentDetailLink",
         "type": "object"
       },
+      "HouseholdReimbursementLedgerItem": {
+        "additionalProperties": false,
+        "description": "Single expense or reimbursement line in the tracked categories.",
+        "properties": {
+          "amount_native": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Amount Native",
+            "type": "string"
+          },
+          "amount_reporting": {
+            "$ref": "#/components/schemas/HouseholdCurrencyPair"
+          },
+          "category_id": {
+            "title": "Category Id",
+            "type": "string"
+          },
+          "category_name": {
+            "title": "Category Name",
+            "type": "string"
+          },
+          "counterparty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Counterparty"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "kind": {
+            "enum": [
+              "expense",
+              "reimbursement"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "payer_or_provider": {
+            "title": "Payer Or Provider",
+            "type": "string"
+          },
+          "transaction_id": {
+            "title": "Transaction Id",
+            "type": "string"
+          },
+          "value_date": {
+            "format": "date",
+            "title": "Value Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "transaction_id",
+          "value_date",
+          "kind",
+          "payer_or_provider",
+          "description",
+          "counterparty",
+          "category_id",
+          "category_name",
+          "amount_native",
+          "currency",
+          "amount_reporting"
+        ],
+        "title": "HouseholdReimbursementLedgerItem",
+        "type": "object"
+      },
+      "HouseholdReimbursementMonthlyPoint": {
+        "additionalProperties": false,
+        "description": "Monthly flows and cumulative running open advance.",
+        "properties": {
+          "cumulative_gross_expenses": {
+            "$ref": "#/components/schemas/HouseholdCurrencyPair"
+          },
+          "cumulative_open_advance": {
+            "$ref": "#/components/schemas/HouseholdCurrencyPair"
+          },
+          "cumulative_reimbursements": {
+            "$ref": "#/components/schemas/HouseholdCurrencyPair"
+          },
+          "gross_expenses": {
+            "$ref": "#/components/schemas/HouseholdCurrencyPair"
+          },
+          "month": {
+            "format": "date",
+            "title": "Month",
+            "type": "string"
+          },
+          "reimbursements": {
+            "$ref": "#/components/schemas/HouseholdCurrencyPair"
+          }
+        },
+        "required": [
+          "month",
+          "gross_expenses",
+          "reimbursements",
+          "cumulative_gross_expenses",
+          "cumulative_reimbursements",
+          "cumulative_open_advance"
+        ],
+        "title": "HouseholdReimbursementMonthlyPoint",
+        "type": "object"
+      },
+      "HouseholdReimbursementPayerSummary": {
+        "additionalProperties": false,
+        "description": "Reimbursements grouped by payer (e.g. Beihilfe or Debeka).",
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/HouseholdCurrencyPair"
+          },
+          "payer": {
+            "title": "Payer",
+            "type": "string"
+          },
+          "share_of_expenses_pct": {
+            "$ref": "#/components/schemas/HouseholdCurrencyPercentPair"
+          },
+          "share_of_reimbursements_pct": {
+            "$ref": "#/components/schemas/HouseholdCurrencyPercentPair"
+          },
+          "transaction_count": {
+            "title": "Transaction Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "payer",
+          "amount",
+          "share_of_expenses_pct",
+          "share_of_reimbursements_pct",
+          "transaction_count"
+        ],
+        "title": "HouseholdReimbursementPayerSummary",
+        "type": "object"
+      },
+      "HouseholdReimbursementPeriodTotals": {
+        "additionalProperties": false,
+        "description": "Gross expenses, reimbursements, open advance, and payer breakdown.",
+        "properties": {
+          "expense_count": {
+            "title": "Expense Count",
+            "type": "integer"
+          },
+          "gross_expenses": {
+            "$ref": "#/components/schemas/HouseholdCurrencyPair"
+          },
+          "open_advance": {
+            "$ref": "#/components/schemas/HouseholdCurrencyPair"
+          },
+          "payers": {
+            "items": {
+              "$ref": "#/components/schemas/HouseholdReimbursementPayerSummary"
+            },
+            "title": "Payers",
+            "type": "array"
+          },
+          "reimbursement_count": {
+            "title": "Reimbursement Count",
+            "type": "integer"
+          },
+          "reimbursement_rate_pct": {
+            "$ref": "#/components/schemas/HouseholdCurrencyPercentPair"
+          },
+          "total_reimbursements": {
+            "$ref": "#/components/schemas/HouseholdCurrencyPair"
+          }
+        },
+        "required": [
+          "gross_expenses",
+          "total_reimbursements",
+          "open_advance",
+          "reimbursement_rate_pct",
+          "expense_count",
+          "reimbursement_count",
+          "payers"
+        ],
+        "title": "HouseholdReimbursementPeriodTotals",
+        "type": "object"
+      },
+      "HouseholdReimbursementYearSummary": {
+        "additionalProperties": false,
+        "description": "Calendar-year reimbursement summary.",
+        "properties": {
+          "totals": {
+            "$ref": "#/components/schemas/HouseholdReimbursementPeriodTotals"
+          },
+          "year": {
+            "title": "Year",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "year",
+          "totals"
+        ],
+        "title": "HouseholdReimbursementYearSummary",
+        "type": "object"
+      },
+      "HouseholdReimbursementsResponse": {
+        "additionalProperties": false,
+        "description": "Cumulative and annual reimbursement tracking report.",
+        "properties": {
+          "category_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Category Ids",
+            "type": "array"
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/HouseholdReportCoverage"
+          },
+          "filters": {
+            "$ref": "#/components/schemas/HouseholdReportFilters"
+          },
+          "freshness": {
+            "$ref": "#/components/schemas/HouseholdReportFreshness"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/HouseholdReimbursementLedgerItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "monthly": {
+            "items": {
+              "$ref": "#/components/schemas/HouseholdReimbursementMonthlyPoint"
+            },
+            "title": "Monthly",
+            "type": "array"
+          },
+          "total_items": {
+            "title": "Total Items",
+            "type": "integer"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/HouseholdReimbursementPeriodTotals"
+          },
+          "years": {
+            "items": {
+              "$ref": "#/components/schemas/HouseholdReimbursementYearSummary"
+            },
+            "title": "Years",
+            "type": "array"
+          }
+        },
+        "required": [
+          "filters",
+          "category_ids",
+          "totals",
+          "years",
+          "monthly",
+          "items",
+          "total_items",
+          "coverage",
+          "freshness"
+        ],
+        "title": "HouseholdReimbursementsResponse",
+        "type": "object"
+      },
       "HouseholdReportAllocation": {
         "additionalProperties": false,
         "description": "One signed category split on a canonical bank transaction.",
@@ -7497,6 +7775,144 @@
           }
         },
         "summary": "Household Report Drivers"
+      }
+    },
+    "/household/reports/reimbursements": {
+      "get": {
+        "description": "Return cumulative, annual, and monthly reimbursement tracking for expense categories.",
+        "operationId": "household_report_reimbursements_household_reports_reimbursements_get",
+        "parameters": [
+          {
+            "description": "One or more expense category ids (descendant-inclusive) to track.",
+            "in": "query",
+            "name": "category_id",
+            "required": true,
+            "schema": {
+              "description": "One or more expense category ids (descendant-inclusive) to track.",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "title": "Category Id",
+              "type": "array"
+            }
+          },
+          {
+            "description": "First day of the window (inclusive). Default: one year ago.",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "First day of the window (inclusive). Default: one year ago.",
+              "title": "Since"
+            }
+          },
+          {
+            "description": "Last day of the window (inclusive). Default: today.",
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Last day of the window (inclusive). Default: today.",
+              "title": "Until"
+            }
+          },
+          {
+            "description": "Repeat to select checking-account ids; default is all checking accounts.",
+            "in": "query",
+            "name": "account_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Repeat to select checking-account ids; default is all checking accounts.",
+              "title": "Account Id"
+            }
+          },
+          {
+            "description": "Repeat to filter household entity ids; default is all owned entities.",
+            "in": "query",
+            "name": "entity_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Repeat to filter household entity ids; default is all owned entities.",
+              "title": "Entity Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 500,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HouseholdReimbursementsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Household Report Reimbursements"
       }
     },
     "/household/reports/summary": {

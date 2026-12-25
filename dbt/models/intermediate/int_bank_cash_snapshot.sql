@@ -128,29 +128,57 @@ snapshot_reconciliation as (
         first_observed_as_of,
         last_observed_as_of,
         tx_count_on_day,
+        cum_tx_up_to_day,
         (market_value - cum_tx_up_to_day)::numeric(20, 4) as implied_offset
     from snapshot_tx_totals
 ),
 
+latest_snapshot as (
+    select
+        account_id,
+        instrument_id,
+        as_of as latest_as_of,
+        tx_count_on_day as latest_tx_count_on_day,
+        cum_tx_up_to_day as latest_cum_tx,
+        implied_offset as latest_implied_offset
+    from snapshot_reconciliation
+    where as_of = last_observed_as_of
+),
+
 -- Count distinct reconciled balance levels per implied offset rather than raw
 -- snapshot rows, so repeated unchanged readings of a persistent pending hold
--- only count as 1 state. Track each offset's active date span to verify
--- whether it still holds on the latest snapshot or recurred across an
--- intervening anomaly.
+-- only count as 1 state.
 offset_stats as (
     select
         account_id,
         instrument_id,
         implied_offset,
         count(distinct market_value) as reconciled_states,
-        min(as_of) as min_as_of,
-        max(as_of) as max_as_of,
-        max(last_observed_as_of) as last_observed_as_of
+        max(as_of) as max_as_of
     from snapshot_reconciliation
     group by
         account_id,
         instrument_id,
         implied_offset
+),
+
+-- Capture the cumulative booked total at each offset's latest snapshot so we
+-- can verify whether any transaction booked between that offset and a lower
+-- latest live balance.
+offset_latest_cum_tx as (
+    select
+        os.account_id,
+        os.instrument_id,
+        os.implied_offset,
+        os.reconciled_states,
+        os.max_as_of,
+        sr.cum_tx_up_to_day as offset_max_cum_tx
+    from offset_stats as os
+    inner join snapshot_reconciliation as sr
+        on
+            os.account_id = sr.account_id
+            and os.instrument_id = sr.instrument_id
+            and os.max_as_of = sr.as_of
 ),
 
 ranked_offsets as (
@@ -159,16 +187,15 @@ ranked_offsets as (
         instrument_id,
         implied_offset,
         reconciled_states,
-        min_as_of,
         max_as_of,
-        last_observed_as_of,
+        offset_max_cum_tx,
         count(*) over (
             partition by account_id, instrument_id
         ) as distinct_offsets,
         max(reconciled_states) over (
             partition by account_id, instrument_id
         ) as max_reconciled_states
-    from offset_stats
+    from offset_latest_cum_tx
 ),
 
 offset_leaders as (
@@ -179,7 +206,12 @@ offset_leaders as (
         ro.reconciled_states,
         ro.distinct_offsets,
         ro.max_reconciled_states,
-        ro.max_as_of = ro.last_observed_as_of as matches_latest,
+        ro.max_as_of = ls.latest_as_of as matches_latest,
+        (
+            ls.latest_tx_count_on_day = 0
+            and ls.latest_cum_tx = ro.offset_max_cum_tx
+            and ls.latest_implied_offset < ro.implied_offset
+        ) as latest_is_unbooked_debit_drop,
         sum(
             case
                 when ro.reconciled_states = ro.max_reconciled_states then 1
@@ -187,28 +219,24 @@ offset_leaders as (
             end
         ) over (
             partition by ro.account_id, ro.instrument_id
-        ) as leaders_at_max,
-        exists(
-            select 1
-            from snapshot_reconciliation as other
-            where
-                other.account_id = ro.account_id
-                and other.instrument_id = ro.instrument_id
-                and other.implied_offset <> ro.implied_offset
-                and other.as_of > ro.min_as_of
-                and other.as_of < ro.max_as_of
-        ) as recurred_across_anomaly
+        ) as leaders_at_max
     from ranked_offsets as ro
+    inner join latest_snapshot as ls
+        on
+            ro.account_id = ls.account_id
+            and ro.instrument_id = ls.instrument_id
 ),
 
 -- Accept an implied offset only when:
 --   1. Every observed snapshot agrees (`distinct_offsets = 1`), OR
 --   2. One unique offset is corroborated across at least 2 distinct balance
---      states (`reconciled_states >= 2` and `leaders_at_max = 1`) AND either
---      still holds on the latest snapshot (`matches_latest`) or recurred
---      after an intervening different offset (`recurred_across_anomaly`).
--- This rejects a temporary pending hold that spanned an unrelated booking
--- before settling to a new offset on the latest snapshot.
+--      states (`reconciled_states >= 2` and `leaders_at_max = 1`) AND either:
+--        * still holds on the latest observed snapshot (`matches_latest`), OR
+--        * the latest snapshot is a quiet lower-balance reading with zero
+--          intervening bookings (`latest_is_unbooked_debit_drop`, i.e. a fresh
+--          pending debit on the latest sync day rather than a settled hold).
+-- Otherwise defer reconstruction until booked balance movements settle the
+-- conflict.
 accepted_offsets as (
     select
         account_id,
@@ -221,7 +249,7 @@ accepted_offsets as (
             reconciled_states >= 2
             and reconciled_states = max_reconciled_states
             and leaders_at_max = 1
-            and (matches_latest or recurred_across_anomaly)
+            and (matches_latest or latest_is_unbooked_debit_drop)
         )
 ),
 

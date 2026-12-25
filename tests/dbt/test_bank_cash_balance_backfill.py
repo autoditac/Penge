@@ -379,6 +379,7 @@ def test_reconciled_anchor_rejects_early_and_late_pending_and_intraday_offsets(
     credit_plus_pending_acct = str(uuid.uuid4())
     conflicting_acct = str(uuid.uuid4())
     hold_spanning_booking_acct = str(uuid.uuid4())
+    interrupted_hold_acct = str(uuid.uuid4())
     null_cutoff_acct = str(uuid.uuid4())
     eur_cash = str(uuid.uuid4())
 
@@ -425,9 +426,15 @@ def test_reconciled_anchor_rejects_early_and_late_pending_and_intraday_offsets(
                     "name": "GLS hold spanning booking",
                 },
                 {
-                    "id": null_cutoff_acct,
+                    "id": interrupted_hold_acct,
                     "entity_id": entity_id,
                     "ext": "gls-7",
+                    "name": "GLS hold interrupted by intraday",
+                },
+                {
+                    "id": null_cutoff_acct,
+                    "entity_id": entity_id,
+                    "ext": "gls-8",
                     "name": "GLS null snapshot cutoff",
                 },
             ],
@@ -520,6 +527,29 @@ def test_reconciled_anchor_rejects_early_and_late_pending_and_intraday_offsets(
         ],
     )
 
+    # Case H: persistent -30 hold interrupted by an intraday reading on Jan 11 (snapshots
+    # 70/70/60/55/55 across Jan 10/11/12/13/15 with bookings +100 Jan 1, -10 Jan 11, -5 Jan 13,
+    # -30 Jan 14). Offset -30 has 3 balance levels but Jan 15 settled at offset 0 after -30
+    # booked -> must NOT accept offset -30 -> defer reconstruction.
+    _seed_ledger(
+        engine,
+        account_id=interrupted_hold_acct,
+        instrument_id=eur_cash,
+        txs=[
+            (date(2026, 1, 1), "100"),
+            (date(2026, 1, 11), "-10"),
+            (date(2026, 1, 13), "-5"),
+            (date(2026, 1, 14), "-30"),
+        ],
+        snaps=[
+            (date(2026, 1, 10), "70"),
+            (date(2026, 1, 11), "70"),
+            (date(2026, 1, 12), "60"),
+            (date(2026, 1, 13), "55"),
+            (date(2026, 1, 15), "55"),
+        ],
+    )
+
     # Case G: a NULL-valued raw snapshot on Jan 5 sets the cutoff at Jan 5 so Jan 5 is NOT
     # reconstructed (preventing duplicate rows in mart_position_value_daily), while Jan 1 IS.
     _seed_ledger(
@@ -547,8 +577,10 @@ def test_reconciled_anchor_rejects_early_and_late_pending_and_intraday_offsets(
     assert _fetch_backfill(engine, credit_plus_pending_acct) == {}
     # Case E: conflicting unconfirmed offsets -> deferred.
     assert _fetch_backfill(engine, conflicting_acct) == {}
-    # Case F: hold spanning another booking neither matches latest nor recurred -> deferred.
+    # Case F: hold spanning another booking neither matches latest nor is an unbooked drop -> defer.
     assert _fetch_backfill(engine, hold_spanning_booking_acct) == {}
+    # Case H: pending hold interrupted by intraday reading before settling on Jan 15 -> defer.
+    assert _fetch_backfill(engine, interrupted_hold_acct) == {}
     # Case G: Jan 5 cutoff from null raw snapshot -> only Jan 1 reconstructed, zero overlap.
     assert _fetch_backfill(engine, null_cutoff_acct) == {
         date(2026, 1, 1): Decimal("100.0000"),

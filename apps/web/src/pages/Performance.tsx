@@ -273,7 +273,6 @@ function TrendSection({ timeframe }: { readonly timeframe: Timeframe }): React.J
   const drawdown = drawdownSeries(statementSeries);
   const deepest = maxDrawdown(statementSeries);
   const byDate = new Map(netWorth.data.points.map((point) => [point.as_of, point]));
-  const hasEstimated = netWorth.data.points.some((point) => point.estimated);
   const textColor = chartTextColor();
 
   const option: EChartOption = {
@@ -396,7 +395,6 @@ function TrendSection({ timeframe }: { readonly timeframe: Timeframe }): React.J
       }
     >
       <EChart option={option} height={460} ariaLabel={t("trend.chartLabel", { currency })} />
-      {hasEstimated ? <p className="footnote">{t("trend.estimatedNote")}</p> : null}
     </Panel>
   );
 }
@@ -664,7 +662,6 @@ function DriftSection({ timeframe }: { readonly timeframe: Timeframe }): React.J
       <p className="footnote">
         <Trans ns="performance" i18nKey="drift.footnote" components={{ code: <code /> }} />
       </p>
-      {estimatedDates.size > 0 ? <p className="footnote">{t("drift.estimatedFootnote")}</p> : null}
     </Panel>
   );
 }
@@ -862,9 +859,6 @@ function DrilldownBody({
           </tbody>
         </table>
       </TableScroll>
-      {estimatedDates.size > 0 ? (
-        <p className="footnote">{t("drilldown.estimatedFootnote")}</p>
-      ) : null}
     </>
   );
 }

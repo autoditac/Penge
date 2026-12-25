@@ -16,8 +16,6 @@ const overview: Translation<typeof en> = {
     changeUnavailable: "Veränderung in diesem Zeitraum nicht verfügbar",
     estimatedTag: "geschätzt",
     reportedValue: "Berichtsstand: {{value}}",
-    estimatedNote:
-      "Zwischen monatlichen Berichten schätzt die Linie Veränderungen bei seltener aktualisierten Konten. Alle Zahlen bleiben gemeldete Stände.",
   },
   allocation: {
     title: "Aufteilung",

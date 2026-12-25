@@ -31,12 +31,25 @@ from penge.analytics.household import (
     reconciliation_status,
     subtract_report_totals,
 )
+from penge.analytics.household_drivers import (
+    CurrencyPercentPair,
+    CurrencyRatePair,
+    ExpenseDriverNode,
+    compute_expense_drivers,
+)
 from penge.api.household_models import (
     HouseholdCategoryNode,
     HouseholdCategoryReportResponse,
     HouseholdCurrencyAmount,
     HouseholdCurrencyPair,
+    HouseholdCurrencyPercentPair,
+    HouseholdCurrencyRate,
+    HouseholdCurrencyRatePair,
+    HouseholdExpenseDriverNode,
+    HouseholdExpenseDriversResponse,
+    HouseholdExpenseDriversSummary,
     HouseholdGranularity,
+    HouseholdMonthlyExpensePoint,
     HouseholdPaymentDetailLink,
     HouseholdReportAllocation,
     HouseholdReportChange,
@@ -48,6 +61,7 @@ from penge.api.household_models import (
     HouseholdReportTransaction,
     HouseholdReportTransactionsResponse,
     HouseholdReportWindow,
+    HouseholdTopExpenseTransaction,
     HouseholdTreatment,
     HouseholdTrendPoint,
 )
@@ -320,6 +334,110 @@ def build_category_response(
         categories=nodes,
         coverage=coverage,
         freshness=freshness,
+    )
+
+
+def build_drivers_response(
+    *,
+    transactions: Sequence[BankTransaction],
+    categories: Sequence[Category],
+    filters: HouseholdReportFilters,
+    coverage: HouseholdReportCoverage,
+    freshness: HouseholdReportFreshness,
+    history_start: date | None,
+    baseline_months: int = 12,
+    sparkline_months: int = 12,
+    exclude_category_ids: frozenset[str] = frozenset(),
+) -> HouseholdExpenseDriversResponse:
+    """Build outlier-resistant expense drivers against a rolling monthly median."""
+    report = compute_expense_drivers(
+        transactions,
+        categories,
+        since=filters.since,
+        until=filters.until,
+        baseline_months=baseline_months,
+        sparkline_months=sparkline_months,
+        history_start=history_start,
+        account_ids=frozenset(filters.account_ids),
+        entity_ids=frozenset(filters.entity_ids) or None,
+        exclude_category_ids=exclude_category_ids,
+    )
+    return HouseholdExpenseDriversResponse(
+        filters=filters,
+        months_in_window=report.months_in_window,
+        baseline_since=report.baseline_since,
+        baseline_until=report.baseline_until,
+        baseline_month_count=report.baseline_month_count,
+        requested_baseline_months=report.requested_baseline_months,
+        excluded_category_ids=list(report.excluded_category_ids),
+        summary=HouseholdExpenseDriversSummary(
+            current_monthly=_rate_pair_to_model(report.summary.current_monthly),
+            current_ex_one_offs_monthly=_rate_pair_to_model(
+                report.summary.current_ex_one_offs_monthly
+            ),
+            one_off_impact_monthly=_rate_pair_to_model(report.summary.one_off_impact_monthly),
+            baseline_median=_rate_pair_to_model(report.summary.baseline_median),
+            baseline_p25=_rate_pair_to_model(report.summary.baseline_p25),
+            baseline_p75=_rate_pair_to_model(report.summary.baseline_p75),
+            delta_monthly=_rate_pair_to_model(report.summary.delta_monthly),
+            delta_pct=_percent_pair_to_model(report.summary.delta_pct),
+        ),
+        categories=[_driver_node_to_model(node) for node in report.categories],
+        coverage=coverage,
+        freshness=freshness,
+    )
+
+
+def _rate_pair_to_model(pair: CurrencyRatePair) -> HouseholdCurrencyRatePair:
+    return HouseholdCurrencyRatePair(
+        eur=HouseholdCurrencyRate(amount=pair.eur.amount, complete=pair.eur.complete),
+        dkk=HouseholdCurrencyRate(amount=pair.dkk.amount, complete=pair.dkk.complete),
+    )
+
+
+def _percent_pair_to_model(pair: CurrencyPercentPair) -> HouseholdCurrencyPercentPair:
+    return HouseholdCurrencyPercentPair(eur=pair.eur, dkk=pair.dkk)
+
+
+def _driver_node_to_model(node: ExpenseDriverNode) -> HouseholdExpenseDriverNode:
+    top_tx = (
+        None
+        if node.top_transaction is None
+        else HouseholdTopExpenseTransaction(
+            transaction_id=node.top_transaction.transaction_id,
+            value_date=node.top_transaction.value_date,
+            description=node.top_transaction.description,
+            counterparty=node.top_transaction.counterparty,
+            amount=_pair_to_model(node.top_transaction.amount),
+            share_of_gross_pct=_percent_pair_to_model(node.top_transaction.share_of_gross_pct),
+        )
+    )
+    return HouseholdExpenseDriverNode(
+        category_id=node.category_id,
+        parent_id=node.parent_id,
+        name=node.name,
+        sort_order=node.sort_order,
+        archived=node.archived,
+        transaction_count=node.transaction_count,
+        current_monthly=_rate_pair_to_model(node.current_monthly),
+        baseline_median=_rate_pair_to_model(node.baseline_median),
+        baseline_p25=_rate_pair_to_model(node.baseline_p25),
+        baseline_p75=_rate_pair_to_model(node.baseline_p75),
+        delta_monthly=_rate_pair_to_model(node.delta_monthly),
+        delta_pct=_percent_pair_to_model(node.delta_pct),
+        status=node.status,
+        is_one_off=node.is_one_off,
+        top_transaction=top_tx,
+        sparkline=[
+            HouseholdMonthlyExpensePoint(
+                month=point.month,
+                net_expenses=(
+                    None if point.net_expenses is None else _pair_to_model(point.net_expenses)
+                ),
+            )
+            for point in node.sparkline
+        ],
+        children=[_driver_node_to_model(child) for child in node.children],
     )
 
 

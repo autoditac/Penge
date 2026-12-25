@@ -616,6 +616,102 @@ export type HouseholdReportCategoriesResponse = z.infer<typeof householdReportCa
 export type HouseholdReportTransaction = z.infer<typeof householdReportTransactionSchema>;
 export type HouseholdReportTransactionsResponse = z.infer<typeof householdReportTransactionsSchema>;
 
+const householdCurrencyRateSchema = z.object({
+  amount: decimalString.nullable(),
+  complete: z.boolean(),
+});
+const householdCurrencyRatePairSchema = z.object({
+  dkk: householdCurrencyRateSchema,
+  eur: householdCurrencyRateSchema,
+});
+const householdCurrencyPercentPairSchema = z.object({
+  dkk: decimalString.nullable(),
+  eur: decimalString.nullable(),
+});
+const householdMonthlyExpensePointSchema = z.object({
+  month: isoDateString,
+  net_expenses: householdReportCurrencyPairSchema.nullable(),
+});
+const householdTopExpenseTransactionSchema = z.object({
+  amount: householdReportCurrencyPairSchema,
+  counterparty: z.string().nullable(),
+  description: z.string().nullable(),
+  share_of_gross_pct: householdCurrencyPercentPairSchema,
+  transaction_id: z.string(),
+  value_date: isoDateString,
+});
+const householdDriverStatusSchema = z.enum([
+  "one_off",
+  "above_normal",
+  "below_normal",
+  "normal",
+  "insufficient_history",
+]);
+export type HouseholdExpenseDriverNode = {
+  readonly archived: boolean;
+  readonly baseline_median: z.infer<typeof householdCurrencyRatePairSchema>;
+  readonly baseline_p25: z.infer<typeof householdCurrencyRatePairSchema>;
+  readonly baseline_p75: z.infer<typeof householdCurrencyRatePairSchema>;
+  readonly category_id: string;
+  readonly children: HouseholdExpenseDriverNode[];
+  readonly current_monthly: z.infer<typeof householdCurrencyRatePairSchema>;
+  readonly delta_monthly: z.infer<typeof householdCurrencyRatePairSchema>;
+  readonly delta_pct: z.infer<typeof householdCurrencyPercentPairSchema>;
+  readonly is_one_off: boolean;
+  readonly name: string;
+  readonly parent_id: string | null;
+  readonly sort_order: number;
+  readonly sparkline: z.infer<typeof householdMonthlyExpensePointSchema>[];
+  readonly status: z.infer<typeof householdDriverStatusSchema>;
+  readonly top_transaction: z.infer<typeof householdTopExpenseTransactionSchema> | null;
+  readonly transaction_count: number;
+};
+const householdExpenseDriverNodeSchema: z.ZodType<HouseholdExpenseDriverNode> = z.lazy(() =>
+  z.object({
+    archived: z.boolean(),
+    baseline_median: householdCurrencyRatePairSchema,
+    baseline_p25: householdCurrencyRatePairSchema,
+    baseline_p75: householdCurrencyRatePairSchema,
+    category_id: z.string(),
+    children: z.array(householdExpenseDriverNodeSchema),
+    current_monthly: householdCurrencyRatePairSchema,
+    delta_monthly: householdCurrencyRatePairSchema,
+    delta_pct: householdCurrencyPercentPairSchema,
+    is_one_off: z.boolean(),
+    name: z.string(),
+    parent_id: z.string().nullable(),
+    sort_order: z.number().int(),
+    sparkline: z.array(householdMonthlyExpensePointSchema),
+    status: householdDriverStatusSchema,
+    top_transaction: householdTopExpenseTransactionSchema.nullable(),
+    transaction_count: z.number().int().nonnegative(),
+  }),
+);
+const householdExpenseDriversSummarySchema = z.object({
+  baseline_median: householdCurrencyRatePairSchema,
+  baseline_p25: householdCurrencyRatePairSchema,
+  baseline_p75: householdCurrencyRatePairSchema,
+  current_ex_one_offs_monthly: householdCurrencyRatePairSchema,
+  current_monthly: householdCurrencyRatePairSchema,
+  delta_monthly: householdCurrencyRatePairSchema,
+  delta_pct: householdCurrencyPercentPairSchema,
+  one_off_impact_monthly: householdCurrencyRatePairSchema,
+});
+export const householdExpenseDriversSchema = z.object({
+  baseline_month_count: z.number().int().nonnegative(),
+  baseline_since: isoDateString.nullable(),
+  baseline_until: isoDateString.nullable(),
+  categories: z.array(householdExpenseDriverNodeSchema),
+  coverage: householdReportCoverageSchema,
+  excluded_category_ids: z.array(z.string()),
+  filters: householdReportFiltersSchema,
+  freshness: householdReportFreshnessSchema,
+  months_in_window: decimalString,
+  requested_baseline_months: z.number().int().positive(),
+  summary: householdExpenseDriversSummarySchema,
+});
+export type HouseholdExpenseDriversResponse = z.infer<typeof householdExpenseDriversSchema>;
+
 /* ---- public merchant reference index (#332) ---- */
 
 export const vendorReferenceIndexStatusSchema = z.object({

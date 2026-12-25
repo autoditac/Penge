@@ -19,11 +19,13 @@ from sqlalchemy.engine import Engine
 
 from penge.analytics import ReturnPoint, ReturnsError, mwr_from_series, twr_summary
 from penge.analytics.household import BankTransaction, Category, previous_window
+from penge.analytics.household_drivers import driver_fetch_since
 from penge.api import data
 from penge.api.account_kinds import reporting_kind
 from penge.api.connections.config import ConnectionsConfig
 from penge.api.household_models import (
     HouseholdCategoryReportResponse,
+    HouseholdExpenseDriversResponse,
     HouseholdGranularity,
     HouseholdReportFilters,
     HouseholdReportFreshness,
@@ -32,6 +34,7 @@ from penge.api.household_models import (
 )
 from penge.api.household_reporting import (
     build_category_response,
+    build_drivers_response,
     build_report_coverage,
     build_summary_response,
     build_transactions_response,
@@ -347,6 +350,12 @@ _HouseholdCategoryParam = Annotated[
     str | None,
     Query(description="Category id; includes descendant categories."),
 ]
+_HouseholdExcludeCategoryParam = Annotated[
+    list[str] | None,
+    Query(
+        description="Repeat to exclude expense category ids (and their descendants) from drivers."
+    ),
+]
 
 
 def _household_scope(
@@ -596,6 +605,85 @@ def household_report_categories(
         filters=filters,
         coverage=coverage,
         freshness=freshness,
+    )
+
+
+@router.get(
+    "/household/reports/drivers",
+    response_model=HouseholdExpenseDriversResponse,
+)
+def household_report_drivers(
+    since: _SinceParam = None,
+    until: _UntilParam = None,
+    account_id: _HouseholdAccountParam = None,
+    entity_id: _HouseholdEntityParam = None,
+    exclude_category_id: _HouseholdExcludeCategoryParam = None,
+    baseline_months: Annotated[int, Query(ge=1, le=36)] = 12,
+    sparkline_months: Annotated[int, Query(ge=1, le=24)] = 12,
+) -> HouseholdExpenseDriversResponse:
+    """Return outlier-resistant expense drivers compared against a monthly median baseline."""
+    resolved_since, resolved_until, account_ids, entity_ids = _household_scope(
+        since=since,
+        until=until,
+        account_ids=account_id,
+        entity_ids=entity_id,
+    )
+    filters = _household_filters(
+        since=resolved_since,
+        until=resolved_until,
+        account_ids=account_ids,
+        entity_ids=entity_ids,
+        category_id=None,
+        granularity=HouseholdGranularity.MONTH,
+    )
+    categories = categories_from_rows(data.fetch_household_categories())
+    excluded_ids = list(dict.fromkeys(exclude_category_id or ()))
+    for excluded in excluded_ids:
+        _validate_household_category(categories, excluded)
+    fetch_since = driver_fetch_since(
+        since=resolved_since,
+        until=resolved_until,
+        baseline_months=baseline_months,
+        sparkline_months=sparkline_months,
+    )
+    transactions = _household_category_transactions(
+        rows=data.fetch_household_report_facts(
+            since=fetch_since,
+            until=resolved_until,
+            account_ids=account_ids,
+            entity_ids=entity_ids,
+        ),
+    )
+    freshness, history_start = _household_freshness(
+        account_ids=account_ids,
+        entity_ids=entity_ids,
+        until=resolved_until,
+    )
+    coverage = build_report_coverage(
+        transactions=transactions,
+        categories=categories,
+        since=resolved_since,
+        until=resolved_until,
+        account_ids=account_ids,
+        entity_ids=entity_ids,
+        category_id=None,
+        history_start=history_start,
+        unmatched_detail_count=data.fetch_household_unmatched_payment_detail_count(
+            since=resolved_since,
+            until=resolved_until,
+            entity_ids=entity_ids,
+        ),
+    )
+    return build_drivers_response(
+        transactions=transactions,
+        categories=categories,
+        filters=filters,
+        coverage=coverage,
+        freshness=freshness,
+        history_start=history_start,
+        baseline_months=baseline_months,
+        sparkline_months=sparkline_months,
+        exclude_category_ids=frozenset(excluded_ids),
     )
 
 

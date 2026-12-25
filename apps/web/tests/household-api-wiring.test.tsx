@@ -644,6 +644,50 @@ describe("household live API wiring", () => {
             coverage,
             freshness,
           };
+        } else if (url.pathname === "/household/reports/drivers") {
+          body = {
+            filters: { ...filters, granularity: "month", category_id: null },
+            months_in_window: "3",
+            baseline_since: "2025-09-01",
+            baseline_until: "2026-08-31",
+            baseline_month_count: 12,
+            requested_baseline_months: 12,
+            excluded_category_ids: url.searchParams.getAll("exclude_category_id"),
+            summary: {
+              current_monthly: {
+                eur: { amount: "100.00", complete: true },
+                dkk: { amount: "750.00", complete: true },
+              },
+              current_ex_one_offs_monthly: {
+                eur: { amount: "100.00", complete: true },
+                dkk: { amount: "750.00", complete: true },
+              },
+              one_off_impact_monthly: {
+                eur: { amount: "0.00", complete: true },
+                dkk: { amount: "0.00", complete: true },
+              },
+              baseline_median: {
+                eur: { amount: "90.00", complete: true },
+                dkk: { amount: "675.00", complete: true },
+              },
+              baseline_p25: {
+                eur: { amount: "80.00", complete: true },
+                dkk: { amount: "600.00", complete: true },
+              },
+              baseline_p75: {
+                eur: { amount: "100.00", complete: true },
+                dkk: { amount: "750.00", complete: true },
+              },
+              delta_monthly: {
+                eur: { amount: "10.00", complete: true },
+                dkk: { amount: "75.00", complete: true },
+              },
+              delta_pct: { eur: "11.1", dkk: "11.1" },
+            },
+            categories: [],
+            coverage,
+            freshness,
+          };
         } else if (url.pathname === "/household/reports/transactions") {
           body = { filters, search: null, items: [], limit: 100, offset: 0, total: 0 };
         } else {
@@ -693,6 +737,50 @@ describe("household live API wiring", () => {
           };
         } else if (url.pathname === "/household/reports/categories") {
           body = { filters, categories: [], coverage, freshness };
+        } else if (url.pathname === "/household/reports/drivers") {
+          body = {
+            filters: { ...filters, granularity: "month", category_id: null },
+            months_in_window: "3",
+            baseline_since: "2025-09-01",
+            baseline_until: "2026-08-31",
+            baseline_month_count: 12,
+            requested_baseline_months: 12,
+            excluded_category_ids: [],
+            summary: {
+              current_monthly: {
+                eur: { amount: "0.00", complete: true },
+                dkk: { amount: "0.00", complete: true },
+              },
+              current_ex_one_offs_monthly: {
+                eur: { amount: "0.00", complete: true },
+                dkk: { amount: "0.00", complete: true },
+              },
+              one_off_impact_monthly: {
+                eur: { amount: "0.00", complete: true },
+                dkk: { amount: "0.00", complete: true },
+              },
+              baseline_median: {
+                eur: { amount: "0.00", complete: true },
+                dkk: { amount: "0.00", complete: true },
+              },
+              baseline_p25: {
+                eur: { amount: "0.00", complete: true },
+                dkk: { amount: "0.00", complete: true },
+              },
+              baseline_p75: {
+                eur: { amount: "0.00", complete: true },
+                dkk: { amount: "0.00", complete: true },
+              },
+              delta_monthly: {
+                eur: { amount: "0.00", complete: true },
+                dkk: { amount: "0.00", complete: true },
+              },
+              delta_pct: { eur: null, dkk: null },
+            },
+            categories: [],
+            coverage,
+            freshness,
+          };
         } else if (url.pathname === "/household/reports/transactions") {
           body = { filters, search: null, items: [], limit: 100, offset: 0, total: 0 };
         } else {

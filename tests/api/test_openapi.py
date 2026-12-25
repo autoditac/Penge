@@ -57,6 +57,7 @@ class TestOpenApiSchema:
             "/household/payment-details",
             "/household/reports/summary",
             "/household/reports/categories",
+            "/household/reports/drivers",
             "/household/reports/transactions",
             "/vendors/reference-index/status",
             "/vendors/reference-index/search",

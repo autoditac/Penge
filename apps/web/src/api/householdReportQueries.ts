@@ -2,18 +2,33 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import type { InfiniteData, UseInfiniteQueryResult, UseQueryResult } from "@tanstack/react-query";
 
 import {
+  fetchHouseholdExpenseDrivers,
   fetchHouseholdReportCategories,
   fetchHouseholdReportSummary,
   fetchHouseholdReportTransactions,
 } from "./householdReportsClient";
+import type { ExpenseDriversQueryParams } from "./householdReportsClient";
 import type { HouseholdFilters } from "../household/types";
 import type {
+  HouseholdExpenseDriversResponse,
   HouseholdReportCategoriesResponse,
   HouseholdReportSummaryResponse,
   HouseholdReportTransactionsResponse,
 } from "./schemas";
 
 const staleTime = 30_000;
+
+export function useHouseholdExpenseDrivers(
+  params: ExpenseDriversQueryParams,
+  enabled = true,
+): UseQueryResult<HouseholdExpenseDriversResponse, Error> {
+  return useQuery({
+    queryKey: ["household", "reports", "drivers", params],
+    queryFn: () => fetchHouseholdExpenseDrivers(params),
+    staleTime,
+    enabled,
+  });
+}
 
 export function useHouseholdReportSummary(
   filters: HouseholdFilters,

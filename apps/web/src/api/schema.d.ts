@@ -486,6 +486,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/household/reports/drivers": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Household Report Drivers
+     * @description Return outlier-resistant expense drivers compared against a monthly median baseline.
+     */
+    get: operations["household_report_drivers_household_reports_drivers_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/household/reports/summary": {
     parameters: {
       query?: never;
@@ -1768,11 +1788,125 @@ export interface components {
       eur: components["schemas"]["HouseholdCurrencyAmount"];
     };
     /**
+     * HouseholdCurrencyPercentPair
+     * @description EUR and DKK percentage values (None when baseline <= 0 or incomplete).
+     */
+    HouseholdCurrencyPercentPair: {
+      /** Dkk */
+      dkk: string | null;
+      /** Eur */
+      eur: string | null;
+    };
+    /**
+     * HouseholdCurrencyRate
+     * @description Derived monthly rate or percentile in one reporting currency.
+     */
+    HouseholdCurrencyRate: {
+      /** Amount */
+      amount: string | null;
+      /** Complete */
+      complete: boolean;
+    };
+    /**
+     * HouseholdCurrencyRatePair
+     * @description Derived EUR and DKK rates kept in parallel.
+     */
+    HouseholdCurrencyRatePair: {
+      dkk: components["schemas"]["HouseholdCurrencyRate"];
+      eur: components["schemas"]["HouseholdCurrencyRate"];
+    };
+    /**
+     * HouseholdExpenseDriverNode
+     * @description Hierarchical expense category with median baseline, delta, and outlier signal.
+     */
+    HouseholdExpenseDriverNode: {
+      /** Archived */
+      archived: boolean;
+      baseline_median: components["schemas"]["HouseholdCurrencyRatePair"];
+      baseline_p25: components["schemas"]["HouseholdCurrencyRatePair"];
+      baseline_p75: components["schemas"]["HouseholdCurrencyRatePair"];
+      /** Category Id */
+      category_id: string;
+      /** Children */
+      children: components["schemas"]["HouseholdExpenseDriverNode"][];
+      current_monthly: components["schemas"]["HouseholdCurrencyRatePair"];
+      delta_monthly: components["schemas"]["HouseholdCurrencyRatePair"];
+      delta_pct: components["schemas"]["HouseholdCurrencyPercentPair"];
+      /** Is One Off */
+      is_one_off: boolean;
+      /** Name */
+      name: string;
+      /** Parent Id */
+      parent_id: string | null;
+      /** Sort Order */
+      sort_order: number;
+      /** Sparkline */
+      sparkline: components["schemas"]["HouseholdMonthlyExpensePoint"][];
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "one_off" | "above_normal" | "below_normal" | "normal" | "insufficient_history";
+      top_transaction: components["schemas"]["HouseholdTopExpenseTransaction"] | null;
+      /** Transaction Count */
+      transaction_count: number;
+    };
+    /**
+     * HouseholdExpenseDriversResponse
+     * @description Outlier-resistant expense drivers compared against a monthly median baseline.
+     */
+    HouseholdExpenseDriversResponse: {
+      /** Baseline Month Count */
+      baseline_month_count: number;
+      /** Baseline Since */
+      baseline_since: string | null;
+      /** Baseline Until */
+      baseline_until: string | null;
+      /** Categories */
+      categories: components["schemas"]["HouseholdExpenseDriverNode"][];
+      coverage: components["schemas"]["HouseholdReportCoverage"];
+      /** Excluded Category Ids */
+      excluded_category_ids: string[];
+      filters: components["schemas"]["HouseholdReportFilters"];
+      freshness: components["schemas"]["HouseholdReportFreshness"];
+      /** Months In Window */
+      months_in_window: string;
+      /** Requested Baseline Months */
+      requested_baseline_months: number;
+      summary: components["schemas"]["HouseholdExpenseDriversSummary"];
+    };
+    /**
+     * HouseholdExpenseDriversSummary
+     * @description Headline run-rate vs. actual spending across non-excluded expenses.
+     */
+    HouseholdExpenseDriversSummary: {
+      baseline_median: components["schemas"]["HouseholdCurrencyRatePair"];
+      baseline_p25: components["schemas"]["HouseholdCurrencyRatePair"];
+      baseline_p75: components["schemas"]["HouseholdCurrencyRatePair"];
+      current_ex_one_offs_monthly: components["schemas"]["HouseholdCurrencyRatePair"];
+      current_monthly: components["schemas"]["HouseholdCurrencyRatePair"];
+      delta_monthly: components["schemas"]["HouseholdCurrencyRatePair"];
+      delta_pct: components["schemas"]["HouseholdCurrencyPercentPair"];
+      one_off_impact_monthly: components["schemas"]["HouseholdCurrencyRatePair"];
+    };
+    /**
      * HouseholdGranularity
      * @description Supported report bucket sizes.
      * @enum {string}
      */
     HouseholdGranularity: "day" | "month" | "year";
+    /**
+     * HouseholdMonthlyExpensePoint
+     * @description One calendar month in a category's sparkline.
+     */
+    HouseholdMonthlyExpensePoint: {
+      /**
+       * Month
+       * Format: date
+       */
+      month: string;
+      net_expenses: components["schemas"]["HouseholdCurrencyPair"] | null;
+    };
     /**
      * HouseholdPaymentDetailLink
      * @description Minimal, whitelisted PayPal enrichment attached to a bank movement.
@@ -2019,6 +2153,25 @@ export interface components {
        * Format: date
        */
       until: string;
+    };
+    /**
+     * HouseholdTopExpenseTransaction
+     * @description Largest single gross expense allocation in the current window.
+     */
+    HouseholdTopExpenseTransaction: {
+      amount: components["schemas"]["HouseholdCurrencyPair"];
+      /** Counterparty */
+      counterparty: string | null;
+      /** Description */
+      description: string | null;
+      share_of_gross_pct: components["schemas"]["HouseholdCurrencyPercentPair"];
+      /** Transaction Id */
+      transaction_id: string;
+      /**
+       * Value Date
+       * Format: date
+       */
+      value_date: string;
     };
     /**
      * HouseholdTreatment
@@ -3878,6 +4031,48 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["HouseholdCategoryReportResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  household_report_drivers_household_reports_drivers_get: {
+    parameters: {
+      query?: {
+        /** @description First day of the window (inclusive). Default: one year ago. */
+        since?: string | null;
+        /** @description Last day of the window (inclusive). Default: today. */
+        until?: string | null;
+        /** @description Repeat to select checking-account ids; default is all checking accounts. */
+        account_id?: string[] | null;
+        /** @description Repeat to filter household entity ids; default is all owned entities. */
+        entity_id?: string[] | null;
+        /** @description Repeat to exclude expense category ids (and their descendants) from drivers. */
+        exclude_category_id?: string[] | null;
+        baseline_months?: number;
+        sparkline_months?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HouseholdExpenseDriversResponse"];
         };
       };
       /** @description Validation Error */

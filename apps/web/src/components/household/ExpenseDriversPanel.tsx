@@ -706,17 +706,21 @@ function DriverSparkline({
   const p25 = numericRate(node.baseline_p25, currency);
   const p75 = numericRate(node.baseline_p75, currency);
 
-  const positiveValues = values.filter((v): v is number => v !== null && v > 0);
-  const maxVal = Math.max(1, ...positiveValues, median ?? 0, p75 ?? 0);
+  const finiteValues = values.filter((v): v is number => v !== null);
+  const minVal = Math.min(0, ...finiteValues, median ?? 0, p25 ?? 0);
+  const rawMax = Math.max(0, ...finiteValues, median ?? 0, p75 ?? 0);
+  const maxVal = rawMax === minVal ? minVal + 1 : rawMax;
+  const span = maxVal - minVal;
   const width = 96;
   const height = 26;
+  const padY = 2;
+  const plotHeight = height - padY * 2;
+  const yOf = (value: number): number => padY + ((maxVal - value) / span) * plotHeight;
+  const zeroY = yOf(0);
   const count = Math.max(1, values.length);
   const slotWidth = width / count;
   const barWidth = Math.max(2, slotWidth - 2);
-  const medianY =
-    median !== null && median >= 0
-      ? height - Math.min(height - 2, (median / maxVal) * (height - 4))
-      : null;
+  const medianY = median !== null ? yOf(median) : null;
 
   return (
     <Box
@@ -726,23 +730,29 @@ function DriverSparkline({
       viewBox={`0 0 ${width} ${height}`}
       sx={{ width, height, display: "block", overflow: "visible" }}
     >
+      {minVal < 0 ? (
+        <line x1={0} y1={zeroY} x2={width} y2={zeroY} stroke={tokens.border} strokeWidth={1} />
+      ) : null}
       {values.map((value, index) => {
         if (value === null) {
           return null;
         }
-        const clamped = Math.max(0, value);
-        const barHeight = clamped === 0 ? 1 : Math.max(2, (clamped / maxVal) * (height - 4));
+        const valueY = yOf(value);
+        const topY = value >= 0 ? Math.min(valueY, zeroY - 1) : zeroY;
+        const barHeight = value === 0 ? 1 : Math.max(2, Math.abs(valueY - zeroY));
         const fill =
-          p75 !== null && clamped > p75
-            ? tokens.watch
-            : p25 !== null && clamped < p25
-              ? tokens.good
-              : tokens.textMuted;
+          value < 0
+            ? tokens.good
+            : p75 !== null && value > p75
+              ? tokens.watch
+              : p25 !== null && value < p25
+                ? tokens.good
+                : tokens.textMuted;
         return (
           <rect
             key={node.sparkline[index]?.month ?? index}
             x={index * slotWidth + 1}
-            y={height - barHeight}
+            y={value === 0 ? zeroY - 0.5 : topY}
             width={barWidth}
             height={barHeight}
             rx={1}

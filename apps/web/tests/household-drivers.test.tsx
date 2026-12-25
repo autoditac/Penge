@@ -285,4 +285,41 @@ describe("ExpenseDriversPanel", () => {
     expect(within(table).getByText("Über Normalbereich")).toBeInTheDocument();
     expect(within(table).getByText(/76,9 %/)).toBeInTheDocument();
   });
+
+  it("renders signed negative net refund months and negative median reference line in sparkline", () => {
+    const withRefund: HouseholdExpenseDriversResponse = {
+      ...sampleDrivers,
+      categories: [
+        {
+          ...sampleDrivers.categories[1]!,
+          category_id: "refund-cat",
+          name: "Health",
+          baseline_median: rate("-50.00", "-375.00"),
+          sparkline: [
+            { month: "2026-09-01", net_expenses: pair("100.00", "750.00") },
+            { month: "2026-10-01", net_expenses: pair("-200.00", "-1500.00") },
+            { month: "2026-11-01", net_expenses: pair("0.00", "0.00") },
+          ],
+        },
+      ],
+    };
+    renderWithTheme(
+      <ExpenseDriversPanel
+        mode="rolling3m"
+        onModeChange={vi.fn()}
+        excludeCategoryOptions={[]}
+        excludedCategoryIds={[]}
+        onExcludedCategoryIdsChange={vi.fn()}
+        data={withRefund}
+        loading={false}
+        error={null}
+        onRetry={vi.fn()}
+        onDrilldownCategory={vi.fn()}
+      />,
+    );
+    const svg = screen.getByRole("img", { name: "12-month monthly expense trend for Health" });
+    // Two <line> elements: zero baseline (because minVal < 0) + dashed negative median line.
+    expect(svg.querySelectorAll("line")).toHaveLength(2);
+    expect(svg.querySelectorAll("rect")).toHaveLength(3);
+  });
 });

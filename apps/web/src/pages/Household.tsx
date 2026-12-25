@@ -263,9 +263,15 @@ function HouseholdDashboardPage(): React.JSX.Element {
       label: path,
     })),
   };
+  const validExcludedSet = new Set(validExcludedCategoryIds);
   const driversExcludeOptions = flatCategories
-    .filter(({ kind, archived }) => kind === "expense" && !archived)
-    .map(({ id, path }) => ({ id, label: path }));
+    .filter(
+      ({ id, kind, archived }) => kind === "expense" && (!archived || validExcludedSet.has(id)),
+    )
+    .map(({ id, path, archived }) => ({
+      id,
+      label: archived ? `${path}${t("archivedSuffix")}` : path,
+    }));
   const viewData = householdReportViewData(report.data, categoryReport.data);
   const onDrilldown = (next: HouseholdFilters): void => {
     if (next.since !== filters.since || next.until !== filters.until) {

@@ -45,12 +45,14 @@ DriverStatus = Literal[
 _CENT = Decimal("0.01")
 _TENTH = Decimal("0.1")
 _HUNDRED = Decimal(100)
-_DAYS_PER_MONTH = Decimal("30.4375")
 _ONE_OFF_GROSS_SHARE = Decimal("0.60")
 _ONE_OFF_EXCESS_SHARE = Decimal("0.50")
+_ONE_OFF_MIN_ZERO_IQR_RATIO = Decimal("0.20")
+_ONE_OFF_IQR_MULTIPLIER = Decimal("0.5")
 _MIN_HISTORY_MONTHS_FOR_STATUS = 3
 _MAX_BASELINE_MONTHS = 36
 _MAX_SPARKLINE_MONTHS = 24
+_MONTH_FRACTION_PRECISION = Decimal("0.0001")
 
 
 @dataclass(frozen=True)
@@ -531,10 +533,10 @@ def _build_driver_node(context: _DriverContext, category_id: str) -> ExpenseDriv
     has_activity = (
         bool(child_nodes)
         or bool(acc.current_tx_ids_by_cat[category_id])
-        or _pair_has_nonzero(current_net)
-        or any(_pair_has_nonzero(pair) for pair in baseline_pairs)
+        or _pair_has_activity(current_net)
+        or any(_pair_has_activity(pair) for pair in baseline_pairs)
         or any(
-            point.net_expenses is not None and _pair_has_nonzero(point.net_expenses)
+            point.net_expenses is not None and _pair_has_activity(point.net_expenses)
             for point in sparkline
         )
     )
@@ -553,6 +555,11 @@ def _build_driver_node(context: _DriverContext, category_id: str) -> ExpenseDriv
         category_gross=current_gross,
     )
     is_one_off = _detect_one_off(
+        baseline_month_count=len(context.baseline_month_starts),
+        current_monthly=current_monthly,
+        baseline_median=baseline_median,
+        baseline_p25=baseline_p25,
+        baseline_p75=baseline_p75,
         delta_monthly=delta_monthly,
         months_in_window=context.months_in_window,
         top_transaction=top_tx,
@@ -610,12 +617,7 @@ def _build_driver_summary(
     total_delta_pct = _percent_delta_pair(total_delta_monthly, total_baseline_median)
 
     one_off_acc = _MetricAccumulator()
-    for root in root_nodes:
-        if root.is_one_off and root.top_transaction is not None:
-            one_off_acc.add(
-                root.top_transaction.amount.eur.amount,
-                root.top_transaction.amount.dkk.amount,
-            )
+    _collect_one_off_impacts(root_nodes, one_off_acc, seen_tx_ids=set())
     one_off_impact_monthly = _divide_pair_to_rate(one_off_acc.finish(), context.months_in_window)
     current_ex_one_offs_monthly = _subtract_rate_pairs(
         total_current_monthly, one_off_impact_monthly
@@ -632,6 +634,28 @@ def _build_driver_summary(
     )
 
 
+def _collect_one_off_impacts(
+    nodes: Sequence[ExpenseDriverNode],
+    acc: _MetricAccumulator,
+    *,
+    seen_tx_ids: set[str],
+) -> None:
+    """Include flagged descendants without double-counting ancestor/descendant overlap."""
+    for node in nodes:
+        if (
+            node.is_one_off
+            and node.top_transaction is not None
+            and node.top_transaction.transaction_id not in seen_tx_ids
+        ):
+            seen_tx_ids.add(node.top_transaction.transaction_id)
+            acc.add(
+                node.top_transaction.amount.eur.amount,
+                node.top_transaction.amount.dkk.amount,
+            )
+        if node.children:
+            _collect_one_off_impacts(node.children, acc, seen_tx_ids=seen_tx_ids)
+
+
 def _is_included_expense_or_refund(
     allocation: BankAllocation,
     excluded_category_ids: frozenset[str],
@@ -644,14 +668,20 @@ def _is_included_expense_or_refund(
 
 
 def _months_in_window(since: date, until: date) -> Decimal:
-    """Exact calendar-month count for full-month ranges, or 1 within a single month."""
+    """Sum the exact covered calendar fraction of every month spanned by ``since..until``."""
     if since.day == 1 and (until + timedelta(days=1)).day == 1:
         return Decimal((until.year - since.year) * 12 + (until.month - since.month) + 1)
-    if since.year == until.year and since.month == until.month:
-        return Decimal(1)
-    days = (until - since).days + 1
-    normalized = (Decimal(days) / _DAYS_PER_MONTH).quantize(_CENT, rounding=ROUND_HALF_UP)
-    return max(Decimal(1), normalized)
+    total = Decimal(0)
+    month_cursor = since.replace(day=1)
+    last_month = until.replace(day=1)
+    while month_cursor <= last_month:
+        overlap_start = max(since, month_cursor)
+        overlap_end = min(until, month_end(month_cursor))
+        covered_days = (overlap_end - overlap_start).days + 1
+        _, month_days = calendar.monthrange(month_cursor.year, month_cursor.month)
+        total += Decimal(covered_days) / Decimal(month_days)
+        month_cursor = shift_months(month_cursor, 1)
+    return total.quantize(_MONTH_FRACTION_PRECISION, rounding=ROUND_HALF_UP)
 
 
 def _quantize_cent(value: Decimal) -> Decimal:
@@ -719,8 +749,13 @@ def _percent_delta_pair(
     return CurrencyPercentPair(eur=one(delta.eur, baseline.eur), dkk=one(delta.dkk, baseline.dkk))
 
 
-def _pair_has_nonzero(pair: CurrencyPair) -> bool:
-    return pair.eur.known_subtotal != 0 or pair.dkk.known_subtotal != 0
+def _pair_has_activity(pair: CurrencyPair) -> bool:
+    return (
+        pair.eur.known_subtotal != 0
+        or pair.dkk.known_subtotal != 0
+        or pair.eur.missing_count > 0
+        or pair.dkk.missing_count > 0
+    )
 
 
 def _share_pct(part: CurrencyAmount, whole: CurrencyAmount) -> Decimal | None:
@@ -740,12 +775,13 @@ def _select_top_transaction(
     *,
     category_gross: CurrencyPair,
 ) -> TopExpenseTransaction | None:
+    materialized = [(contrib, contrib.amount.finish()) for contrib in contributions]
+    if not materialized:
+        return None
+    rank_currency = _ranking_currency(category_gross, materialized)
     best: tuple[Decimal, TopExpenseTransaction] | None = None
-    for contrib in contributions:
-        pair = contrib.amount.finish()
-        magnitude = (
-            pair.eur.known_subtotal if pair.eur.known_subtotal > 0 else pair.dkk.known_subtotal
-        )
+    for contrib, pair in materialized:
+        magnitude = pair.eur.known_subtotal if rank_currency == "eur" else pair.dkk.known_subtotal
         if magnitude <= 0:
             continue
         candidate = TopExpenseTransaction(
@@ -764,19 +800,50 @@ def _select_top_transaction(
     return best[1] if best is not None else None
 
 
+def _ranking_currency(
+    category_gross: CurrencyPair,
+    materialized: Sequence[tuple[_TxContribution, CurrencyPair]],
+) -> Literal["eur", "dkk"]:
+    if category_gross.eur.complete and category_gross.eur.amount is not None:
+        return "eur"
+    if category_gross.dkk.complete and category_gross.dkk.amount is not None:
+        return "dkk"
+    if any(pair.eur.known_subtotal > 0 for _, pair in materialized):
+        return "eur"
+    return "dkk"
+
+
 def _detect_one_off(
     *,
+    baseline_month_count: int,
+    current_monthly: CurrencyRatePair,
+    baseline_median: CurrencyRatePair,
+    baseline_p25: CurrencyRatePair,
+    baseline_p75: CurrencyRatePair,
     delta_monthly: CurrencyRatePair,
     months_in_window: Decimal,
     top_transaction: TopExpenseTransaction | None,
 ) -> bool:
-    if top_transaction is None:
+    if baseline_month_count < _MIN_HISTORY_MONTHS_FOR_STATUS or top_transaction is None:
         return False
-    selected = _pick_one_off_currency(delta_monthly, top_transaction)
+    selected = _pick_one_off_currency(
+        current_monthly=current_monthly,
+        baseline_median=baseline_median,
+        baseline_p25=baseline_p25,
+        baseline_p75=baseline_p75,
+        delta_monthly=delta_monthly,
+        top_transaction=top_transaction,
+    )
     if selected is None:
         return False
-    delta, top_amount, share_pct = selected
-    if delta <= 0:
+    current, median, p25, p75, delta, top_amount, share_pct = selected
+    if delta <= 0 or current <= p75:
+        return False
+    iqr = p75 - p25
+    if iqr > 0:
+        if current <= p75 + _ONE_OFF_IQR_MULTIPLIER * iqr:
+            return False
+    elif median > 0 and (delta / median) < _ONE_OFF_MIN_ZERO_IQR_RATIO:
         return False
     excess_total = delta * months_in_window
     return (
@@ -785,21 +852,58 @@ def _detect_one_off(
 
 
 def _pick_one_off_currency(
+    *,
+    current_monthly: CurrencyRatePair,
+    baseline_median: CurrencyRatePair,
+    baseline_p25: CurrencyRatePair,
+    baseline_p75: CurrencyRatePair,
     delta_monthly: CurrencyRatePair,
     top_transaction: TopExpenseTransaction,
-) -> tuple[Decimal, Decimal, Decimal] | None:
-    for d_rate, t_amt, share in (
-        (delta_monthly.eur, top_transaction.amount.eur, top_transaction.share_of_gross_pct.eur),
-        (delta_monthly.dkk, top_transaction.amount.dkk, top_transaction.share_of_gross_pct.dkk),
+) -> tuple[Decimal, Decimal, Decimal, Decimal, Decimal, Decimal, Decimal] | None:
+    for cur, med, p25, p75, d_rate, t_amt, share in (
+        (
+            current_monthly.eur,
+            baseline_median.eur,
+            baseline_p25.eur,
+            baseline_p75.eur,
+            delta_monthly.eur,
+            top_transaction.amount.eur,
+            top_transaction.share_of_gross_pct.eur,
+        ),
+        (
+            current_monthly.dkk,
+            baseline_median.dkk,
+            baseline_p25.dkk,
+            baseline_p75.dkk,
+            delta_monthly.dkk,
+            top_transaction.amount.dkk,
+            top_transaction.share_of_gross_pct.dkk,
+        ),
     ):
         if (
-            d_rate.complete
+            cur.complete
+            and cur.amount is not None
+            and med.complete
+            and med.amount is not None
+            and p25.complete
+            and p25.amount is not None
+            and p75.complete
+            and p75.amount is not None
+            and d_rate.complete
             and d_rate.amount is not None
             and t_amt.complete
             and t_amt.amount is not None
             and share is not None
         ):
-            return (d_rate.amount, t_amt.amount, share)
+            return (
+                cur.amount,
+                med.amount,
+                p25.amount,
+                p75.amount,
+                d_rate.amount,
+                t_amt.amount,
+                share,
+            )
     return None
 
 
@@ -835,7 +939,7 @@ def _classify_status(
             if cur.amount < p25.amount and delta.amount < 0:
                 return "below_normal"
             return "normal"
-    return "normal"
+    return "insufficient_history"
 
 
 def _driver_sort_key(node: ExpenseDriverNode) -> tuple[Decimal, Decimal, str]:

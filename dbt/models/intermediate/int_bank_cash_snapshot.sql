@@ -104,6 +104,7 @@ snapshot_tx_totals as (
             sum(case when ocs.as_of = dt.tx_date then dt.tx_count else 0 end),
             0
         ) as tx_count_on_day,
+        coalesce(sum(dt.tx_count), 0) as cum_tx_count_up_to_day,
         coalesce(sum(dt.day_net), 0::numeric) as cum_tx_up_to_day
     from observed_cash_snapshots as ocs
     left join daily_tx as dt
@@ -128,7 +129,7 @@ snapshot_reconciliation as (
         first_observed_as_of,
         last_observed_as_of,
         tx_count_on_day,
-        cum_tx_up_to_day,
+        cum_tx_count_up_to_day,
         (market_value - cum_tx_up_to_day)::numeric(20, 4) as implied_offset
     from snapshot_tx_totals
 ),
@@ -139,7 +140,7 @@ latest_snapshot as (
         instrument_id,
         as_of as latest_as_of,
         tx_count_on_day as latest_tx_count_on_day,
-        cum_tx_up_to_day as latest_cum_tx,
+        cum_tx_count_up_to_day as latest_cum_tx_count,
         implied_offset as latest_implied_offset
     from snapshot_reconciliation
     where as_of = last_observed_as_of
@@ -162,9 +163,9 @@ offset_stats as (
         implied_offset
 ),
 
--- Capture the cumulative booked total at each offset's latest snapshot so we
--- can verify whether any transaction booked between that offset and a lower
--- latest live balance.
+-- Capture the cumulative booked transaction count at each offset's latest
+-- snapshot so we can verify zero intervening bookings (not just zero net
+-- movement) between that offset and a lower latest live balance.
 offset_latest_cum_tx as (
     select
         os.account_id,
@@ -172,7 +173,7 @@ offset_latest_cum_tx as (
         os.implied_offset,
         os.reconciled_states,
         os.max_as_of,
-        sr.cum_tx_up_to_day as offset_max_cum_tx
+        sr.cum_tx_count_up_to_day as offset_max_cum_tx_count
     from offset_stats as os
     inner join snapshot_reconciliation as sr
         on
@@ -188,7 +189,7 @@ ranked_offsets as (
         implied_offset,
         reconciled_states,
         max_as_of,
-        offset_max_cum_tx,
+        offset_max_cum_tx_count,
         count(*) over (
             partition by account_id, instrument_id
         ) as distinct_offsets,
@@ -209,7 +210,7 @@ offset_leaders as (
         ro.max_as_of = ls.latest_as_of as matches_latest,
         (
             ls.latest_tx_count_on_day = 0
-            and ls.latest_cum_tx = ro.offset_max_cum_tx
+            and ls.latest_cum_tx_count = ro.offset_max_cum_tx_count
             and ls.latest_implied_offset < ro.implied_offset
         ) as latest_is_unbooked_debit_drop,
         sum(

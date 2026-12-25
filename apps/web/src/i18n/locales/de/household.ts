@@ -76,6 +76,8 @@ const household: Translation<typeof en> = {
       "Der ausgewählte Umsatz ist nicht mehr geladen. Aktualisiere die Liste und versuche es erneut.",
     inlineCategoryIncompatible:
       "Die gewählte Kategorie passt nicht zu diesem Umsatz. Es wurde nichts geändert.",
+    inlineLinkConflict:
+      "Verknüpfte Umbuchungen oder Erstattungen verhindern diesen Wechsel der Einordnung. Entferne zuerst die Verknüpfung.",
   },
   preview: {
     bankMovement: "Bankbewegung",
@@ -303,6 +305,9 @@ const household: Translation<typeof en> = {
     selectAll: "Alle sichtbaren Umsätze auswählen",
     selectRow: "{{description}} auswählen",
     rowCategory: "Kategorie für {{description}}",
+    unsupportedCurrencyHint: "Erfordert EUR oder DKK",
+    linkedTransferHint: "Durch Umbuchungs-Verknüpfung gesperrt",
+    linkedRefundHint: "Erstattungs-Verknüpfung: nur Ausgabenkategorien",
     categoryGroups: {
       expense: "Ausgabenkategorien",
       income: "Einnahmenkategorien",

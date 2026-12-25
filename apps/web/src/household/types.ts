@@ -47,6 +47,7 @@ export type ReviewTransaction = {
   readonly categoryLabel: string | null;
   readonly isSplit: boolean;
   readonly treatment: HouseholdTreatment;
+  readonly linkKinds: readonly ("transfer" | "refund")[];
   readonly reviewState: "unclassified" | "needs_review" | "classified";
   readonly assignmentReason: string | null;
   readonly manuallyAssigned: boolean;

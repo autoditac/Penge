@@ -491,6 +491,107 @@ describe("household live API wiring", () => {
     expect(screen.queryByText("Transaction correction saved.")).not.toBeInTheDocument();
   });
 
+  it("tracks pending locks per transaction ID and keeps detail error callbacks across concurrent inline saves", async () => {
+    const user = userEvent.setup();
+    const secondTransaction: HouseholdTransactionResponse = {
+      ...transaction,
+      transaction_id: "transaction-2",
+      description: "Second card payment",
+      counterparty: "SECOND SHOP",
+    };
+    let resolveDetailPatch: ((response: Response) => void) | undefined;
+    const detailPatchPromise = new Promise<Response>((resolve) => {
+      resolveDetailPatch = resolve;
+    });
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: URL, init?: RequestInit) => {
+        const url = new URL(input);
+        if (url.pathname === "/accounts") {
+          return new Response("[]", { status: 200 });
+        }
+        if (url.pathname === "/household/categories") {
+          return new Response(JSON.stringify([category]), { status: 200 });
+        }
+        if (url.pathname === "/household/merchants") {
+          return new Response(JSON.stringify([merchant]), { status: 200 });
+        }
+        if (
+          url.pathname === "/household/aliases" ||
+          url.pathname === "/household/rules" ||
+          url.pathname === "/household/payment-details" ||
+          url.pathname === "/household/audit"
+        ) {
+          return new Response("[]", { status: 200 });
+        }
+        if (url.pathname === `/household/transactions/${transaction.transaction_id}`) {
+          return new Response(JSON.stringify(transaction), { status: 200 });
+        }
+        if (url.pathname === `/household/transactions/${secondTransaction.transaction_id}`) {
+          return new Response(JSON.stringify(secondTransaction), { status: 200 });
+        }
+        if (
+          url.pathname === `/household/transactions/${transaction.transaction_id}/classification` &&
+          init?.method === "PATCH"
+        ) {
+          return await detailPatchPromise;
+        }
+        if (
+          url.pathname ===
+            `/household/transactions/${secondTransaction.transaction_id}/classification` &&
+          init?.method === "PATCH"
+        ) {
+          const body = JSON.parse(String(init.body)) as ClassificationWrite;
+          return new Response(JSON.stringify(classificationFromRequest(body, secondTransaction)), {
+            status: 200,
+          });
+        }
+        if (url.pathname === "/household/transactions") {
+          return new Response(JSON.stringify([transaction, secondTransaction]), { status: 200 });
+        }
+        throw new Error(`Unexpected API route ${url.pathname}`);
+      }),
+    );
+
+    renderPage("/household");
+    await user.click(
+      await screen.findByRole("button", {
+        name: "SYNTHETIC GROCER 004 Synthetic card payment",
+      }),
+    );
+    await user.click(await screen.findByRole("combobox", { name: "Treatment" }));
+    await user.click(await screen.findByRole("option", { name: "Expense" }));
+    await user.click(screen.getByRole("combobox", { name: "Category" }));
+    await user.click(await screen.findByRole("option", { name: "Synthetic groceries" }));
+    await user.click(screen.getByRole("button", { name: "Save correction" }));
+
+    // Row 1 is locked while its detail save is pending; switch detail panel to Row 2.
+    expect(
+      screen.getByRole("combobox", { name: "Category for Synthetic card payment" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    await user.click(screen.getByRole("button", { name: "SECOND SHOP Second card payment" }));
+    expect(
+      screen.getByRole("combobox", { name: "Category for Synthetic card payment" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    const secondDropdown = screen.getByRole("combobox", {
+      name: "Category for Second card payment",
+    });
+    expect(secondDropdown).not.toHaveAttribute("aria-disabled", "true");
+
+    // Edit Row 2 inline while Row 1's detail save is still pending.
+    await user.click(secondDropdown);
+    await user.click(await screen.findByRole("option", { name: "Synthetic groceries" }));
+    expect(await screen.findByText("Transaction correction saved.")).toBeInTheDocument();
+
+    // Now fail Row 1's detail save and confirm its error callback was preserved.
+    resolveDetailPatch?.(
+      new Response(JSON.stringify({ detail: "detail save conflict" }), { status: 409 }),
+    );
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    expect(await screen.findByText("detail save conflict")).toBeInTheDocument();
+  });
+
   it("renders validated reports and keeps exact category drilldown filters", async () => {
     const requests: URL[] = [];
     vi.stubGlobal(

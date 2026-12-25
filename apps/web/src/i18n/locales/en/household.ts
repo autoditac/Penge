@@ -68,6 +68,8 @@ const household = {
       "The selected transaction is no longer loaded. Refresh the list before retrying.",
     inlineCategoryIncompatible:
       "The selected category is incompatible with this transaction. Nothing was changed.",
+    inlineLinkConflict:
+      "Linked transfer or refund records prevent switching to this treatment. Remove the link before changing it.",
   },
   preview: {
     bankMovement: "Bank movement",
@@ -294,6 +296,9 @@ const household = {
     selectAll: "Select all visible transactions",
     selectRow: "Select {{description}}",
     rowCategory: "Category for {{description}}",
+    unsupportedCurrencyHint: "Requires EUR or DKK",
+    linkedTransferHint: "Locked by transfer link",
+    linkedRefundHint: "Refund link: expense categories only",
     categoryGroups: {
       expense: "Expense categories",
       income: "Income categories",

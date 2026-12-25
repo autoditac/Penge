@@ -158,6 +158,8 @@ export function TransactionReviewList({
     const items: ReactNode[] = [];
     const sign = householdAmountSign(transaction.amount);
     const canCategorize = isHouseholdClassificationCurrency(transaction.currency) && sign !== 0;
+    const hasTransferLink = transaction.linkKinds.includes("transfer");
+    const hasRefundLink = transaction.linkKinds.includes("refund");
     const includedCategoryIds = new Set<string>();
 
     if (transaction.isSplit) {
@@ -180,7 +182,7 @@ export function TransactionReviewList({
           <MenuItem
             key={`${categoryValuePrefix}${category.id}`}
             value={`${categoryValuePrefix}${category.id}`}
-            disabled={!canCategorize}
+            disabled={!canCategorize || hasTransferLink || hasRefundLink}
           >
             {category.path}
           </MenuItem>,
@@ -199,7 +201,7 @@ export function TransactionReviewList({
             <MenuItem
               key={`${categoryValuePrefix}${category.id}`}
               value={`${categoryValuePrefix}${category.id}`}
-              disabled={!canCategorize}
+              disabled={!canCategorize || hasTransferLink || hasRefundLink}
             >
               {category.path}
             </MenuItem>,
@@ -218,7 +220,7 @@ export function TransactionReviewList({
             <MenuItem
               key={`${categoryValuePrefix}${category.id}`}
               value={`${categoryValuePrefix}${category.id}`}
-              disabled={!canCategorize}
+              disabled={!canCategorize || hasTransferLink}
             >
               {category.path}
             </MenuItem>,
@@ -254,10 +256,13 @@ export function TransactionReviewList({
       </ListSubheader>,
     );
     for (const treatment of nonCategoryTreatments) {
+      const treatmentDisabled =
+        treatment === "transfer" ? hasRefundLink : hasTransferLink || hasRefundLink;
       items.push(
         <MenuItem
           key={`${treatmentValuePrefix}${treatment}`}
           value={`${treatmentValuePrefix}${treatment}`}
+          disabled={treatmentDisabled}
         >
           {t(`reviewCategoryLabel.${treatment}`)}
         </MenuItem>,
@@ -424,54 +429,78 @@ export function TransactionReviewList({
                     <TableCell>
                       {(() => {
                         const currentValue = inlineValueForTransaction(transaction);
+                        const supportedCurrency = isHouseholdClassificationCurrency(
+                          transaction.currency,
+                        );
+                        const hasTransferLink = transaction.linkKinds.includes("transfer");
+                        const hasRefundLink = transaction.linkKinds.includes("refund");
+                        const constraintHint = !supportedCurrency
+                          ? t("review.unsupportedCurrencyHint")
+                          : hasTransferLink
+                            ? t("review.linkedTransferHint")
+                            : hasRefundLink
+                              ? t("review.linkedRefundHint")
+                              : null;
                         const rowDisabled =
                           disableCategoryAssignment ||
-                          (savingTransactionIds?.has(transaction.id) ?? false);
+                          (savingTransactionIds?.has(transaction.id) ?? false) ||
+                          !supportedCurrency;
                         return (
-                          <Select
-                            size="small"
-                            value={currentValue}
-                            disabled={rowDisabled}
-                            SelectDisplayProps={{
-                              "aria-label": t("review.rowCategory", {
-                                description: transaction.description,
-                              }),
-                            }}
-                            MenuProps={{
-                              slotProps: {
-                                paper: {
-                                  sx: {
-                                    maxHeight: 360,
-                                    border: 1,
-                                    borderColor: "divider",
+                          <Box>
+                            <Select
+                              size="small"
+                              value={currentValue}
+                              disabled={rowDisabled}
+                              SelectDisplayProps={{
+                                "aria-label": t("review.rowCategory", {
+                                  description: transaction.description,
+                                }),
+                              }}
+                              MenuProps={{
+                                slotProps: {
+                                  paper: {
+                                    sx: {
+                                      maxHeight: 360,
+                                      border: 1,
+                                      borderColor: "divider",
+                                    },
                                   },
                                 },
-                              },
-                            }}
-                            onChange={(event) => {
-                              const nextValue = event.target.value;
-                              if (nextValue === currentValue) {
-                                return;
-                              }
-                              const selection = parseInlineSelection(nextValue);
-                              if (selection !== null) {
-                                onAssignCategory?.(transaction.id, selection);
-                              }
-                            }}
-                            sx={{
-                              minWidth: 185,
-                              maxWidth: 260,
-                              width: "100%",
-                              "& .MuiSelect-select": {
-                                py: 0.625,
-                                overflow: "hidden",
-                                textOverflow: "ellipsis",
-                                whiteSpace: "nowrap",
-                              },
-                            }}
-                          >
-                            {buildInlineMenuItems(transaction)}
-                          </Select>
+                              }}
+                              onChange={(event) => {
+                                const nextValue = event.target.value;
+                                if (nextValue === currentValue) {
+                                  return;
+                                }
+                                const selection = parseInlineSelection(nextValue);
+                                if (selection !== null) {
+                                  onAssignCategory?.(transaction.id, selection);
+                                }
+                              }}
+                              sx={{
+                                minWidth: 185,
+                                maxWidth: 260,
+                                width: "100%",
+                                "& .MuiSelect-select": {
+                                  py: 0.625,
+                                  overflow: "hidden",
+                                  textOverflow: "ellipsis",
+                                  whiteSpace: "nowrap",
+                                },
+                              }}
+                            >
+                              {buildInlineMenuItems(transaction)}
+                            </Select>
+                            {constraintHint !== null ? (
+                              <Typography
+                                variant="caption"
+                                color="text.secondary"
+                                sx={{ display: "block", mt: 0.25 }}
+                              >
+                                {constraintHint}
+                              </Typography>
+                            ) : null}
+                          </Box>
                         );
                       })()}
                     </TableCell>

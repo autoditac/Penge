@@ -87,6 +87,7 @@ const syntheticTransactions: readonly ReviewTransaction[] = [
     categoryLabel: null,
     isSplit: false,
     treatment: "unclassified",
+    linkKinds: [],
     reviewState: "unclassified",
     assignmentReason: null,
     manuallyAssigned: false,
@@ -102,6 +103,7 @@ const syntheticTransactions: readonly ReviewTransaction[] = [
     categoryLabel: "Housing / Utilities",
     isSplit: false,
     treatment: "expense",
+    linkKinds: [],
     reviewState: "needs_review",
     assignmentReason: "Two matching vendor rules",
     manuallyAssigned: false,
@@ -117,6 +119,7 @@ const syntheticTransactions: readonly ReviewTransaction[] = [
     categoryLabel: "Salary",
     isSplit: false,
     treatment: "income",
+    linkKinds: [],
     reviewState: "classified",
     assignmentReason: "Exact merchant rule",
     manuallyAssigned: true,
@@ -449,7 +452,7 @@ describe("TransactionReviewList", () => {
     });
   });
 
-  it("handles split rows, archived categories, unsupported currencies, and saving locks", async () => {
+  it("handles split rows, archived categories, unsupported currencies, linked rows, and saving locks", async () => {
     const user = userEvent.setup();
     const onAssignCategory = vi.fn();
     const archivedCategories: readonly HouseholdCategory[] = [
@@ -477,6 +480,7 @@ describe("TransactionReviewList", () => {
         categoryLabel: "Housing + Housing / Utilities",
         isSplit: true,
         treatment: "expense",
+        linkKinds: [],
         reviewState: "classified",
         assignmentReason: null,
         manuallyAssigned: true,
@@ -492,6 +496,7 @@ describe("TransactionReviewList", () => {
         categoryLabel: "Legacy",
         isSplit: false,
         treatment: "expense",
+        linkKinds: [],
         reviewState: "classified",
         assignmentReason: null,
         manuallyAssigned: true,
@@ -507,9 +512,42 @@ describe("TransactionReviewList", () => {
         categoryLabel: null,
         isSplit: false,
         treatment: "unclassified",
+        linkKinds: [],
         reviewState: "unclassified",
         assignmentReason: null,
         manuallyAssigned: false,
+      },
+      {
+        id: "tx-transfer-linked",
+        date: "2026-04-08",
+        description: "Linked own transfer",
+        merchant: "Own Savings",
+        amount: "-250.00",
+        currency: "EUR",
+        categoryId: null,
+        categoryLabel: "Own-account transfer",
+        isSplit: false,
+        treatment: "transfer",
+        linkKinds: ["transfer"],
+        reviewState: "classified",
+        assignmentReason: null,
+        manuallyAssigned: true,
+      },
+      {
+        id: "tx-refund-linked",
+        date: "2026-04-08",
+        description: "Linked merchant refund",
+        merchant: "Example Market",
+        amount: "25.00",
+        currency: "EUR",
+        categoryId: "utilities",
+        categoryLabel: "Housing / Utilities",
+        isSplit: false,
+        treatment: "refund",
+        linkKinds: ["refund"],
+        reviewState: "classified",
+        assignmentReason: null,
+        manuallyAssigned: true,
       },
       {
         id: "tx-saving",
@@ -522,6 +560,7 @@ describe("TransactionReviewList", () => {
         categoryLabel: null,
         isSplit: false,
         treatment: "unclassified",
+        linkKinds: [],
         reviewState: "unclassified",
         assignmentReason: null,
         manuallyAssigned: false,
@@ -559,18 +598,44 @@ describe("TransactionReviewList", () => {
     );
     await user.keyboard("{Escape}");
 
-    const usdSelect = screen.getByRole("combobox", {
-      name: "Category for Foreign currency charge",
+    expect(
+      screen.getByRole("combobox", { name: "Category for Foreign currency charge" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByText("Requires EUR or DKK")).toBeInTheDocument();
+
+    const transferSelect = screen.getByRole("combobox", {
+      name: "Category for Linked own transfer",
     });
-    await user.click(usdSelect);
+    expect(screen.getByText("Locked by transfer link")).toBeInTheDocument();
+    await user.click(transferSelect);
     expect(screen.getByRole("option", { name: "Housing" })).toHaveAttribute(
       "aria-disabled",
       "true",
     );
-    await user.click(screen.getByRole("option", { name: "Excluded" }));
-    expect(onAssignCategory).toHaveBeenLastCalledWith("tx-usd", {
-      kind: "treatment",
-      treatment: "excluded",
+    expect(screen.getByRole("option", { name: "Excluded" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    expect(screen.getByRole("option", { name: "Unclassified" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await user.keyboard("{Escape}");
+
+    const refundSelect = screen.getByRole("combobox", {
+      name: "Category for Linked merchant refund",
+    });
+    expect(screen.getByText("Refund link: expense categories only")).toBeInTheDocument();
+    await user.click(refundSelect);
+    expect(screen.getByRole("option", { name: "Salary" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("option", { name: "Own-account transfer" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await user.click(screen.getByRole("option", { name: "Housing" }));
+    expect(onAssignCategory).toHaveBeenLastCalledWith("tx-refund-linked", {
+      kind: "category",
+      categoryId: "housing",
     });
 
     expect(screen.getByRole("combobox", { name: "Category for Saving payment" })).toHaveAttribute(
@@ -702,6 +767,7 @@ describe("TransactionDetailPanel", () => {
         categoryLabel: "Housing",
         isSplit: false,
         treatment: "expense",
+        linkKinds: [],
         reviewState: "classified",
         assignmentReason: "Manually corrected after review",
         manuallyAssigned: true,
@@ -1337,6 +1403,7 @@ describe("German household UI", () => {
         categoryLabel: "Housing",
         isSplit: false,
         treatment: "expense",
+        linkKinds: [],
         reviewState: "classified",
         assignmentReason: "Manually corrected after review",
         manuallyAssigned: true,

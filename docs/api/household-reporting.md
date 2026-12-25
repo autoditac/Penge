@@ -78,6 +78,7 @@ category or transaction drilldown.
 | --- | --- |
 | `GET /household/reports/summary` | Current-window totals, the contiguous preceding window of equal inclusive duration, trend points, coverage, reconciliation, and freshness. |
 | `GET /household/reports/categories` | Current category tree with descendant-inclusive rollups; category totals include income, gross expense, refund, net expense, and surplus currency pairs. |
+| `GET /household/reports/drivers` | Outlier-resistant expense drivers comparing the current window's monthly pace against a rolling monthly median and interquartile range (P25–P75) over preceding baseline months (clipped to `history_start`, never padding pre-history zeros), with 12-month sparklines, single-transaction one-off flags, and repeated `exclude_category_id` filters for pass-through categories. |
 | `GET /household/reports/transactions` | Stable `limit`/`offset` bank-transaction-grain drilldown, with bounded text search, signed original amount, source date, treatment, splits, and only valid explicitly approved detail links. |
 
 Summary amounts distinguish income, gross expenses, refund reductions, net

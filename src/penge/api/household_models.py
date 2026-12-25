@@ -243,3 +243,102 @@ class HouseholdReportTransactionsResponse(_FrozenModel):
     limit: int
     offset: int
     total: int
+
+
+HouseholdDriverStatus = Literal[
+    "one_off",
+    "above_normal",
+    "below_normal",
+    "normal",
+    "insufficient_history",
+]
+
+
+class HouseholdCurrencyRate(_FrozenModel):
+    """Derived monthly rate or percentile in one reporting currency."""
+
+    amount: WireDecimal | None
+    complete: bool
+
+
+class HouseholdCurrencyRatePair(_FrozenModel):
+    """Derived EUR and DKK rates kept in parallel."""
+
+    eur: HouseholdCurrencyRate
+    dkk: HouseholdCurrencyRate
+
+
+class HouseholdCurrencyPercentPair(_FrozenModel):
+    """EUR and DKK percentage values (None when baseline <= 0 or incomplete)."""
+
+    eur: WireDecimal | None
+    dkk: WireDecimal | None
+
+
+class HouseholdMonthlyExpensePoint(_FrozenModel):
+    """One calendar month in a category's sparkline."""
+
+    month: date
+    net_expenses: HouseholdCurrencyPair | None
+
+
+class HouseholdTopExpenseTransaction(_FrozenModel):
+    """Largest single gross expense allocation in the current window."""
+
+    transaction_id: str
+    value_date: date
+    description: str | None
+    counterparty: str | None
+    amount: HouseholdCurrencyPair
+    share_of_gross_pct: HouseholdCurrencyPercentPair
+
+
+class HouseholdExpenseDriverNode(_FrozenModel):
+    """Hierarchical expense category with median baseline, delta, and outlier signal."""
+
+    category_id: str
+    parent_id: str | None
+    name: str
+    sort_order: int
+    archived: bool
+    transaction_count: int
+    current_monthly: HouseholdCurrencyRatePair
+    baseline_median: HouseholdCurrencyRatePair
+    baseline_p25: HouseholdCurrencyRatePair
+    baseline_p75: HouseholdCurrencyRatePair
+    delta_monthly: HouseholdCurrencyRatePair
+    delta_pct: HouseholdCurrencyPercentPair
+    status: HouseholdDriverStatus
+    is_one_off: bool
+    top_transaction: HouseholdTopExpenseTransaction | None
+    sparkline: list[HouseholdMonthlyExpensePoint]
+    children: list[HouseholdExpenseDriverNode]
+
+
+class HouseholdExpenseDriversSummary(_FrozenModel):
+    """Headline run-rate vs. actual spending across non-excluded expenses."""
+
+    current_monthly: HouseholdCurrencyRatePair
+    current_ex_one_offs_monthly: HouseholdCurrencyRatePair
+    one_off_impact_monthly: HouseholdCurrencyRatePair
+    baseline_median: HouseholdCurrencyRatePair
+    baseline_p25: HouseholdCurrencyRatePair
+    baseline_p75: HouseholdCurrencyRatePair
+    delta_monthly: HouseholdCurrencyRatePair
+    delta_pct: HouseholdCurrencyPercentPair
+
+
+class HouseholdExpenseDriversResponse(_FrozenModel):
+    """Outlier-resistant expense drivers compared against a monthly median baseline."""
+
+    filters: HouseholdReportFilters
+    months_in_window: WireDecimal
+    baseline_since: date | None
+    baseline_until: date | None
+    baseline_month_count: int
+    requested_baseline_months: int
+    excluded_category_ids: list[str]
+    summary: HouseholdExpenseDriversSummary
+    categories: list[HouseholdExpenseDriverNode]
+    coverage: HouseholdReportCoverage
+    freshness: HouseholdReportFreshness

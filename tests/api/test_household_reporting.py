@@ -401,3 +401,115 @@ def test_currency_amounts_serialise_zero_with_scale_in_fixed_point() -> None:
 
     assert payload["amount"] == "0.000000000000"
     assert payload["known_subtotal"] == "0.000000000000"
+
+
+def test_household_drivers_endpoint_computes_median_and_exclusions(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _mock_household_data(monkeypatch)
+    driver_facts = [
+        _fact(
+            transaction_id="d-apr",
+            booking_date=date(2025, 4, 10),
+            amount="-100.00",
+            treatment="expense",
+            category_id="food",
+            category_name="Food",
+            category_kind="expense",
+            eur="-100.00",
+            dkk="-746.00",
+        ),
+        _fact(
+            transaction_id="d-may",
+            booking_date=date(2025, 5, 10),
+            amount="-100.00",
+            treatment="expense",
+            category_id="food",
+            category_name="Food",
+            category_kind="expense",
+            eur="-100.00",
+            dkk="-746.00",
+        ),
+        _fact(
+            transaction_id="d-jun",
+            booking_date=date(2025, 6, 10),
+            amount="-100.00",
+            treatment="expense",
+            category_id="food",
+            category_name="Food",
+            category_kind="expense",
+            eur="-100.00",
+            dkk="-746.00",
+        ),
+        _fact(
+            transaction_id="d-jul-food",
+            booking_date=date(2025, 7, 10),
+            amount="-150.00",
+            treatment="expense",
+            category_id="food",
+            category_name="Food",
+            category_kind="expense",
+            eur="-150.00",
+            dkk="-1119.00",
+        ),
+        _fact(
+            transaction_id="d-jul-dining",
+            booking_date=date(2025, 7, 15),
+            amount="-80.00",
+            treatment="expense",
+            category_id="dining",
+            category_name="Dining",
+            category_kind="expense",
+            eur="-80.00",
+            dkk="-596.80",
+        ),
+    ]
+    monkeypatch.setattr(data, "fetch_household_report_facts", lambda **kwargs: driver_facts)
+    monkeypatch.setattr(
+        data,
+        "fetch_household_report_freshness",
+        lambda *, account_ids, entity_ids, until: {
+            "history_start": date(2025, 4, 1),
+            "latest_bank_booking_date": date(2025, 7, 15),
+            "latest_bank_import_at": datetime(2025, 7, 16, 8, 0, tzinfo=UTC),
+            "latest_fx_rate_date": date(2025, 7, 15),
+            "latest_payment_detail_sync_at": None,
+        },
+    )
+
+    response = client.get(
+        "/household/reports/drivers",
+        params=[
+            ("since", "2025-07-01"),
+            ("until", "2025-07-31"),
+            ("baseline_months", "12"),
+            ("exclude_category_id", "dining"),
+        ],
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["baseline_month_count"] == 3
+    assert body["excluded_category_ids"] == ["dining"]
+    assert body["summary"]["current_monthly"]["eur"]["amount"] == "150.00"
+    assert body["summary"]["baseline_median"]["eur"]["amount"] == "100.00"
+    assert body["summary"]["delta_monthly"]["eur"]["amount"] == "50.00"
+    assert body["categories"][0]["category_id"] == "expenses"
+    assert [child["category_id"] for child in body["categories"][0]["children"]] == ["food"]
+
+
+def test_household_drivers_endpoint_rejects_unknown_excluded_category(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _mock_household_data(monkeypatch)
+    response = client.get(
+        "/household/reports/drivers",
+        params={
+            "since": "2025-07-01",
+            "until": "2025-07-31",
+            "exclude_category_id": "unknown-cat",
+        },
+    )
+    assert response.status_code == 422

@@ -1,15 +1,26 @@
 import { getJson } from "./client";
 import type { HouseholdFilters } from "../household/types";
 import {
+  householdExpenseDriversSchema,
   householdReportCategoriesSchema,
   householdReportSummarySchema,
   householdReportTransactionsSchema,
 } from "./schemas";
 import type {
+  HouseholdExpenseDriversResponse,
   HouseholdReportCategoriesResponse,
   HouseholdReportSummaryResponse,
   HouseholdReportTransactionsResponse,
 } from "./schemas";
+
+export type ExpenseDriversQueryParams = {
+  readonly since: string;
+  readonly until: string;
+  readonly accountIds: readonly string[];
+  readonly entityIds: readonly string[];
+  readonly excludeCategoryIds: readonly string[];
+  readonly baselineMonths?: number | undefined;
+};
 
 function reportParams(
   filters: HouseholdFilters,
@@ -37,6 +48,23 @@ export function fetchHouseholdReportCategories(
     "/household/reports/categories",
     reportParams(filters),
     householdReportCategoriesSchema,
+  );
+}
+
+export function fetchHouseholdExpenseDrivers(
+  params: ExpenseDriversQueryParams,
+): Promise<HouseholdExpenseDriversResponse> {
+  return getJson(
+    "/household/reports/drivers",
+    {
+      account_id: params.accountIds,
+      baseline_months: params.baselineMonths,
+      entity_id: params.entityIds,
+      exclude_category_id: params.excludeCategoryIds,
+      since: params.since,
+      until: params.until,
+    },
+    householdExpenseDriversSchema,
   );
 }
 

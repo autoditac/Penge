@@ -11,6 +11,7 @@ import { useTranslation } from "react-i18next";
 
 import { useAccounts } from "../api/queries";
 import {
+  useHouseholdExpenseDrivers,
   useHouseholdReportCategories,
   useHouseholdReportSummary,
   useHouseholdReportTransactions,
@@ -44,6 +45,8 @@ import type { components } from "../api/schema";
 import type { HouseholdTransactionResponse } from "../api/schemas";
 import { useNotify } from "../components/Notifications";
 import { CategoryManagementPanel } from "../components/household/CategoryManagementPanel";
+import { driverWindowForMode } from "../components/household/ExpenseDriversPanel";
+import type { DriverComparisonMode } from "../components/household/ExpenseDriversPanel";
 import { HouseholdDashboardView } from "../components/household/HouseholdDashboardView";
 import { MerchantManagementPanel } from "../components/household/MerchantManagementPanel";
 import { RuleManagementPanel } from "../components/household/RuleManagementPanel";
@@ -128,6 +131,31 @@ export function HouseholdPage(): React.JSX.Element {
   );
 }
 
+const excludedDriverCategoriesStorageKey = "penge.household.excludedDriverCategories";
+
+function readExcludedDriverCategories(): readonly string[] {
+  try {
+    const raw = window.localStorage.getItem(excludedDriverCategoriesStorageKey);
+    if (raw === null) {
+      return [];
+    }
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeExcludedDriverCategories(ids: readonly string[]): void {
+  try {
+    window.localStorage.setItem(excludedDriverCategoriesStorageKey, JSON.stringify(ids));
+  } catch {
+    // Ignore storage quota / private-mode errors.
+  }
+}
+
 function HouseholdDashboardPage(): React.JSX.Element {
   const { t } = useTranslation("household");
   const accounts = useAccounts();
@@ -135,9 +163,35 @@ function HouseholdDashboardPage(): React.JSX.Element {
   const [filters, setFilters] = useState<HouseholdFilters>(() => initialHouseholdFilters());
   const [timeframePreset, setTimeframePreset] = useState<TimeframeChoice>("this-month");
   const [drilldownFilters, setDrilldownFilters] = useState<HouseholdFilters | null>(null);
+  const [driversMode, setDriversMode] = useState<DriverComparisonMode>("rolling3m");
+  const [excludedDriverCategoryIds, setExcludedDriverCategoryIds] = useState<readonly string[]>(
+    () => readExcludedDriverCategories(),
+  );
   const transactionLimit = 100;
   const report = useHouseholdReportSummary(filters);
   const categoryReport = useHouseholdReportCategories(filters);
+  const loadedCategoryIds = new Set((categoriesQuery.data ?? []).map(({ id }) => id));
+  const validExcludedCategoryIds =
+    categoriesQuery.data === undefined
+      ? []
+      : excludedDriverCategoryIds.filter((id) => loadedCategoryIds.has(id));
+  const driversWindow = driverWindowForMode(
+    driversMode,
+    filters.since,
+    filters.until,
+    timeframeToday(),
+  );
+  const driversReport = useHouseholdExpenseDrivers(
+    {
+      since: driversWindow.since,
+      until: driversWindow.until,
+      accountIds: filters.accountIds,
+      entityIds: filters.entityIds,
+      excludeCategoryIds: validExcludedCategoryIds,
+      baselineMonths: driversWindow.baselineMonths,
+    },
+    categoriesQuery.data !== undefined,
+  );
   const activeDrilldown = drilldownFilters ?? filters;
   const reportTransactions = useHouseholdReportTransactions(
     activeDrilldown,
@@ -189,6 +243,7 @@ function HouseholdDashboardPage(): React.JSX.Element {
     );
   }
   const categories = householdCategoryTree(categoriesQuery.data);
+  const flatCategories = flattenHouseholdCategories(categories);
   const filterOptions = {
     accounts: accounts.data
       .filter(({ reporting_kind }) => reporting_kind === "checking")
@@ -203,11 +258,14 @@ function HouseholdDashboardPage(): React.JSX.Element {
           .map(({ entity_id, entity_name }) => [entity_id, entity_name]),
       ).entries(),
     ].map(([id, label]) => ({ id, label })),
-    categories: flattenHouseholdCategories(categories).map(({ id, path }) => ({
+    categories: flatCategories.map(({ id, path }) => ({
       id,
       label: path,
     })),
   };
+  const driversExcludeOptions = flatCategories
+    .filter(({ kind, archived }) => kind === "expense" && !archived)
+    .map(({ id, path }) => ({ id, label: path }));
   const viewData = householdReportViewData(report.data, categoryReport.data);
   const onDrilldown = (next: HouseholdFilters): void => {
     if (next.since !== filters.since || next.until !== filters.until) {
@@ -228,6 +286,18 @@ function HouseholdDashboardPage(): React.JSX.Element {
         setDrilldownFilters(null);
       }}
       onDrilldown={onDrilldown}
+      driversMode={driversMode}
+      onDriversModeChange={setDriversMode}
+      driversExcludeOptions={driversExcludeOptions}
+      driversExcludedCategoryIds={validExcludedCategoryIds}
+      onDriversExcludedCategoryIdsChange={(ids) => {
+        setExcludedDriverCategoryIds(ids);
+        writeExcludedDriverCategories(ids);
+      }}
+      driversData={driversReport.data}
+      driversLoading={driversReport.isPending}
+      driversError={driversReport.error}
+      onRetryDrivers={() => void driversReport.refetch()}
       showTransactions={drilldownFilters !== null}
       transactions={reportTransactions.data?.pages.flatMap(({ items }) => items)}
       transactionTotal={reportTransactions.data?.pages.at(-1)?.total}

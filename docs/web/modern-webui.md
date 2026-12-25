@@ -136,7 +136,13 @@ adapt to the available space, and tables keep their columns for comparison.
   **Custom** keeps the chosen granularity. Opening a trend period selects
   **Custom** with that period's dates; a category drilldown keeps the
   timeframe. Amounts follow the display currency; an incomplete conversion
-  shows a labelled known subtotal. Under **Transactions**, every row exposes
+  shows a labelled known subtotal. The **What is driving expenses?** panel
+  compares medium-term monthly spending (default: last 3 completed calendar
+  months, or the selected period / last 12 completed months) against the
+  preceding 12-month median and P25–P75 normal range, highlights single-booking
+  one-off spikes separately from structural drift, lets pass-through categories
+  be excluded, and expands parent categories (such as Transport → Car / Train /
+  Bike) alongside 12-month sparklines. Under **Transactions**, every row exposes
   an inline category dropdown offering sign-compatible active categories
   (expense categories for debits; income and refund expense categories for
   credits) and non-category treatments (own-account transfer, excluded,

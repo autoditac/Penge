@@ -15,6 +15,8 @@ import type { EChartOption } from "../EChart";
 import { EChart } from "../EChart";
 import { HouseholdFilters } from "./HouseholdFilters";
 import { ReportingAmount } from "./ReportingAmount";
+import { ExpenseDriversPanel } from "./ExpenseDriversPanel";
+import type { DriverComparisonMode } from "./ExpenseDriversPanel";
 import { LineIcon } from "../LineIcon";
 import {
   EmptyState,
@@ -39,7 +41,10 @@ import { formatCompact } from "../../money";
 import { formatHouseholdSourceAmount } from "../../household/money";
 import { displayHouseholdCount, displayHouseholdTimestamp } from "../../household/display";
 import { displayIsoDate } from "../../i18n/format";
-import type { HouseholdReportTransaction } from "../../api/schemas";
+import type {
+  HouseholdExpenseDriversResponse,
+  HouseholdReportTransaction,
+} from "../../api/schemas";
 import { useDisplayCurrency } from "../../displayCurrency";
 import type { Currency } from "../../money";
 import { chartPalette, chartTextColor } from "../../theme";
@@ -60,6 +65,16 @@ type HouseholdDashboardViewProps = {
   readonly transactionsLoading?: boolean | undefined;
   readonly transactionsError?: Error | null | undefined;
   readonly onRetryTransactions?: (() => void) | undefined;
+  readonly driversMode?: DriverComparisonMode | undefined;
+  readonly onDriversModeChange?: ((mode: DriverComparisonMode) => void) | undefined;
+  readonly driversExcludeOptions?:
+    readonly { readonly id: string; readonly label: string }[] | undefined;
+  readonly driversExcludedCategoryIds?: readonly string[] | undefined;
+  readonly onDriversExcludedCategoryIdsChange?: ((ids: readonly string[]) => void) | undefined;
+  readonly driversData?: HouseholdExpenseDriversResponse | undefined;
+  readonly driversLoading?: boolean | undefined;
+  readonly driversError?: Error | null | undefined;
+  readonly onRetryDrivers?: (() => void) | undefined;
 };
 
 export function HouseholdDashboardView({
@@ -77,6 +92,15 @@ export function HouseholdDashboardView({
   transactionsLoading = false,
   transactionsError = null,
   onRetryTransactions,
+  driversMode = "rolling3m",
+  onDriversModeChange,
+  driversExcludeOptions = [],
+  driversExcludedCategoryIds = [],
+  onDriversExcludedCategoryIdsChange,
+  driversData,
+  driversLoading = false,
+  driversError = null,
+  onRetryDrivers,
 }: HouseholdDashboardViewProps): React.JSX.Element {
   const { t } = useTranslation("household");
   return (
@@ -97,6 +121,22 @@ export function HouseholdDashboardView({
           change={report.change}
         />
       </Panel>
+      {onDriversModeChange !== undefined && onDriversExcludedCategoryIdsChange !== undefined ? (
+        <ExpenseDriversPanel
+          mode={driversMode}
+          onModeChange={onDriversModeChange}
+          excludeCategoryOptions={driversExcludeOptions}
+          excludedCategoryIds={driversExcludedCategoryIds}
+          onExcludedCategoryIdsChange={onDriversExcludedCategoryIdsChange}
+          data={driversData}
+          loading={driversLoading}
+          error={driversError}
+          onRetry={onRetryDrivers ?? (() => undefined)}
+          onDrilldownCategory={(categoryId, since, until) =>
+            onDrilldown({ ...filters, since, until, categoryId })
+          }
+        />
+      ) : null}
       <Panel title={t("dashboard.trendTitle")}>
         {report.points.length === 0 ? (
           <EmptyState label={t("dashboard.trendEmpty")} />

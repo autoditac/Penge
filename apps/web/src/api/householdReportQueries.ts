@@ -3,14 +3,19 @@ import type { InfiniteData, UseInfiniteQueryResult, UseQueryResult } from "@tans
 
 import {
   fetchHouseholdExpenseDrivers,
+  fetchHouseholdReimbursements,
   fetchHouseholdReportCategories,
   fetchHouseholdReportSummary,
   fetchHouseholdReportTransactions,
 } from "./householdReportsClient";
-import type { ExpenseDriversQueryParams } from "./householdReportsClient";
+import type {
+  ExpenseDriversQueryParams,
+  ReimbursementsQueryParams,
+} from "./householdReportsClient";
 import type { HouseholdFilters } from "../household/types";
 import type {
   HouseholdExpenseDriversResponse,
+  HouseholdReimbursementsResponse,
   HouseholdReportCategoriesResponse,
   HouseholdReportSummaryResponse,
   HouseholdReportTransactionsResponse,
@@ -27,6 +32,18 @@ export function useHouseholdExpenseDrivers(
     queryFn: () => fetchHouseholdExpenseDrivers(params),
     staleTime,
     enabled,
+  });
+}
+
+export function useHouseholdReimbursements(
+  params: ReimbursementsQueryParams,
+  enabled = true,
+): UseQueryResult<HouseholdReimbursementsResponse, Error> {
+  return useQuery({
+    queryKey: ["household", "reports", "reimbursements", params],
+    queryFn: () => fetchHouseholdReimbursements(params),
+    staleTime,
+    enabled: enabled && params.categoryIds.length > 0,
   });
 }
 

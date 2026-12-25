@@ -37,6 +37,10 @@ from penge.analytics.household_drivers import (
     ExpenseDriverNode,
     compute_expense_drivers,
 )
+from penge.analytics.household_reimbursements import (
+    ReimbursementPeriodTotals,
+    compute_reimbursements,
+)
 from penge.api.household_models import (
     HouseholdCategoryNode,
     HouseholdCategoryReportResponse,
@@ -51,6 +55,12 @@ from penge.api.household_models import (
     HouseholdGranularity,
     HouseholdMonthlyExpensePoint,
     HouseholdPaymentDetailLink,
+    HouseholdReimbursementLedgerItem,
+    HouseholdReimbursementMonthlyPoint,
+    HouseholdReimbursementPayerSummary,
+    HouseholdReimbursementPeriodTotals,
+    HouseholdReimbursementsResponse,
+    HouseholdReimbursementYearSummary,
     HouseholdReportAllocation,
     HouseholdReportChange,
     HouseholdReportCoverage,
@@ -438,6 +448,96 @@ def _driver_node_to_model(node: ExpenseDriverNode) -> HouseholdExpenseDriverNode
             for point in node.sparkline
         ],
         children=[_driver_node_to_model(child) for child in node.children],
+    )
+
+
+def build_reimbursements_response(
+    *,
+    transactions: Sequence[BankTransaction],
+    categories: Sequence[Category],
+    category_ids: Sequence[str],
+    filters: HouseholdReportFilters,
+    coverage: HouseholdReportCoverage,
+    freshness: HouseholdReportFreshness,
+    ledger_limit: int = 500,
+) -> HouseholdReimbursementsResponse:
+    """Build cumulative, annual, and monthly reimbursement tracking response."""
+    report = compute_reimbursements(
+        transactions,
+        categories,
+        category_ids=category_ids,
+        since=filters.since,
+        until=filters.until,
+        account_ids=frozenset(filters.account_ids),
+        entity_ids=frozenset(filters.entity_ids) or None,
+        ledger_limit=ledger_limit,
+    )
+    return HouseholdReimbursementsResponse(
+        filters=filters,
+        category_ids=list(report.category_ids),
+        totals=_reimbursement_totals_to_model(report.totals),
+        years=[
+            HouseholdReimbursementYearSummary(
+                year=year.year,
+                totals=_reimbursement_totals_to_model(year.totals),
+            )
+            for year in report.years
+        ],
+        monthly=[
+            HouseholdReimbursementMonthlyPoint(
+                month=point.month,
+                gross_expenses=_pair_to_model(point.gross_expenses),
+                reimbursements=_pair_to_model(point.reimbursements),
+                cumulative_gross_expenses=_pair_to_model(point.cumulative_gross_expenses),
+                cumulative_reimbursements=_pair_to_model(point.cumulative_reimbursements),
+                cumulative_open_advance=_pair_to_model(point.cumulative_open_advance),
+            )
+            for point in report.monthly
+        ],
+        items=[
+            HouseholdReimbursementLedgerItem(
+                transaction_id=item.transaction_id,
+                value_date=item.value_date,
+                kind=item.kind,
+                payer_or_provider=item.payer_or_provider,
+                description=item.description,
+                counterparty=item.counterparty,
+                category_id=item.category_id,
+                category_name=item.category_name,
+                amount_native=item.amount_native,
+                currency=item.currency,
+                amount_reporting=_pair_to_model(item.amount_reporting),
+            )
+            for item in report.items
+        ],
+        total_items=report.total_items,
+        coverage=coverage,
+        freshness=freshness,
+    )
+
+
+def _reimbursement_totals_to_model(
+    totals: ReimbursementPeriodTotals,
+) -> HouseholdReimbursementPeriodTotals:
+    return HouseholdReimbursementPeriodTotals(
+        gross_expenses=_pair_to_model(totals.gross_expenses),
+        total_reimbursements=_pair_to_model(totals.total_reimbursements),
+        open_advance=_pair_to_model(totals.open_advance),
+        reimbursement_rate_pct=_percent_pair_to_model(totals.reimbursement_rate_pct),
+        expense_count=totals.expense_count,
+        reimbursement_count=totals.reimbursement_count,
+        payers=[
+            HouseholdReimbursementPayerSummary(
+                payer=payer.payer,
+                amount=_pair_to_model(payer.amount),
+                share_of_expenses_pct=_percent_pair_to_model(payer.share_of_expenses_pct),
+                share_of_reimbursements_pct=_percent_pair_to_model(
+                    payer.share_of_reimbursements_pct
+                ),
+                transaction_count=payer.transaction_count,
+            )
+            for payer in totals.payers
+        ],
     )
 
 

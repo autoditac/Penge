@@ -513,3 +513,82 @@ def test_household_drivers_endpoint_rejects_unknown_excluded_category(
         },
     )
     assert response.status_code == 422
+
+
+def test_household_reimbursements_endpoint_tracks_payers_and_rejects_income_category(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _mock_household_data(monkeypatch)
+    reimb_facts = [
+        _fact(
+            transaction_id="r-exp-1",
+            booking_date=date(2025, 11, 10),
+            amount="-500.00",
+            treatment="expense",
+            category_id="food",
+            category_name="Food",
+            category_kind="expense",
+            eur="-500.00",
+            dkk="-3730.00",
+        ),
+        {
+            **_fact(
+                transaction_id="r-ref-1",
+                booking_date=date(2025, 12, 10),
+                amount="250.00",
+                treatment="refund",
+                category_id="food",
+                category_name="Food",
+                category_kind="expense",
+                eur="250.00",
+                dkk="1865.00",
+            ),
+            "counterparty": "Debeka",
+        },
+        {
+            **_fact(
+                transaction_id="r-ref-2",
+                booking_date=date(2026, 1, 12),
+                amount="200.00",
+                treatment="refund",
+                category_id="food",
+                category_name="Food",
+                category_kind="expense",
+                eur="200.00",
+                dkk="1492.00",
+            ),
+            "counterparty": "Beihilfe",
+        },
+    ]
+    monkeypatch.setattr(data, "fetch_household_report_facts", lambda **kwargs: reimb_facts)
+    monkeypatch.setattr(
+        data,
+        "fetch_household_report_freshness",
+        lambda *, account_ids, entity_ids, until: {
+            "history_start": date(2025, 11, 1),
+            "latest_bank_booking_date": date(2026, 1, 12),
+            "latest_bank_import_at": datetime(2026, 1, 13, 8, 0, tzinfo=UTC),
+            "latest_fx_rate_date": date(2026, 1, 12),
+            "latest_payment_detail_sync_at": None,
+        },
+    )
+
+    response = client.get(
+        "/household/reports/reimbursements",
+        params={"category_id": "food", "until": "2026-01-31"},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["filters"]["since"] == "2025-11-01"
+    assert body["totals"]["gross_expenses"]["eur"]["amount"] == "500.00"
+    assert body["totals"]["total_reimbursements"]["eur"]["amount"] == "450.00"
+    assert body["totals"]["open_advance"]["eur"]["amount"] == "50.00"
+    assert [p["payer"] for p in body["totals"]["payers"]] == ["Debeka", "Beihilfe"]
+    assert [y["year"] for y in body["years"]] == [2026, 2025]
+
+    invalid = client.get(
+        "/household/reports/reimbursements",
+        params={"category_id": "salary"},
+    )
+    assert invalid.status_code == 422

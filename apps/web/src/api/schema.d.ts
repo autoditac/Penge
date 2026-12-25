@@ -506,6 +506,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/household/reports/reimbursements": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Household Report Reimbursements
+     * @description Return cumulative, annual, and monthly reimbursement tracking for expense categories.
+     */
+    get: operations["household_report_reimbursements_household_reports_reimbursements_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/household/reports/summary": {
     parameters: {
       query?: never;
@@ -1942,6 +1962,113 @@ export interface components {
       source_currency: string;
       /** Source Date */
       source_date: string | null;
+    };
+    /**
+     * HouseholdReimbursementLedgerItem
+     * @description Single expense or reimbursement line in the tracked categories.
+     */
+    HouseholdReimbursementLedgerItem: {
+      /** Amount Native */
+      amount_native: string;
+      amount_reporting: components["schemas"]["HouseholdCurrencyPair"];
+      /** Category Id */
+      category_id: string;
+      /** Category Name */
+      category_name: string;
+      /** Counterparty */
+      counterparty: string | null;
+      /** Currency */
+      currency: string;
+      /** Description */
+      description: string | null;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "expense" | "reimbursement";
+      /** Payer Or Provider */
+      payer_or_provider: string;
+      /** Transaction Id */
+      transaction_id: string;
+      /**
+       * Value Date
+       * Format: date
+       */
+      value_date: string;
+    };
+    /**
+     * HouseholdReimbursementMonthlyPoint
+     * @description Monthly flows and cumulative running open advance.
+     */
+    HouseholdReimbursementMonthlyPoint: {
+      cumulative_gross_expenses: components["schemas"]["HouseholdCurrencyPair"];
+      cumulative_open_advance: components["schemas"]["HouseholdCurrencyPair"];
+      cumulative_reimbursements: components["schemas"]["HouseholdCurrencyPair"];
+      gross_expenses: components["schemas"]["HouseholdCurrencyPair"];
+      /**
+       * Month
+       * Format: date
+       */
+      month: string;
+      reimbursements: components["schemas"]["HouseholdCurrencyPair"];
+    };
+    /**
+     * HouseholdReimbursementPayerSummary
+     * @description Reimbursements grouped by payer (e.g. Beihilfe or Debeka).
+     */
+    HouseholdReimbursementPayerSummary: {
+      amount: components["schemas"]["HouseholdCurrencyPair"];
+      /** Payer */
+      payer: string;
+      share_of_expenses_pct: components["schemas"]["HouseholdCurrencyPercentPair"];
+      share_of_reimbursements_pct: components["schemas"]["HouseholdCurrencyPercentPair"];
+      /** Transaction Count */
+      transaction_count: number;
+    };
+    /**
+     * HouseholdReimbursementPeriodTotals
+     * @description Gross expenses, reimbursements, open advance, and payer breakdown.
+     */
+    HouseholdReimbursementPeriodTotals: {
+      /** Expense Count */
+      expense_count: number;
+      gross_expenses: components["schemas"]["HouseholdCurrencyPair"];
+      open_advance: components["schemas"]["HouseholdCurrencyPair"];
+      /** Payers */
+      payers: components["schemas"]["HouseholdReimbursementPayerSummary"][];
+      /** Reimbursement Count */
+      reimbursement_count: number;
+      reimbursement_rate_pct: components["schemas"]["HouseholdCurrencyPercentPair"];
+      total_reimbursements: components["schemas"]["HouseholdCurrencyPair"];
+    };
+    /**
+     * HouseholdReimbursementYearSummary
+     * @description Calendar-year reimbursement summary.
+     */
+    HouseholdReimbursementYearSummary: {
+      totals: components["schemas"]["HouseholdReimbursementPeriodTotals"];
+      /** Year */
+      year: number;
+    };
+    /**
+     * HouseholdReimbursementsResponse
+     * @description Cumulative and annual reimbursement tracking report.
+     */
+    HouseholdReimbursementsResponse: {
+      /** Category Ids */
+      category_ids: string[];
+      coverage: components["schemas"]["HouseholdReportCoverage"];
+      filters: components["schemas"]["HouseholdReportFilters"];
+      freshness: components["schemas"]["HouseholdReportFreshness"];
+      /** Items */
+      items: components["schemas"]["HouseholdReimbursementLedgerItem"][];
+      /** Monthly */
+      monthly: components["schemas"]["HouseholdReimbursementMonthlyPoint"][];
+      /** Total Items */
+      total_items: number;
+      totals: components["schemas"]["HouseholdReimbursementPeriodTotals"];
+      /** Years */
+      years: components["schemas"]["HouseholdReimbursementYearSummary"][];
     };
     /**
      * HouseholdReportAllocation
@@ -4073,6 +4200,47 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["HouseholdExpenseDriversResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  household_report_reimbursements_household_reports_reimbursements_get: {
+    parameters: {
+      query: {
+        /** @description One or more expense category ids (descendant-inclusive) to track. */
+        category_id: string[];
+        /** @description First day of the window (inclusive). Default: one year ago. */
+        since?: string | null;
+        /** @description Last day of the window (inclusive). Default: today. */
+        until?: string | null;
+        /** @description Repeat to select checking-account ids; default is all checking accounts. */
+        account_id?: string[] | null;
+        /** @description Repeat to filter household entity ids; default is all owned entities. */
+        entity_id?: string[] | null;
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HouseholdReimbursementsResponse"];
         };
       };
       /** @description Validation Error */

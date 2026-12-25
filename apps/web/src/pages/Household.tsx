@@ -12,6 +12,7 @@ import { useTranslation } from "react-i18next";
 import { useAccounts } from "../api/queries";
 import {
   useHouseholdExpenseDrivers,
+  useHouseholdReimbursements,
   useHouseholdReportCategories,
   useHouseholdReportSummary,
   useHouseholdReportTransactions,
@@ -49,6 +50,7 @@ import { driverWindowForMode } from "../components/household/ExpenseDriversPanel
 import type { DriverComparisonMode } from "../components/household/ExpenseDriversPanel";
 import { HouseholdDashboardView } from "../components/household/HouseholdDashboardView";
 import { MerchantManagementPanel } from "../components/household/MerchantManagementPanel";
+import { ReimbursementReportView } from "../components/household/ReimbursementReportView";
 import { RuleManagementPanel } from "../components/household/RuleManagementPanel";
 import { TransactionDetailPanel } from "../components/household/TransactionDetailPanel";
 import { TransactionReviewList } from "../components/household/TransactionReviewList";
@@ -90,6 +92,7 @@ type SplitInput = components["schemas"]["Split-Input"];
 
 const householdTabs = [
   { path: "/household/report", label: "overview" },
+  { path: "/household/reimbursements", label: "reimbursements" },
   { path: "/household", label: "transactions" },
   { path: "/household/categories", label: "categories" },
   { path: "/household/merchants", label: "merchants" },
@@ -122,6 +125,8 @@ export function HouseholdPage(): React.JSX.Element {
         <HouseholdMerchantsPage />
       ) : selectedTab === "/household/rules" ? (
         <HouseholdRulesPage />
+      ) : selectedTab === "/household/reimbursements" ? (
+        <HouseholdReimbursementsPage />
       ) : selectedTab === "/household/report" ? (
         <HouseholdDashboardPage />
       ) : (
@@ -330,6 +335,186 @@ function initialHouseholdFilters(): HouseholdFilters {
     entityIds: [],
     categoryId: null,
   };
+}
+
+const reimbursementCategoriesStorageKey = "penge.household.reimbursementCategoryIds";
+
+function readReimbursementCategories(): readonly string[] | null {
+  try {
+    const raw = window.localStorage.getItem(reimbursementCategoriesStorageKey);
+    if (raw === null) {
+      return null;
+    }
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === "string")
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeReimbursementCategories(ids: readonly string[]): void {
+  try {
+    window.localStorage.setItem(reimbursementCategoriesStorageKey, JSON.stringify(ids));
+  } catch {
+    // Ignore storage errors in restricted environments.
+  }
+}
+
+function defaultReimbursementCategoryIds(
+  categories: readonly HouseholdCategory[],
+): readonly string[] {
+  const health = categories.find(
+    (category) =>
+      category.kind === "expense" &&
+      !category.archived &&
+      (category.label.toLocaleLowerCase() === "health" ||
+        category.label.toLocaleLowerCase() === "gesundheit"),
+  );
+  if (health !== undefined) {
+    const activeChildren = health.children.filter((child) => !child.archived);
+    const matching = activeChildren.find((child) =>
+      /pkv|beihilfe|debeka|erstatt|reimburs/i.test(child.label),
+    );
+    if (matching !== undefined) {
+      return [matching.id];
+    }
+    if (activeChildren.length > 0 && activeChildren[0] !== undefined) {
+      return [activeChildren[0].id];
+    }
+    return [health.id];
+  }
+  const firstExpense = categories.find(
+    (category) => category.kind === "expense" && !category.archived,
+  );
+  return firstExpense === undefined ? [] : [firstExpense.id];
+}
+
+function HouseholdReimbursementsPage(): React.JSX.Element {
+  const { t } = useTranslation("household");
+  const navigate = useNavigate();
+  const accounts = useAccounts();
+  const categoriesQuery = useHouseholdCategories();
+  const [savedCategoryIds, setSavedCategoryIds] = useState<readonly string[] | null>(() =>
+    readReimbursementCategories(),
+  );
+  const [selectedEntityIds, setSelectedEntityIds] = useState<readonly string[]>([]);
+  const [selectedYear, setSelectedYear] = useState<number | null>(null);
+
+  const categoryTree =
+    categoriesQuery.data === undefined ? [] : householdCategoryTree(categoriesQuery.data);
+  const flatCategories = flattenHouseholdCategories(categoryTree);
+  const validExpenseIds = new Set(
+    flatCategories.filter(({ kind }) => kind === "expense").map(({ id }) => id),
+  );
+  const selectedCategoryIds =
+    categoriesQuery.data === undefined
+      ? []
+      : savedCategoryIds === null
+        ? defaultReimbursementCategoryIds(categoryTree)
+        : savedCategoryIds.filter((id) => validExpenseIds.has(id));
+
+  const yearBounds =
+    selectedYear === null
+      ? { since: undefined, until: timeframeToday() }
+      : { since: `${selectedYear}-01-01`, until: `${selectedYear}-12-31` };
+
+  const allYearsQuery = useHouseholdReimbursements(
+    {
+      categoryIds: selectedCategoryIds,
+      until: timeframeToday(),
+      accountIds: [],
+      entityIds: selectedEntityIds,
+    },
+    categoriesQuery.data !== undefined && selectedCategoryIds.length > 0,
+  );
+  const reportQuery = useHouseholdReimbursements(
+    {
+      categoryIds: selectedCategoryIds,
+      since: yearBounds.since,
+      until: yearBounds.until,
+      accountIds: [],
+      entityIds: selectedEntityIds,
+    },
+    categoriesQuery.data !== undefined && selectedCategoryIds.length > 0 && selectedYear !== null,
+  );
+  const activeQuery = selectedYear === null ? allYearsQuery : reportQuery;
+
+  const baseError = accounts.error ?? categoriesQuery.error ?? null;
+  if (accounts.isPending || categoriesQuery.isPending) {
+    return <LoadingState label={t("reimbursements.loading")} />;
+  }
+  if (baseError !== null) {
+    return (
+      <ErrorState
+        label={t("reimbursements.loading")}
+        error={baseError}
+        onRetry={() => {
+          void accounts.refetch();
+          void categoriesQuery.refetch();
+        }}
+      />
+    );
+  }
+  if (accounts.data === undefined || categoriesQuery.data === undefined) {
+    return (
+      <ErrorState
+        label={t("reimbursements.loading")}
+        error={new Error(t("errors.reportMissing"))}
+        onRetry={() => {
+          void accounts.refetch();
+          void categoriesQuery.refetch();
+        }}
+      />
+    );
+  }
+
+  const selectedSet = new Set(selectedCategoryIds);
+  const categoryOptions = flatCategories
+    .filter(({ id, kind, archived }) => kind === "expense" && (!archived || selectedSet.has(id)))
+    .map(({ id, path, archived }) => ({
+      id,
+      label: archived ? `${path}${t("archivedSuffix")}` : path,
+    }));
+  const memberOptions = [
+    ...new Map(
+      accounts.data
+        .filter(({ reporting_kind }) => reporting_kind === "checking")
+        .map(({ entity_id, entity_name }) => [entity_id, entity_name]),
+    ).entries(),
+  ].map(([id, label]) => ({ id, label }));
+
+  const selectedNodesAreSubcategories =
+    selectedCategoryIds.length > 0 &&
+    selectedCategoryIds.every((id) =>
+      categoriesQuery.data.some((row) => row.id === id && row.parent_id !== null),
+    );
+  const availableYears = (allYearsQuery.data?.years ?? []).map(({ year }) => year);
+
+  return (
+    <ReimbursementReportView
+      categoryOptions={categoryOptions}
+      selectedCategoryIds={selectedCategoryIds}
+      onSelectedCategoryIdsChange={(ids) => {
+        setSavedCategoryIds(ids);
+        writeReimbursementCategories(ids);
+        setSelectedYear(null);
+      }}
+      memberOptions={memberOptions}
+      selectedEntityIds={selectedEntityIds}
+      onSelectedEntityIdsChange={setSelectedEntityIds}
+      selectedYear={selectedYear}
+      onSelectedYearChange={setSelectedYear}
+      availableYears={availableYears}
+      showSetupHint={!selectedNodesAreSubcategories}
+      onManageCategories={() => navigate("/household/categories")}
+      data={activeQuery.data}
+      loading={selectedCategoryIds.length > 0 && activeQuery.isPending}
+      error={activeQuery.error}
+      onRetry={() => void activeQuery.refetch()}
+    />
+  );
 }
 
 function HouseholdCategoriesPage(): React.JSX.Element {

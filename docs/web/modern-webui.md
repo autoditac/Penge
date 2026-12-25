@@ -142,7 +142,11 @@ adapt to the available space, and tables keep their columns for comparison.
   preceding 12-month median and P25–P75 normal range, highlights single-booking
   one-off spikes separately from structural drift, lets pass-through categories
   be excluded, and expands parent categories (such as Transport → Car / Train /
-  Bike) alongside 12-month sparklines. Under **Transactions**, every row exposes
+  Bike) alongside 12-month sparklines. Under **Reimbursements**
+  (`/household/reimbursements`), pass-through medical categories (such as PKV
+  & Beihilfe) can be tracked cumulatively and by calendar year, comparing gross
+  expenses against payer-grouped reimbursements, running open advance, and
+  reimbursement rate. Under **Transactions**, every row exposes
   an inline category dropdown offering sign-compatible active categories
   (expense categories for debits; income and refund expense categories for
   credits) and non-category treatments (own-account transfer, excluded,

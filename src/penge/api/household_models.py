@@ -342,3 +342,73 @@ class HouseholdExpenseDriversResponse(_FrozenModel):
     categories: list[HouseholdExpenseDriverNode]
     coverage: HouseholdReportCoverage
     freshness: HouseholdReportFreshness
+
+
+class HouseholdReimbursementPayerSummary(_FrozenModel):
+    """Reimbursements grouped by payer (e.g. Beihilfe or Debeka)."""
+
+    payer: str
+    amount: HouseholdCurrencyPair
+    share_of_expenses_pct: HouseholdCurrencyPercentPair
+    share_of_reimbursements_pct: HouseholdCurrencyPercentPair
+    transaction_count: int
+
+
+class HouseholdReimbursementPeriodTotals(_FrozenModel):
+    """Gross expenses, reimbursements, open advance, and payer breakdown."""
+
+    gross_expenses: HouseholdCurrencyPair
+    total_reimbursements: HouseholdCurrencyPair
+    open_advance: HouseholdCurrencyPair
+    reimbursement_rate_pct: HouseholdCurrencyPercentPair
+    expense_count: int
+    reimbursement_count: int
+    payers: list[HouseholdReimbursementPayerSummary]
+
+
+class HouseholdReimbursementYearSummary(_FrozenModel):
+    """Calendar-year reimbursement summary."""
+
+    year: int
+    totals: HouseholdReimbursementPeriodTotals
+
+
+class HouseholdReimbursementMonthlyPoint(_FrozenModel):
+    """Monthly flows and cumulative running open advance."""
+
+    month: date
+    gross_expenses: HouseholdCurrencyPair
+    reimbursements: HouseholdCurrencyPair
+    cumulative_gross_expenses: HouseholdCurrencyPair
+    cumulative_reimbursements: HouseholdCurrencyPair
+    cumulative_open_advance: HouseholdCurrencyPair
+
+
+class HouseholdReimbursementLedgerItem(_FrozenModel):
+    """Single expense or reimbursement line in the tracked categories."""
+
+    transaction_id: str
+    value_date: date
+    kind: Literal["expense", "reimbursement"]
+    payer_or_provider: str
+    description: str | None
+    counterparty: str | None
+    category_id: str
+    category_name: str
+    amount_native: WireDecimal
+    currency: str
+    amount_reporting: HouseholdCurrencyPair
+
+
+class HouseholdReimbursementsResponse(_FrozenModel):
+    """Cumulative and annual reimbursement tracking report."""
+
+    filters: HouseholdReportFilters
+    category_ids: list[str]
+    totals: HouseholdReimbursementPeriodTotals
+    years: list[HouseholdReimbursementYearSummary]
+    monthly: list[HouseholdReimbursementMonthlyPoint]
+    items: list[HouseholdReimbursementLedgerItem]
+    total_items: int
+    coverage: HouseholdReportCoverage
+    freshness: HouseholdReportFreshness

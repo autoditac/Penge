@@ -5,7 +5,8 @@
 -- observed balance anchor using booked transactions (ADR-0071).
 --
 -- Emits rows strictly before each account's earliest observed
--- `holding_snapshot`:
+-- `holding_snapshot` (including null-valued snapshots so reconstructed rows
+-- never collide with rows retained by `mart_position_value_daily`):
 --   * one end-of-day row per historical booking date `< first_observed_as_of`
 --     (`is_opening_balance = false`),
 --   * plus one opening-balance row on `min(booking_date) - 1 day` when the
@@ -40,17 +41,36 @@ eligible_accounts as (
         and aic.is_single_currency_cash
 ),
 
+-- Derive `first_observed_as_of` from ALL raw snapshots (including null
+-- valuations) so reconstructed dates never collide with rows retained by
+-- `mart_position_value_daily`.
+first_observed_dates as (
+    select
+        hs.account_id,
+        hs.instrument_id,
+        min(hs.as_of) as first_observed_as_of
+    from {{ source('raw', 'holding_snapshot') }} as hs
+    inner join eligible_accounts as ea on hs.account_id = ea.account_id
+    group by
+        hs.account_id,
+        hs.instrument_id
+),
+
 observed_cash_snapshots as (
     select
         hs.account_id,
         hs.instrument_id,
         hs.as_of,
         hs.market_value,
-        min(hs.as_of) over (
+        fo.first_observed_as_of,
+        max(hs.as_of) over (
             partition by hs.account_id, hs.instrument_id
-        ) as first_observed_as_of
+        ) as last_observed_as_of
     from {{ source('raw', 'holding_snapshot') }} as hs
-    inner join eligible_accounts as ea on hs.account_id = ea.account_id
+    inner join first_observed_dates as fo
+        on
+            hs.account_id = fo.account_id
+            and hs.instrument_id = fo.instrument_id
     where hs.market_value is not null
 ),
 
@@ -79,6 +99,7 @@ snapshot_tx_totals as (
         ocs.as_of,
         ocs.market_value,
         ocs.first_observed_as_of,
+        ocs.last_observed_as_of,
         coalesce(
             sum(case when ocs.as_of = dt.tx_date then dt.tx_count else 0 end),
             0
@@ -94,7 +115,8 @@ snapshot_tx_totals as (
         ocs.instrument_id,
         ocs.as_of,
         ocs.market_value,
-        ocs.first_observed_as_of
+        ocs.first_observed_as_of,
+        ocs.last_observed_as_of
 ),
 
 snapshot_reconciliation as (
@@ -104,6 +126,7 @@ snapshot_reconciliation as (
         as_of,
         market_value,
         first_observed_as_of,
+        last_observed_as_of,
         tx_count_on_day,
         (market_value - cum_tx_up_to_day)::numeric(20, 4) as implied_offset
     from snapshot_tx_totals
@@ -111,14 +134,18 @@ snapshot_reconciliation as (
 
 -- Count distinct reconciled balance levels per implied offset rather than raw
 -- snapshot rows, so repeated unchanged readings of a persistent pending hold
--- only count as 1 state while real balance movements across booked
--- transactions independently corroborate the settled ledger offset.
+-- only count as 1 state. Track each offset's active date span to verify
+-- whether it still holds on the latest snapshot or recurred across an
+-- intervening anomaly.
 offset_stats as (
     select
         account_id,
         instrument_id,
         implied_offset,
-        count(distinct market_value) as reconciled_states
+        count(distinct market_value) as reconciled_states,
+        min(as_of) as min_as_of,
+        max(as_of) as max_as_of,
+        max(last_observed_as_of) as last_observed_as_of
     from snapshot_reconciliation
     group by
         account_id,
@@ -132,6 +159,9 @@ ranked_offsets as (
         instrument_id,
         implied_offset,
         reconciled_states,
+        min_as_of,
+        max_as_of,
+        last_observed_as_of,
         count(*) over (
             partition by account_id, instrument_id
         ) as distinct_offsets,
@@ -143,29 +173,42 @@ ranked_offsets as (
 
 offset_leaders as (
     select
-        account_id,
-        instrument_id,
-        implied_offset,
-        reconciled_states,
-        distinct_offsets,
-        max_reconciled_states,
+        ro.account_id,
+        ro.instrument_id,
+        ro.implied_offset,
+        ro.reconciled_states,
+        ro.distinct_offsets,
+        ro.max_reconciled_states,
+        ro.max_as_of = ro.last_observed_as_of as matches_latest,
         sum(
             case
-                when reconciled_states = max_reconciled_states then 1
+                when ro.reconciled_states = ro.max_reconciled_states then 1
                 else 0
             end
         ) over (
-            partition by account_id, instrument_id
-        ) as leaders_at_max
-    from ranked_offsets
+            partition by ro.account_id, ro.instrument_id
+        ) as leaders_at_max,
+        exists(
+            select 1
+            from snapshot_reconciliation as other
+            where
+                other.account_id = ro.account_id
+                and other.instrument_id = ro.instrument_id
+                and other.implied_offset <> ro.implied_offset
+                and other.as_of > ro.min_as_of
+                and other.as_of < ro.max_as_of
+        ) as recurred_across_anomaly
+    from ranked_offsets as ro
 ),
 
 -- Accept an implied offset only when:
 --   1. Every observed snapshot agrees (`distinct_offsets = 1`), OR
 --   2. One unique offset is corroborated across at least 2 distinct balance
---      states (`reconciled_states >= 2` and `leaders_at_max = 1`).
--- Otherwise defer reconstruction until booked balance movements settle the
--- conflict.
+--      states (`reconciled_states >= 2` and `leaders_at_max = 1`) AND either
+--      still holds on the latest snapshot (`matches_latest`) or recurred
+--      after an intervening different offset (`recurred_across_anomaly`).
+-- This rejects a temporary pending hold that spanned an unrelated booking
+-- before settling to a new offset on the latest snapshot.
 accepted_offsets as (
     select
         account_id,
@@ -178,6 +221,7 @@ accepted_offsets as (
             reconciled_states >= 2
             and reconciled_states = max_reconciled_states
             and leaders_at_max = 1
+            and (matches_latest or recurred_across_anomaly)
         )
 ),
 

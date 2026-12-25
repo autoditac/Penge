@@ -12,7 +12,6 @@ first_observed as (
         hs.instrument_id,
         min(hs.as_of) as first_observed_as_of
     from {{ source('raw', 'holding_snapshot') }} as hs
-    where hs.market_value is not null
     group by
         hs.account_id,
         hs.instrument_id

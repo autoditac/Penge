@@ -98,6 +98,48 @@ def _insert_tx(
         )
 
 
+def _seed_ledger(
+    engine: Engine,
+    *,
+    account_id: str,
+    instrument_id: str,
+    txs: list[tuple[date, str]],
+    snaps: list[tuple[date, str | None]],
+) -> None:
+    for booking_date, amount in txs:
+        _insert_tx(
+            engine,
+            account_id=account_id,
+            instrument_id=instrument_id,
+            booking_date=booking_date,
+            amount=Decimal(amount),
+        )
+    for as_of, mv in snaps:
+        if mv is None:
+            with engine.begin() as conn:
+                conn.execute(
+                    text(
+                        "insert into holding_snapshot "
+                        "(id, account_id, instrument_id, as_of, quantity, market_value) "
+                        "values (:id, :account_id, :instrument_id, :as_of, 1, null)"
+                    ),
+                    {
+                        "id": str(uuid.uuid4()),
+                        "account_id": account_id,
+                        "instrument_id": instrument_id,
+                        "as_of": as_of,
+                    },
+                )
+        else:
+            _insert_snapshot(
+                engine,
+                account_id=account_id,
+                instrument_id=instrument_id,
+                as_of=as_of,
+                market_value=Decimal(mv),
+            )
+
+
 def _fetch_backfill(engine: Engine, account_id: str) -> dict[date, Decimal]:
     with engine.connect() as conn:
         rows = conn.execute(
@@ -329,13 +371,15 @@ def test_reconstructs_pre_snapshot_history_and_seamless_handover(
 def test_reconciled_anchor_rejects_early_and_late_pending_and_intraday_offsets(
     engine: Engine, _truncate: None
 ) -> None:
-    """Conflicting offsets require distinct-balance corroboration; otherwise defer cleanly."""
+    """Conflicting offsets require corroborated active/recurring settlement; else defer."""
     entity_id = str(uuid.uuid4())
     gls_acct = str(uuid.uuid4())
     persistent_hold_acct = str(uuid.uuid4())
     settled_after_hold_acct = str(uuid.uuid4())
     credit_plus_pending_acct = str(uuid.uuid4())
     conflicting_acct = str(uuid.uuid4())
+    hold_spanning_booking_acct = str(uuid.uuid4())
+    null_cutoff_acct = str(uuid.uuid4())
     eur_cash = str(uuid.uuid4())
 
     with engine.begin() as conn:
@@ -374,6 +418,18 @@ def test_reconciled_anchor_rejects_early_and_late_pending_and_intraday_offsets(
                     "ext": "gls-5",
                     "name": "GLS unconfirmed conflict",
                 },
+                {
+                    "id": hold_spanning_booking_acct,
+                    "entity_id": entity_id,
+                    "ext": "gls-6",
+                    "name": "GLS hold spanning booking",
+                },
+                {
+                    "id": null_cutoff_acct,
+                    "entity_id": entity_id,
+                    "ext": "gls-7",
+                    "name": "GLS null snapshot cutoff",
+                },
             ],
         )
         conn.execute(
@@ -386,189 +442,117 @@ def test_reconciled_anchor_rejects_early_and_late_pending_and_intraday_offsets(
 
     _insert_fx(engine, as_of=date(2026, 1, 1), quote_ccy="DKK", rate=Decimal("7.46"))
 
-    # Case A: intraday first snapshot + two distinct reconciled balance states (900, 880) +
-    # latest pending day (850). Pre-snapshot history: opening 750 -> +200 on Jul 10 = 950.
-    _insert_tx(
+    # Case A: settled reading before intraday blip + two settled readings after + latest pending.
+    # Offset 750 recurs across the Jul 21 intraday anomaly and spans {950, 900, 880}.
+    _seed_ledger(
         engine,
         account_id=gls_acct,
         instrument_id=eur_cash,
-        booking_date=date(2026, 7, 10),
-        amount=Decimal("200"),
-    )
-    _insert_tx(
-        engine,
-        account_id=gls_acct,
-        instrument_id=eur_cash,
-        booking_date=date(2026, 7, 21),
-        amount=Decimal("-50"),
-    )
-    _insert_snapshot(
-        engine,
-        account_id=gls_acct,
-        instrument_id=eur_cash,
-        as_of=date(2026, 7, 21),
-        market_value=Decimal("950"),
-    )
-    _insert_snapshot(
-        engine,
-        account_id=gls_acct,
-        instrument_id=eur_cash,
-        as_of=date(2026, 7, 22),
-        market_value=Decimal("900"),
-    )
-    _insert_tx(
-        engine,
-        account_id=gls_acct,
-        instrument_id=eur_cash,
-        booking_date=date(2026, 7, 23),
-        amount=Decimal("-20"),
-    )
-    _insert_snapshot(
-        engine,
-        account_id=gls_acct,
-        instrument_id=eur_cash,
-        as_of=date(2026, 7, 23),
-        market_value=Decimal("880"),
-    )
-    _insert_snapshot(
-        engine,
-        account_id=gls_acct,
-        instrument_id=eur_cash,
-        as_of=date(2026, 7, 24),
-        market_value=Decimal("850"),
+        txs=[(date(2026, 7, 10), "200"), (date(2026, 7, 21), "-50"), (date(2026, 7, 23), "-20")],
+        snaps=[
+            (date(2026, 7, 20), "950"),
+            (date(2026, 7, 21), "950"),
+            (date(2026, 7, 22), "900"),
+            (date(2026, 7, 23), "880"),
+            (date(2026, 7, 24), "850"),
+        ],
     )
 
     # Case B: persistent unbooked hold across two unchanged snapshots (Jan 10 & Jan 11 = 70),
-    # then -30 books Jan 12 and Jan 13 settles at 70. Repeated unchanged readings only count as
-    # 1 balance state, so the pending hold cannot outweigh the settled snapshot -> defer until
-    # corroborated by a distinct balance movement.
+    # then -30 books Jan 12 and Jan 13 settles at 70 -> defer until corroborated.
     for acct in (persistent_hold_acct, settled_after_hold_acct):
-        _insert_tx(
+        _seed_ledger(
             engine,
             account_id=acct,
             instrument_id=eur_cash,
-            booking_date=date(2026, 1, 1),
-            amount=Decimal("100"),
-        )
-        _insert_snapshot(
-            engine,
-            account_id=acct,
-            instrument_id=eur_cash,
-            as_of=date(2026, 1, 10),
-            market_value=Decimal("70"),
-        )
-        _insert_snapshot(
-            engine,
-            account_id=acct,
-            instrument_id=eur_cash,
-            as_of=date(2026, 1, 11),
-            market_value=Decimal("70"),
-        )
-        _insert_tx(
-            engine,
-            account_id=acct,
-            instrument_id=eur_cash,
-            booking_date=date(2026, 1, 12),
-            amount=Decimal("-30"),
-        )
-        _insert_snapshot(
-            engine,
-            account_id=acct,
-            instrument_id=eur_cash,
-            as_of=date(2026, 1, 13),
-            market_value=Decimal("70"),
+            txs=[(date(2026, 1, 1), "100"), (date(2026, 1, 12), "-30")],
+            snaps=[
+                (date(2026, 1, 10), "70"),
+                (date(2026, 1, 11), "70"),
+                (date(2026, 1, 13), "70"),
+            ],
         )
 
-    # Case C: once a subsequent booking (-10 on Jan 14 -> settled balance 60) corroborates the
-    # settled offset across 2 distinct balance states ({70, 60}), it outranks the 2-day unchanged
-    # hold ({70}, 1 state) and reconstructs Jan 1 = 100 with no invented -30 opening row.
-    _insert_tx(
+    # Case C: subsequent booking (-10 on Jan 14 -> settled 60) corroborates settled offset across
+    # {70, 60} and matches latest -> settled offset 0 wins (Jan 1 = 100).
+    _seed_ledger(
         engine,
         account_id=settled_after_hold_acct,
         instrument_id=eur_cash,
-        booking_date=date(2026, 1, 14),
-        amount=Decimal("-10"),
-    )
-    _insert_snapshot(
-        engine,
-        account_id=settled_after_hold_acct,
-        instrument_id=eur_cash,
-        as_of=date(2026, 1, 14),
-        market_value=Decimal("60"),
+        txs=[(date(2026, 1, 14), "-10")],
+        snaps=[(date(2026, 1, 14), "60")],
     )
 
-    # Case D: booked credit (+30 on Jan 11) offset by a new pending debit (-30) so Jan 12 stays
-    # at 100. Must NOT misclassify Jan 12 as settled -> defer reconstruction.
-    _insert_tx(
+    # Case D: booked credit (+30 on Jan 11) offset by new pending debit (-30) -> defer.
+    _seed_ledger(
         engine,
         account_id=credit_plus_pending_acct,
         instrument_id=eur_cash,
-        booking_date=date(2026, 1, 1),
-        amount=Decimal("100"),
-    )
-    _insert_snapshot(
-        engine,
-        account_id=credit_plus_pending_acct,
-        instrument_id=eur_cash,
-        as_of=date(2026, 1, 10),
-        market_value=Decimal("100"),
-    )
-    _insert_tx(
-        engine,
-        account_id=credit_plus_pending_acct,
-        instrument_id=eur_cash,
-        booking_date=date(2026, 1, 11),
-        amount=Decimal("30"),
-    )
-    _insert_snapshot(
-        engine,
-        account_id=credit_plus_pending_acct,
-        instrument_id=eur_cash,
-        as_of=date(2026, 1, 12),
-        market_value=Decimal("100"),
+        txs=[(date(2026, 1, 1), "100"), (date(2026, 1, 11), "30")],
+        snaps=[(date(2026, 1, 10), "100"), (date(2026, 1, 12), "100")],
     )
 
-    # Case E: settled Jan 10 = 100 followed by Jan 11 = 70 (unbooked pending -30, no intervening
-    # booking). Both offsets have only 1 balance state -> defer reconstruction.
-    _insert_tx(
+    # Case E: settled Jan 10 = 100 followed by Jan 11 = 70 (unbooked pending -30) -> defer.
+    _seed_ledger(
         engine,
         account_id=conflicting_acct,
         instrument_id=eur_cash,
-        booking_date=date(2026, 1, 1),
-        amount=Decimal("100"),
+        txs=[(date(2026, 1, 1), "100")],
+        snaps=[(date(2026, 1, 10), "100"), (date(2026, 1, 11), "70")],
     )
-    _insert_snapshot(
+
+    # Case F: pending -30 hold spans an unrelated -10 booking (Jan 10 = 70, Jan 11 = 60) before
+    # booking Jan 12 and settling at 60 on Jan 13 -> offset -30 neither matches latest nor
+    # recurred across an anomaly -> defer.
+    _seed_ledger(
         engine,
-        account_id=conflicting_acct,
+        account_id=hold_spanning_booking_acct,
         instrument_id=eur_cash,
-        as_of=date(2026, 1, 10),
-        market_value=Decimal("100"),
+        txs=[
+            (date(2026, 1, 1), "100"),
+            (date(2026, 1, 11), "-10"),
+            (date(2026, 1, 12), "-30"),
+        ],
+        snaps=[
+            (date(2026, 1, 10), "70"),
+            (date(2026, 1, 11), "60"),
+            (date(2026, 1, 13), "60"),
+        ],
     )
-    _insert_snapshot(
+
+    # Case G: a NULL-valued raw snapshot on Jan 5 sets the cutoff at Jan 5 so Jan 5 is NOT
+    # reconstructed (preventing duplicate rows in mart_position_value_daily), while Jan 1 IS.
+    _seed_ledger(
         engine,
-        account_id=conflicting_acct,
+        account_id=null_cutoff_acct,
         instrument_id=eur_cash,
-        as_of=date(2026, 1, 11),
-        market_value=Decimal("70"),
+        txs=[(date(2026, 1, 1), "100"), (date(2026, 1, 5), "50")],
+        snaps=[(date(2026, 1, 5), None), (date(2026, 1, 10), "150")],
     )
 
     _build_valuation_marts()
 
-    # Case A: 2 distinct reconciled balance states (900, 880) -> offset 750.
+    # Case A: offset 750 recurred across Jul 21 anomaly and spans {950, 900, 880}.
     assert _fetch_backfill(engine, gls_acct) == {
         date(2026, 7, 9): Decimal("750.0000"),
         date(2026, 7, 10): Decimal("950.0000"),
     }
     # Case B: repeated pending hold does NOT outweigh settled snapshot -> deferred.
     assert _fetch_backfill(engine, persistent_hold_acct) == {}
-    # Case C: corroborated across {70, 60} -> settled offset 0 wins (Jan 1 = 100, no -30 opening).
+    # Case C: corroborated across {70, 60} and matches latest -> settled offset 0 wins.
     assert _fetch_backfill(engine, settled_after_hold_acct) == {
         date(2026, 1, 1): Decimal("100.0000"),
     }
-    # Case D: booked credit offset by new pending debit -> deferred, not misclassified as settled.
+    # Case D: booked credit offset by new pending debit -> deferred.
     assert _fetch_backfill(engine, credit_plus_pending_acct) == {}
     # Case E: conflicting unconfirmed offsets -> deferred.
     assert _fetch_backfill(engine, conflicting_acct) == {}
+    # Case F: hold spanning another booking neither matches latest nor recurred -> deferred.
+    assert _fetch_backfill(engine, hold_spanning_booking_acct) == {}
+    # Case G: Jan 5 cutoff from null raw snapshot -> only Jan 1 reconstructed, zero overlap.
+    assert _fetch_backfill(engine, null_cutoff_acct) == {
+        date(2026, 1, 1): Decimal("100.0000"),
+    }
 
 
 def test_opening_balance_initialization_preserves_staggered_household_returns(

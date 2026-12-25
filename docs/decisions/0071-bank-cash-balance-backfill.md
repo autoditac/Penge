@@ -39,15 +39,16 @@ An account is eligible when all of the following hold:
 - The account has at least one observed cash `holding_snapshot` (`instrument.kind = 'cash'` in `account.currency`) and no non-cash snapshots (defensive guard against investment subaccounts).
 - The account has at least one booked `transaction` strictly before its earliest observed `holding_snapshot` date (`first_observed_as_of`).
 
-### Quiet Anchor Selection
+### Reconciled Anchor Selection
 
-To avoid both day-1 intraday booking races and latest-day pending-payment offsets, each eligible `(account_id, instrument_id)` selects one observed cash snapshot as its anchor:
+To avoid both day-1 intraday booking races and pending-payment offsets (whether early or on the latest day), every observed cash snapshot is scored by its implied pre-history ledger offset (`market_value - sum(tx <= as_of)`). Snapshots that reconcile across intervening bookings share the exact same offset, while intraday or pending readings diverge. Each eligible `(account_id, instrument_id)` selects one anchor by:
 
-1. Earliest observed snapshot whose date has **zero booked transactions** and is **strictly before the account's latest snapshot date**.
-2. Otherwise, earliest observed snapshot with **zero booked transactions** (covers accounts synced once on a quiet day).
-3. Fallback: earliest observed snapshot (self-heals automatically once a subsequent quiet-day sync lands).
+1. Largest number of observed snapshots sharing the same `implied_offset` (reconciled ledger consensus rejects isolated early or late pending/intraday anomalies).
+2. On a tie, a quiet day with **zero booked transactions**.
+3. On a further tie (such as two snapshots bracketing a newly booked pending payment), the **later snapshot** once the pending payment has booked.
 
 Transaction booking dates use `(transaction.ts at time zone 'UTC')::date` because Enable Banking maps `booking_date` to UTC midnight in `ts`, and booked bank balances track booking dates rather than `value_date` (which is null on Lunar and reflects interest valuation on German banks).
+`mart_returns_daily` likewise dates Enable Banking flows by `(transaction.ts at time zone 'UTC')::date` so flow timing matches booked cash balances while preserving `coalesce(value_date, ts::date)` for all other providers.
 
 ### Emitted Historical Snapshots
 

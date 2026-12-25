@@ -1,7 +1,7 @@
 {{ config(materialized='table') }}
 
 -- Reconstructed pre-snapshot cash balances for Enable Banking bank accounts
--- (`gls`, `ebank`, `lunar`), derived by walking backwards from a quiet
+-- (`gls`, `ebank`, `lunar`), derived by walking backwards from a reconciled
 -- observed balance anchor using booked transactions (ADR-0071).
 --
 -- Emits rows strictly before each account's earliest observed
@@ -46,10 +46,7 @@ observed_cash_snapshots as (
         hs.market_value,
         min(hs.as_of) over (
             partition by hs.account_id, hs.instrument_id
-        ) as first_observed_as_of,
-        max(hs.as_of) over (
-            partition by hs.account_id, hs.instrument_id
-        ) as last_observed_as_of
+        ) as first_observed_as_of
     from {{ source('raw', 'holding_snapshot') }} as hs
     inner join eligible_accounts as ea on hs.account_id = ea.account_id
     where hs.market_value is not null
@@ -69,32 +66,80 @@ daily_tx as (
         (t.ts at time zone 'UTC')::date
 ),
 
--- Prefer the earliest snapshot on a quiet day (zero booked transactions)
--- strictly before the latest snapshot date so neither day-1 intraday booking
--- races nor latest-day pending payments bias the anchor. Fall back to any
--- quiet snapshot, then the earliest snapshot.
-anchor_candidates as (
+-- Compute each observed snapshot's implied pre-history ledger offset
+-- (`market_value - sum(tx <= as_of)`). Snapshots that reconcile across
+-- intervening bookings share the exact same offset; intraday syncs and
+-- pending-payment balances diverge from the settled ledger offset.
+snapshot_tx_totals as (
     select
         ocs.account_id,
         ocs.instrument_id,
-        ocs.as_of as anchor_as_of,
-        ocs.market_value as anchor_market_value,
+        ocs.as_of,
+        ocs.market_value,
         ocs.first_observed_as_of,
-        row_number() over (
-            partition by ocs.account_id, ocs.instrument_id
-            order by
-                (
-                    coalesce(dt.tx_count, 0) = 0
-                    and ocs.as_of < ocs.last_observed_as_of
-                ) desc,
-                (coalesce(dt.tx_count, 0) = 0) desc,
-                ocs.as_of asc
-        ) as rn
+        coalesce(
+            sum(case when ocs.as_of = dt.tx_date then dt.tx_count else 0 end),
+            0
+        ) as tx_count_on_day,
+        coalesce(sum(dt.day_net), 0::numeric) as cum_tx_up_to_day
     from observed_cash_snapshots as ocs
     left join daily_tx as dt
         on
             ocs.account_id = dt.account_id
-            and ocs.as_of = dt.tx_date
+            and ocs.as_of >= dt.tx_date
+    group by
+        ocs.account_id,
+        ocs.instrument_id,
+        ocs.as_of,
+        ocs.market_value,
+        ocs.first_observed_as_of
+),
+
+snapshot_reconciliation as (
+    select
+        account_id,
+        instrument_id,
+        as_of,
+        market_value,
+        first_observed_as_of,
+        tx_count_on_day,
+        (market_value - cum_tx_up_to_day)::numeric(20, 4) as implied_offset
+    from snapshot_tx_totals
+),
+
+scored_anchors as (
+    select
+        account_id,
+        instrument_id,
+        as_of as anchor_as_of,
+        market_value as anchor_market_value,
+        first_observed_as_of,
+        tx_count_on_day,
+        count(*) over (
+            partition by account_id, instrument_id, implied_offset
+        ) as reconciling_snapshot_count
+    from snapshot_reconciliation
+),
+
+-- Prefer the offset confirmed by the largest number of reconciling snapshots
+-- (rejecting both early and late pending/intraday anomalies). On a tie (such
+-- as two snapshots bracketing a newly booked pending payment), prefer a quiet
+-- day and then the later snapshot once the booking has settled.
+anchor_candidates as (
+    select
+        account_id,
+        instrument_id,
+        anchor_as_of,
+        anchor_market_value,
+        first_observed_as_of,
+        row_number() over (
+            partition by account_id, instrument_id
+            order by
+                reconciling_snapshot_count desc,
+                (tx_count_on_day = 0) desc,
+                anchor_as_of desc
+        ) as rn
+    from scored_anchors
 ),
 
 anchors as (

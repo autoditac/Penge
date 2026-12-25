@@ -321,10 +321,13 @@ def test_reconstructs_pre_snapshot_history_and_seamless_handover(
     assert totals[date(2026, 10, 14)] == totals[date(2026, 10, 13)]
 
 
-def test_quiet_anchor_avoids_intraday_and_pending_offsets(engine: Engine, _truncate: None) -> None:
-    """Anchor prefers a quiet day strictly before the latest snapshot."""
+def test_reconciled_anchor_rejects_early_and_late_pending_and_intraday_offsets(
+    engine: Engine, _truncate: None
+) -> None:
+    """Anchor reconciliation rejects isolated intraday and early/late pending snapshots."""
     entity_id = str(uuid.uuid4())
     gls_acct = str(uuid.uuid4())
+    pending_first_acct = str(uuid.uuid4())
     eur_cash = str(uuid.uuid4())
 
     with engine.begin() as conn:
@@ -335,9 +338,17 @@ def test_quiet_anchor_avoids_intraday_and_pending_offsets(engine: Engine, _trunc
         conn.execute(
             text(
                 "insert into account (id, entity_id, provider, external_id, name, kind, currency) "
-                "values (:id, :entity_id, 'gls', 'gls-1', 'GLS', 'checking', 'EUR')"
+                "values (:id, :entity_id, 'gls', :ext, :name, 'checking', 'EUR')"
             ),
-            {"id": gls_acct, "entity_id": entity_id},
+            [
+                {"id": gls_acct, "entity_id": entity_id, "ext": "gls-1", "name": "GLS"},
+                {
+                    "id": pending_first_acct,
+                    "entity_id": entity_id,
+                    "ext": "gls-2",
+                    "name": "GLS early pending",
+                },
+            ],
         )
         conn.execute(
             text(
@@ -349,6 +360,7 @@ def test_quiet_anchor_avoids_intraday_and_pending_offsets(engine: Engine, _trunc
 
     _insert_fx(engine, as_of=date(2026, 1, 1), quote_ccy="DKK", rate=Decimal("7.46"))
 
+    # Case A: intraday first snapshot + two reconciling settled days + latest pending day.
     # Pre-snapshot history: opening 750 -> +200 on Jul 10 = 950.
     _insert_tx(
         engine,
@@ -372,7 +384,7 @@ def test_quiet_anchor_avoids_intraday_and_pending_offsets(engine: Engine, _trunc
         as_of=date(2026, 7, 21),
         market_value=Decimal("950"),
     )
-    # Quiet day (Jul 22): 0 transactions, true settled balance 900 -> ideal anchor!
+    # Two settled days reconciling to offset 750 (Jul 22 = 900; -20 on Jul 23 -> 880).
     _insert_snapshot(
         engine,
         account_id=gls_acct,
@@ -380,22 +392,202 @@ def test_quiet_anchor_avoids_intraday_and_pending_offsets(engine: Engine, _trunc
         as_of=date(2026, 7, 22),
         market_value=Decimal("900"),
     )
-    # Latest day (Jul 23): 0 booked transactions yet, live balance reflects a -30 pending payment.
+    _insert_tx(
+        engine,
+        account_id=gls_acct,
+        instrument_id=eur_cash,
+        booking_date=date(2026, 7, 23),
+        amount=Decimal("-20"),
+    )
     _insert_snapshot(
         engine,
         account_id=gls_acct,
         instrument_id=eur_cash,
         as_of=date(2026, 7, 23),
-        market_value=Decimal("870"),
+        market_value=Decimal("880"),
+    )
+    # Latest day (Jul 24): 0 booked tx yet, live balance reflects a -30 pending payment.
+    _insert_snapshot(
+        engine,
+        account_id=gls_acct,
+        instrument_id=eur_cash,
+        as_of=date(2026, 7, 24),
+        market_value=Decimal("850"),
+    )
+
+    # Case B: early quiet snapshot already reflects a pending -30 that books the next day.
+    # +100 booked Jan 1 (opening 0); Jan 10 snapshot = 70 (pending -30); -30 books Jan 11;
+    # Jan 12 settled snapshot = 70. Must select Jan 12 (offset 0), not Jan 10 (offset -30).
+    _insert_tx(
+        engine,
+        account_id=pending_first_acct,
+        instrument_id=eur_cash,
+        booking_date=date(2026, 1, 1),
+        amount=Decimal("100"),
+    )
+    _insert_snapshot(
+        engine,
+        account_id=pending_first_acct,
+        instrument_id=eur_cash,
+        as_of=date(2026, 1, 10),
+        market_value=Decimal("70"),
+    )
+    _insert_tx(
+        engine,
+        account_id=pending_first_acct,
+        instrument_id=eur_cash,
+        booking_date=date(2026, 1, 11),
+        amount=Decimal("-30"),
+    )
+    _insert_snapshot(
+        engine,
+        account_id=pending_first_acct,
+        instrument_id=eur_cash,
+        as_of=date(2026, 1, 12),
+        market_value=Decimal("70"),
     )
 
     _build_valuation_marts()
 
-    # Using Jul 22 (900) as anchor: Jul 10 = 900 - (-50) = 950, Jul 9 opening = 750.
+    # Case A: consensus offset 750 -> Jul 10 = 950, Jul 9 opening = 750.
     assert _fetch_backfill(engine, gls_acct) == {
         date(2026, 7, 9): Decimal("750.0000"),
         date(2026, 7, 10): Decimal("950.0000"),
     }
+    # Case B: Jan 12 settled anchor (offset 0) -> Jan 1 = 100 and no invented -30 opening row.
+    assert _fetch_backfill(engine, pending_first_acct) == {
+        date(2026, 1, 1): Decimal("100.0000"),
+    }
+
+
+def test_enable_banking_return_flows_use_booking_date_when_value_date_differs(
+    engine: Engine, _truncate: None
+) -> None:
+    """Enable Banking flows follow booking date so value-date lag causes no spurious return."""
+    entity_id = str(uuid.uuid4())
+    ebank_acct = str(uuid.uuid4())
+    manual_acct = str(uuid.uuid4())
+    eur_cash = str(uuid.uuid4())
+
+    with engine.begin() as conn:
+        conn.execute(
+            text("insert into entity (id, name, kind) values (:id, 'Synthetic', 'person')"),
+            {"id": entity_id},
+        )
+        conn.execute(
+            text(
+                "insert into account (id, entity_id, provider, external_id, name, kind, currency) "
+                "values (:id, :entity_id, :provider, :ext, :name, 'checking', 'EUR')"
+            ),
+            [
+                {
+                    "id": ebank_acct,
+                    "entity_id": entity_id,
+                    "provider": "ebank",
+                    "ext": "eb-valdate",
+                    "name": "EB value date test",
+                },
+                {
+                    "id": manual_acct,
+                    "entity_id": entity_id,
+                    "provider": "manual",
+                    "ext": "man-valdate",
+                    "name": "Manual value date test",
+                },
+            ],
+        )
+        conn.execute(
+            text(
+                "insert into instrument (id, name, kind, currency, ticker) "
+                "values (:id, 'EUR cash', 'cash', 'EUR', 'CASH:EUR')"
+            ),
+            {"id": eur_cash},
+        )
+
+    _insert_fx(engine, as_of=date(2026, 1, 1), quote_ccy="DKK", rate=Decimal("7.46"))
+
+    # EB: opening 100 on Jan 4; +100 booked Jan 5 with value_date = Jan 6; settled snapshot Jan 10.
+    _insert_tx(
+        engine,
+        account_id=ebank_acct,
+        instrument_id=eur_cash,
+        booking_date=date(2026, 1, 5),
+        value_date=date(2026, 1, 6),
+        amount=Decimal("100"),
+    )
+    _insert_snapshot(
+        engine,
+        account_id=ebank_acct,
+        instrument_id=eur_cash,
+        as_of=date(2026, 1, 10),
+        market_value=Decimal("200"),
+    )
+    _insert_snapshot(
+        engine,
+        account_id=ebank_acct,
+        instrument_id=eur_cash,
+        as_of=date(2026, 1, 11),
+        market_value=Decimal("200"),
+    )
+
+    # Non-Enable-Banking provider preserves existing value_date precedence.
+    _insert_snapshot(
+        engine,
+        account_id=manual_acct,
+        instrument_id=eur_cash,
+        as_of=date(2026, 1, 5),
+        market_value=Decimal("100"),
+    )
+    _insert_snapshot(
+        engine,
+        account_id=manual_acct,
+        instrument_id=eur_cash,
+        as_of=date(2026, 1, 6),
+        market_value=Decimal("200"),
+    )
+    _insert_tx(
+        engine,
+        account_id=manual_acct,
+        instrument_id=eur_cash,
+        booking_date=date(2026, 1, 5),
+        value_date=date(2026, 1, 6),
+        amount=Decimal("100"),
+    )
+
+    _build_valuation_marts()
+
+    with engine.connect() as conn:
+        eb_rows = {
+            row.as_of: (row.net_flow_eur, row.return_factor_eur)
+            for row in conn.execute(
+                text(
+                    "select as_of, net_flow_eur, return_factor_eur "
+                    "from analytics_marts.mart_returns_daily "
+                    "where scope = 'account' and scope_key = :account_id "
+                    "and as_of in ('2026-01-05', '2026-01-06')"
+                ),
+                {"account_id": ebank_acct},
+            ).all()
+        }
+        manual_rows = {
+            row.as_of: (row.net_flow_eur, row.return_factor_eur)
+            for row in conn.execute(
+                text(
+                    "select as_of, net_flow_eur, return_factor_eur "
+                    "from analytics_marts.mart_returns_daily "
+                    "where scope = 'account' and scope_key = :account_id "
+                    "and as_of in ('2026-01-05', '2026-01-06')"
+                ),
+                {"account_id": manual_acct},
+            ).all()
+        }
+
+    # Enable Banking flow lands on booking date Jan 5 -> factor = 1 on both days.
+    assert eb_rows[date(2026, 1, 5)] == (Decimal("100.0000"), Decimal("1"))
+    assert eb_rows[date(2026, 1, 6)] == (Decimal("0.0000"), Decimal("1"))
+    # Manual account keeps value_date Jan 6 -> factor = 1 on Jan 6.
+    assert manual_rows[date(2026, 1, 5)][0] == Decimal("0.0000")
+    assert manual_rows[date(2026, 1, 6)] == (Decimal("100.0000"), Decimal("1"))
 
 
 def test_zero_opening_omits_prior_day_and_single_snapshot_fallback(

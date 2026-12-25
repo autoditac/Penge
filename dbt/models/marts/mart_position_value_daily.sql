@@ -60,7 +60,7 @@ pfa_snapshots as (
         )
 ),
 
-non_pfa_snapshots as (
+active_snapshots as (
     select
         hs.account_id,
         hs.instrument_id,
@@ -88,15 +88,6 @@ non_pfa_snapshots as (
             from pfa_windows as w
             where bcs.account_id = w.source_id
         )
-),
-
-active_snapshots as (
-    select
-        hs.account_id,
-        hs.instrument_id,
-        hs.as_of,
-        hs.market_value
-    from non_pfa_snapshots as hs
 
     union all
 
@@ -127,41 +118,42 @@ account_instrument as (
     from active_snapshots
 ),
 
-panel as (
+spine_with_snapshots as (
     select
         ai.instrument_id,
         ds.as_of,
         ai.account_id as source_account_id,
-        case
-            when w.source_id is not null
-                then (
-                    select hs.market_value
-                    from pfa_snapshots as hs
-                    where
-                        hs.account_id = ai.account_id
-                        and hs.instrument_id = ai.instrument_id
-                        and hs.as_of <= ds.as_of
-                    order by hs.as_of desc
-                    limit 1
-                )
-            else (
-                select hs.market_value
-                from non_pfa_snapshots as hs
-                where
-                    hs.account_id = ai.account_id
-                    and hs.instrument_id = ai.instrument_id
-                    and hs.as_of <= ds.as_of
-                order by hs.as_of desc
-                limit 1
-            )
-        end as market_value,
-        coalesce(w.pfa_id, ai.account_id) as account_id
+        s.market_value,
+        coalesce(w.pfa_id, ai.account_id) as account_id,
+        count(s.as_of) over (
+            partition by ai.account_id, ai.instrument_id
+            order by ds.as_of
+            rows between unbounded preceding and current row
+        ) as value_group
     from account_instrument as ai
     left join pfa_windows as w on ai.account_id = w.source_id
     cross join date_spine as ds
+    left join active_snapshots as s
+        on
+            ai.account_id = s.account_id
+            and ai.instrument_id = s.instrument_id
+            and ds.as_of = s.as_of
     where
         (w.until_date is null or ds.as_of < w.until_date)
         and (w.from_date is null or ds.as_of >= w.from_date)
+),
+
+panel as (
+    select
+        instrument_id,
+        as_of,
+        source_account_id,
+        account_id,
+        first_value(market_value) over (
+            partition by source_account_id, instrument_id, value_group
+            order by as_of
+        ) as market_value
+    from spine_with_snapshots
 )
 
 select

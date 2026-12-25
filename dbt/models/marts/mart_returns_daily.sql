@@ -208,8 +208,15 @@ flows_raw as (
         t.kind,
         t.amount,
         i.kind as instrument_kind,
-        coalesce(t.value_date, (t.ts at time zone 'UTC')::date) as as_of
+        -- Enable Banking balances move on booking date (`ts` UTC); keep
+        -- `value_date` precedence for non-Enable-Banking providers (ADR-0071).
+        case
+            when a.provider in ('gls', 'ebank', 'lunar')
+                then (t.ts at time zone 'UTC')::date
+            else coalesce(t.value_date, (t.ts at time zone 'UTC')::date)
+        end as as_of
     from {{ source('raw', 'transaction') }} as t
+    inner join {{ source('raw', 'account') }} as a on t.account_id = a.id
     left join {{ source('raw', 'instrument') }} as i
         on t.instrument_id = i.id
     where t.amount is not null

@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -159,6 +159,7 @@ function installReviewApi(
   sourceTransaction = transaction,
   additionalTransactions: HouseholdTransactionResponse[] = [],
 ): void {
+  let currentTransaction = sourceTransaction;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: URL, init?: RequestInit) => {
@@ -182,7 +183,7 @@ function installReviewApi(
         return new Response("[]", { status: 200 });
       }
       if (url.pathname === `/household/transactions/${sourceTransaction.transaction_id}`) {
-        return new Response(JSON.stringify(sourceTransaction), { status: 200 });
+        return new Response(JSON.stringify(currentTransaction), { status: 200 });
       }
       if (url.pathname === "/household/classifications" && init?.method === "PATCH") {
         const writes = JSON.parse(
@@ -201,12 +202,15 @@ function installReviewApi(
           });
         }
         const body = JSON.parse(String(init.body)) as ClassificationWrite;
-        return new Response(JSON.stringify(classificationFromRequest(body, sourceTransaction)), {
-          status: 200,
-        });
+        const saved = {
+          ...classificationFromRequest(body, currentTransaction),
+          revision: (currentTransaction.classification?.revision ?? 0) + 1,
+        };
+        currentTransaction = { ...currentTransaction, classification: saved };
+        return new Response(JSON.stringify(saved), { status: 200 });
       }
       if (url.pathname === "/household/transactions") {
-        return new Response(JSON.stringify([sourceTransaction, ...additionalTransactions]), {
+        return new Response(JSON.stringify([currentTransaction, ...additionalTransactions]), {
           status: 200,
         });
       }
@@ -451,11 +455,21 @@ describe("household live API wiring", () => {
     await user.click(rowDropdown);
     await user.click(await screen.findByRole("option", { name: "Synthetic groceries" }));
     expect(await screen.findByText("Transaction correction saved.")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        screen.getByRole("combobox", { name: "Category for Synthetic merchant refund" }),
+      ).toHaveTextContent("Synthetic groceries"),
+    );
 
     await user.click(
       screen.getByRole("combobox", { name: "Category for Synthetic merchant refund" }),
     );
     await user.click(await screen.findByRole("option", { name: "Own-account transfer" }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("combobox", { name: "Category for Synthetic merchant refund" }),
+      ).toHaveTextContent("Own-account transfer"),
+    );
 
     const patches = requests.filter(
       ({ url, init }) =>
@@ -470,7 +484,7 @@ describe("household live API wiring", () => {
       allocations: [{ category_id: category.id, amount: "42.30" }],
     });
     expect(JSON.parse(String(patches[1]?.init?.body))).toMatchObject({
-      expected_revision: 0,
+      expected_revision: 1,
       treatment: "transfer",
       allocations: [],
     });

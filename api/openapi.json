@@ -2088,6 +2088,329 @@
         "title": "HouseholdCurrencyPair",
         "type": "object"
       },
+      "HouseholdCurrencyPercentPair": {
+        "additionalProperties": false,
+        "description": "EUR and DKK percentage values (None when baseline <= 0 or incomplete).",
+        "properties": {
+          "dkk": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dkk"
+          },
+          "eur": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eur"
+          }
+        },
+        "required": [
+          "eur",
+          "dkk"
+        ],
+        "title": "HouseholdCurrencyPercentPair",
+        "type": "object"
+      },
+      "HouseholdCurrencyRate": {
+        "additionalProperties": false,
+        "description": "Derived monthly rate or percentile in one reporting currency.",
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "complete": {
+            "title": "Complete",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "amount",
+          "complete"
+        ],
+        "title": "HouseholdCurrencyRate",
+        "type": "object"
+      },
+      "HouseholdCurrencyRatePair": {
+        "additionalProperties": false,
+        "description": "Derived EUR and DKK rates kept in parallel.",
+        "properties": {
+          "dkk": {
+            "$ref": "#/components/schemas/HouseholdCurrencyRate"
+          },
+          "eur": {
+            "$ref": "#/components/schemas/HouseholdCurrencyRate"
+          }
+        },
+        "required": [
+          "eur",
+          "dkk"
+        ],
+        "title": "HouseholdCurrencyRatePair",
+        "type": "object"
+      },
+      "HouseholdExpenseDriverNode": {
+        "additionalProperties": false,
+        "description": "Hierarchical expense category with median baseline, delta, and outlier signal.",
+        "properties": {
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "baseline_median": {
+            "$ref": "#/components/schemas/HouseholdCurrencyRatePair"
+          },
+          "baseline_p25": {
+            "$ref": "#/components/schemas/HouseholdCurrencyRatePair"
+          },
+          "baseline_p75": {
+            "$ref": "#/components/schemas/HouseholdCurrencyRatePair"
+          },
+          "category_id": {
+            "title": "Category Id",
+            "type": "string"
+          },
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/HouseholdExpenseDriverNode"
+            },
+            "title": "Children",
+            "type": "array"
+          },
+          "current_monthly": {
+            "$ref": "#/components/schemas/HouseholdCurrencyRatePair"
+          },
+          "delta_monthly": {
+            "$ref": "#/components/schemas/HouseholdCurrencyRatePair"
+          },
+          "delta_pct": {
+            "$ref": "#/components/schemas/HouseholdCurrencyPercentPair"
+          },
+          "is_one_off": {
+            "title": "Is One Off",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "sort_order": {
+            "title": "Sort Order",
+            "type": "integer"
+          },
+          "sparkline": {
+            "items": {
+              "$ref": "#/components/schemas/HouseholdMonthlyExpensePoint"
+            },
+            "title": "Sparkline",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "one_off",
+              "above_normal",
+              "below_normal",
+              "normal",
+              "insufficient_history"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "top_transaction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HouseholdTopExpenseTransaction"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "transaction_count": {
+            "title": "Transaction Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "category_id",
+          "parent_id",
+          "name",
+          "sort_order",
+          "archived",
+          "transaction_count",
+          "current_monthly",
+          "baseline_median",
+          "baseline_p25",
+          "baseline_p75",
+          "delta_monthly",
+          "delta_pct",
+          "status",
+          "is_one_off",
+          "top_transaction",
+          "sparkline",
+          "children"
+        ],
+        "title": "HouseholdExpenseDriverNode",
+        "type": "object"
+      },
+      "HouseholdExpenseDriversResponse": {
+        "additionalProperties": false,
+        "description": "Outlier-resistant expense drivers compared against a monthly median baseline.",
+        "properties": {
+          "baseline_month_count": {
+            "title": "Baseline Month Count",
+            "type": "integer"
+          },
+          "baseline_since": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline Since"
+          },
+          "baseline_until": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline Until"
+          },
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/HouseholdExpenseDriverNode"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/HouseholdReportCoverage"
+          },
+          "excluded_category_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Excluded Category Ids",
+            "type": "array"
+          },
+          "filters": {
+            "$ref": "#/components/schemas/HouseholdReportFilters"
+          },
+          "freshness": {
+            "$ref": "#/components/schemas/HouseholdReportFreshness"
+          },
+          "months_in_window": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Months In Window",
+            "type": "string"
+          },
+          "requested_baseline_months": {
+            "title": "Requested Baseline Months",
+            "type": "integer"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/HouseholdExpenseDriversSummary"
+          }
+        },
+        "required": [
+          "filters",
+          "months_in_window",
+          "baseline_since",
+          "baseline_until",
+          "baseline_month_count",
+          "requested_baseline_months",
+          "excluded_category_ids",
+          "summary",
+          "categories",
+          "coverage",
+          "freshness"
+        ],
+        "title": "HouseholdExpenseDriversResponse",
+        "type": "object"
+      },
+      "HouseholdExpenseDriversSummary": {
+        "additionalProperties": false,
+        "description": "Headline run-rate vs. actual spending across non-excluded expenses.",
+        "properties": {
+          "baseline_median": {
+            "$ref": "#/components/schemas/HouseholdCurrencyRatePair"
+          },
+          "baseline_p25": {
+            "$ref": "#/components/schemas/HouseholdCurrencyRatePair"
+          },
+          "baseline_p75": {
+            "$ref": "#/components/schemas/HouseholdCurrencyRatePair"
+          },
+          "current_ex_one_offs_monthly": {
+            "$ref": "#/components/schemas/HouseholdCurrencyRatePair"
+          },
+          "current_monthly": {
+            "$ref": "#/components/schemas/HouseholdCurrencyRatePair"
+          },
+          "delta_monthly": {
+            "$ref": "#/components/schemas/HouseholdCurrencyRatePair"
+          },
+          "delta_pct": {
+            "$ref": "#/components/schemas/HouseholdCurrencyPercentPair"
+          },
+          "one_off_impact_monthly": {
+            "$ref": "#/components/schemas/HouseholdCurrencyRatePair"
+          }
+        },
+        "required": [
+          "current_monthly",
+          "current_ex_one_offs_monthly",
+          "one_off_impact_monthly",
+          "baseline_median",
+          "baseline_p25",
+          "baseline_p75",
+          "delta_monthly",
+          "delta_pct"
+        ],
+        "title": "HouseholdExpenseDriversSummary",
+        "type": "object"
+      },
       "HouseholdGranularity": {
         "description": "Supported report bucket sizes.",
         "enum": [
@@ -2097,6 +2420,33 @@
         ],
         "title": "HouseholdGranularity",
         "type": "string"
+      },
+      "HouseholdMonthlyExpensePoint": {
+        "additionalProperties": false,
+        "description": "One calendar month in a category's sparkline.",
+        "properties": {
+          "month": {
+            "format": "date",
+            "title": "Month",
+            "type": "string"
+          },
+          "net_expenses": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HouseholdCurrencyPair"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "month",
+          "net_expenses"
+        ],
+        "title": "HouseholdMonthlyExpensePoint",
+        "type": "object"
       },
       "HouseholdPaymentDetailLink": {
         "additionalProperties": false,
@@ -2827,6 +3177,59 @@
           "totals"
         ],
         "title": "HouseholdReportWindow",
+        "type": "object"
+      },
+      "HouseholdTopExpenseTransaction": {
+        "additionalProperties": false,
+        "description": "Largest single gross expense allocation in the current window.",
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/HouseholdCurrencyPair"
+          },
+          "counterparty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Counterparty"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "share_of_gross_pct": {
+            "$ref": "#/components/schemas/HouseholdCurrencyPercentPair"
+          },
+          "transaction_id": {
+            "title": "Transaction Id",
+            "type": "string"
+          },
+          "value_date": {
+            "format": "date",
+            "title": "Value Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "transaction_id",
+          "value_date",
+          "description",
+          "counterparty",
+          "amount",
+          "share_of_gross_pct"
+        ],
+        "title": "HouseholdTopExpenseTransaction",
         "type": "object"
       },
       "HouseholdTreatment": {
@@ -6938,6 +7341,162 @@
           }
         },
         "summary": "Household Report Categories"
+      }
+    },
+    "/household/reports/drivers": {
+      "get": {
+        "description": "Return outlier-resistant expense drivers compared against a monthly median baseline.",
+        "operationId": "household_report_drivers_household_reports_drivers_get",
+        "parameters": [
+          {
+            "description": "First day of the window (inclusive). Default: one year ago.",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "First day of the window (inclusive). Default: one year ago.",
+              "title": "Since"
+            }
+          },
+          {
+            "description": "Last day of the window (inclusive). Default: today.",
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Last day of the window (inclusive). Default: today.",
+              "title": "Until"
+            }
+          },
+          {
+            "description": "Repeat to select checking-account ids; default is all checking accounts.",
+            "in": "query",
+            "name": "account_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Repeat to select checking-account ids; default is all checking accounts.",
+              "title": "Account Id"
+            }
+          },
+          {
+            "description": "Repeat to filter household entity ids; default is all owned entities.",
+            "in": "query",
+            "name": "entity_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Repeat to filter household entity ids; default is all owned entities.",
+              "title": "Entity Id"
+            }
+          },
+          {
+            "description": "Repeat to exclude expense category ids (and their descendants) from drivers.",
+            "in": "query",
+            "name": "exclude_category_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Repeat to exclude expense category ids (and their descendants) from drivers.",
+              "title": "Exclude Category Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "baseline_months",
+            "required": false,
+            "schema": {
+              "default": 12,
+              "maximum": 36,
+              "minimum": 1,
+              "title": "Baseline Months",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sparkline_months",
+            "required": false,
+            "schema": {
+              "default": 12,
+              "maximum": 24,
+              "minimum": 1,
+              "title": "Sparkline Months",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HouseholdExpenseDriversResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Household Report Drivers"
       }
     },
     "/household/reports/summary": {

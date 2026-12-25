@@ -4464,6 +4464,10 @@ category or transaction drilldown.</p>
 <td>Current category tree with descendant-inclusive rollups; category totals include income, gross expense, refund, net expense, and surplus currency pairs.</td>
 </tr>
 <tr>
+<td><code>GET /household/reports/drivers</code></td>
+<td>Outlier-resistant expense drivers comparing the current window's monthly pace against a rolling monthly median and interquartile range (P25–P75) over preceding baseline months (clipped to <code>history_start</code>, never padding pre-history zeros), with 12-month sparklines, single-transaction one-off flags, and repeated <code>exclude_category_id</code> filters for pass-through categories.</td>
+</tr>
+<tr>
 <td><code>GET /household/reports/transactions</code></td>
 <td>Stable <code>limit</code>/<code>offset</code> bank-transaction-grain drilldown, with bounded text search, signed original amount, source date, treatment, splits, and only valid explicitly approved detail links.</td>
 </tr>

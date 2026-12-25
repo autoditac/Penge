@@ -64,6 +64,10 @@ const household = {
       "The selected category and transaction signs are incompatible. Nothing was changed.",
     bulkSaved_one: "{{count}} transaction correction saved.",
     bulkSaved_other: "{{count}} transaction corrections saved.",
+    inlineRowMissing:
+      "The selected transaction is no longer loaded. Refresh the list before retrying.",
+    inlineCategoryIncompatible:
+      "The selected category is incompatible with this transaction. Nothing was changed.",
   },
   preview: {
     bankMovement: "Bank movement",
@@ -289,6 +293,13 @@ const household = {
     tableLabel: "Transactions for review",
     selectAll: "Select all visible transactions",
     selectRow: "Select {{description}}",
+    rowCategory: "Category for {{description}}",
+    categoryGroups: {
+      expense: "Expense categories",
+      income: "Income categories",
+      refund: "Refund (expense categories)",
+      other: "Other",
+    },
     columns: {
       date: "Date",
       transaction: "Transaction",

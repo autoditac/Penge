@@ -388,6 +388,109 @@ describe("household live API wiring", () => {
     expect(screen.queryByText("Transaction correction saved.")).not.toBeInTheDocument();
   });
 
+  it("saves an inline dropdown category without confirming an unconfirmed merchant identity", async () => {
+    const user = userEvent.setup();
+    const requests: Array<{ readonly url: URL; readonly init: RequestInit | undefined }> = [];
+    const withUnconfirmedMerchant: HouseholdTransactionResponse = {
+      ...transaction,
+      classification: {
+        ...classificationFromRequest({
+          expected_revision: 0,
+          allocations: [],
+          detail_links: [],
+          explanation: "Unconfirmed merchant link.",
+          identity_confirmed: false,
+          links: [],
+          merchant_id: merchant.id,
+          treatment: "unclassified",
+        }),
+        revision: 2,
+        review_state: "unclassified",
+      },
+    };
+    installReviewApi(requests, 200, withUnconfirmedMerchant);
+
+    renderPage("/household");
+    const rowDropdown = await screen.findByRole("combobox", {
+      name: "Category for Synthetic card payment",
+    });
+    await user.click(rowDropdown);
+    await user.click(await screen.findByRole("option", { name: "Synthetic groceries" }));
+    expect(await screen.findByText("Transaction correction saved.")).toBeInTheDocument();
+
+    const write = requests.find(
+      ({ url, init }) =>
+        url.pathname === `/household/transactions/${transaction.transaction_id}/classification` &&
+        init?.method === "PATCH",
+    );
+    expect(write).toBeDefined();
+    expect(JSON.parse(String(write?.init?.body))).toMatchObject({
+      expected_revision: 2,
+      treatment: "expense",
+      merchant_id: merchant.id,
+      identity_confirmed: false,
+      allocations: [{ category_id: category.id, amount: transaction.amount }],
+    });
+  });
+
+  it("saves inline non-category treatments and refund categories via the row dropdown", async () => {
+    const user = userEvent.setup();
+    const requests: Array<{ readonly url: URL; readonly init: RequestInit | undefined }> = [];
+    const creditTransaction: HouseholdTransactionResponse = {
+      ...transaction,
+      transaction_id: "transaction-credit",
+      amount: "42.30",
+      description: "Synthetic merchant refund",
+    };
+    installReviewApi(requests, 200, creditTransaction);
+
+    renderPage("/household");
+    const rowDropdown = await screen.findByRole("combobox", {
+      name: "Category for Synthetic merchant refund",
+    });
+    await user.click(rowDropdown);
+    await user.click(await screen.findByRole("option", { name: "Synthetic groceries" }));
+    expect(await screen.findByText("Transaction correction saved.")).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("combobox", { name: "Category for Synthetic merchant refund" }),
+    );
+    await user.click(await screen.findByRole("option", { name: "Own-account transfer" }));
+
+    const patches = requests.filter(
+      ({ url, init }) =>
+        url.pathname ===
+          `/household/transactions/${creditTransaction.transaction_id}/classification` &&
+        init?.method === "PATCH",
+    );
+    expect(patches).toHaveLength(2);
+    expect(JSON.parse(String(patches[0]?.init?.body))).toMatchObject({
+      expected_revision: 0,
+      treatment: "refund",
+      allocations: [{ category_id: category.id, amount: "42.30" }],
+    });
+    expect(JSON.parse(String(patches[1]?.init?.body))).toMatchObject({
+      expected_revision: 0,
+      treatment: "transfer",
+      allocations: [],
+    });
+  });
+
+  it("surfaces a stale revision error when an inline dropdown write returns 409", async () => {
+    const user = userEvent.setup();
+    const requests: Array<{ readonly url: URL; readonly init: RequestInit | undefined }> = [];
+    installReviewApi(requests, 409);
+
+    renderPage("/household");
+    await user.click(
+      await screen.findByRole("combobox", { name: "Category for Synthetic card payment" }),
+    );
+    await user.click(await screen.findByRole("option", { name: "Synthetic groceries" }));
+
+    expect(await screen.findByText("stale revision; reload and retry")).toBeInTheDocument();
+    expect(screen.queryByText("Transaction correction saved.")).not.toBeInTheDocument();
+  });
+
   it("renders validated reports and keeps exact category drilldown filters", async () => {
     const requests: URL[] = [];
     vi.stubGlobal(

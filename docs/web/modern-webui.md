@@ -136,7 +136,12 @@ adapt to the available space, and tables keep their columns for comparison.
   **Custom** keeps the chosen granularity. Opening a trend period selects
   **Custom** with that period's dates; a category drilldown keeps the
   timeframe. Amounts follow the display currency; an incomplete conversion
-  shows a labelled known subtotal.
+  shows a labelled known subtotal. Under **Transactions**, every row exposes
+  an inline category dropdown offering sign-compatible active categories
+  (expense categories for debits; income and refund expense categories for
+  credits) and non-category treatments (own-account transfer, excluded,
+  unclassified), saving audited single-transaction corrections while
+  preserving existing merchant identity evidence, links, and revision checks.
 - **Imports** — guided import wizard (#208) over the staged import-sessions
   API (#207). Three keyboard-accessible steps: upload (drop zone or file
   picker, source auto-detection with manual override, optional entity name),

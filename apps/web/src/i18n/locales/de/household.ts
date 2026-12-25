@@ -72,6 +72,10 @@ const household: Translation<typeof en> = {
       "Die gewählte Kategorie passt nicht zum Vorzeichen der Umsätze. Es wurde nichts geändert.",
     bulkSaved_one: "{{count}} Korrektur gespeichert.",
     bulkSaved_other: "{{count}} Korrekturen gespeichert.",
+    inlineRowMissing:
+      "Der ausgewählte Umsatz ist nicht mehr geladen. Aktualisiere die Liste und versuche es erneut.",
+    inlineCategoryIncompatible:
+      "Die gewählte Kategorie passt nicht zu diesem Umsatz. Es wurde nichts geändert.",
   },
   preview: {
     bankMovement: "Bankbewegung",
@@ -298,6 +302,13 @@ const household: Translation<typeof en> = {
     tableLabel: "Zu prüfende Umsätze",
     selectAll: "Alle sichtbaren Umsätze auswählen",
     selectRow: "{{description}} auswählen",
+    rowCategory: "Kategorie für {{description}}",
+    categoryGroups: {
+      expense: "Ausgabenkategorien",
+      income: "Einnahmenkategorien",
+      refund: "Erstattung (Ausgabenkategorien)",
+      other: "Weitere",
+    },
     columns: {
       date: "Datum",
       transaction: "Umsatz",

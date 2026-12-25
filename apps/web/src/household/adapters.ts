@@ -218,6 +218,10 @@ export function mapReviewTransaction(
             : classification.treatment === "unclassified"
               ? i18n.t("household:reviewCategoryLabel.unclassified")
               : null;
+  const allocations = classification?.allocations ?? [];
+  const isSplit = allocations.length > 1;
+  const categoryId = allocations.length === 1 ? (allocations[0]?.category_id ?? null) : null;
+  const treatment = classification?.treatment ?? "unclassified";
   return {
     id: row.transaction_id,
     date: row.ts.slice(0, 10),
@@ -225,7 +229,10 @@ export function mapReviewTransaction(
     merchant: merchant?.name ?? row.counterparty,
     amount: row.amount,
     currency: row.currency,
+    categoryId,
     categoryLabel,
+    isSplit,
+    treatment,
     reviewState:
       classification === null || classification.review_state === "unclassified"
         ? "unclassified"

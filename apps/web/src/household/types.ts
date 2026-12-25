@@ -26,6 +26,16 @@ export type HouseholdCategory = {
   readonly children: readonly HouseholdCategory[];
 };
 
+export type HouseholdTreatment =
+  "expense" | "income" | "refund" | "transfer" | "excluded" | "unclassified";
+
+export type InlineCategorySelection =
+  | { readonly kind: "category"; readonly categoryId: string }
+  | {
+      readonly kind: "treatment";
+      readonly treatment: "transfer" | "excluded" | "unclassified";
+    };
+
 export type ReviewTransaction = {
   readonly id: string;
   readonly date: string;
@@ -33,7 +43,11 @@ export type ReviewTransaction = {
   readonly merchant: string | null;
   readonly amount: string;
   readonly currency: string;
+  readonly categoryId: string | null;
   readonly categoryLabel: string | null;
+  readonly isSplit: boolean;
+  readonly treatment: HouseholdTreatment;
+  readonly linkKinds: readonly ("transfer" | "refund")[];
   readonly reviewState: "unclassified" | "needs_review" | "classified";
   readonly assignmentReason: string | null;
   readonly manuallyAssigned: boolean;
@@ -44,9 +58,6 @@ export type TransactionSplitDraft = {
   readonly categoryId: string;
   readonly amount: string;
 };
-
-export type HouseholdTreatment =
-  "expense" | "income" | "refund" | "transfer" | "excluded" | "unclassified";
 
 export type HouseholdPaymentDetail = {
   readonly id: string;

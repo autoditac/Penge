@@ -61,7 +61,11 @@ import {
   mapVendorReferenceStatus,
 } from "../household/adapters";
 import { flattenHouseholdCategories } from "../household/categories";
-import { formatExactSourceAmount, isHouseholdClassificationCurrency } from "../household/money";
+import {
+  formatExactSourceAmount,
+  householdAmountSign,
+  isHouseholdClassificationCurrency,
+} from "../household/money";
 import { householdReportViewData } from "../household/reporting";
 import { i18n } from "../i18n";
 import { timeframeRange, timeframeToday } from "../timeframe";
@@ -71,6 +75,7 @@ import type {
   HouseholdCategory,
   HouseholdFilters,
   HouseholdTreatment,
+  InlineCategorySelection,
   TransactionSplitDraft,
 } from "../household/types";
 
@@ -627,6 +632,9 @@ function HouseholdReviewPage(): React.JSX.Element {
   const navigate = useNavigate();
   const [search, setSearch] = useState("");
   const [selectedTransactionId, setSelectedTransactionId] = useState<string | null>(null);
+  const [savingTransactionIds, setSavingTransactionIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const transactions = useInfiniteHouseholdTransactions(search);
   const accounts = useAccounts();
   const categories = useHouseholdCategories();
@@ -712,9 +720,42 @@ function HouseholdReviewPage(): React.JSX.Element {
           categoryTree,
           paymentDetails.data,
         );
-  const saving =
-    correct.isPending || bulkCorrect.isPending || undo.isPending || controlRule.isPending;
   const detailError = detailQuery.error ?? auditQuery.error;
+
+  function runTransactionCorrection(
+    transactionId: string,
+    body: ClassificationWrite,
+    successMessage: string,
+  ): void {
+    if (savingTransactionIds.has(transactionId) || bulkCorrect.isPending || undo.isPending) {
+      return;
+    }
+    setSavingTransactionIds((previous) => {
+      const next = new Set(previous);
+      next.add(transactionId);
+      return next;
+    });
+    void correct
+      .mutateAsync({ transactionId, body })
+      .then(
+        () => notify(successMessage, "success"),
+        (mutationError: unknown) =>
+          notify(
+            mutationError instanceof Error ? mutationError.message : String(mutationError),
+            "error",
+          ),
+      )
+      .finally(() => {
+        setSavingTransactionIds((previous) => {
+          if (!previous.has(transactionId)) {
+            return previous;
+          }
+          const next = new Set(previous);
+          next.delete(transactionId);
+          return next;
+        });
+      });
+  }
 
   function makeClassificationWrite(
     treatment: HouseholdTreatment,
@@ -764,18 +805,13 @@ function HouseholdReviewPage(): React.JSX.Element {
       notify(t("notify.categoryGoneBeforeSave"), "error");
       return;
     }
-    correct.mutate(
-      {
-        transactionId: detail.transaction.id,
-        body: makeClassificationWrite(input.treatment, splits, undefined, {
-          merchantId: input.merchantId,
-          confirmed: input.identityConfirmed,
-        }),
-      },
-      {
-        onSuccess: () => notify(t("notify.correctionSaved"), "success"),
-        onError: (mutationError) => notify(mutationError.message, "error"),
-      },
+    runTransactionCorrection(
+      detail.transaction.id,
+      makeClassificationWrite(input.treatment, splits, undefined, {
+        merchantId: input.merchantId,
+        confirmed: input.identityConfirmed,
+      }),
+      t("notify.correctionSaved"),
     );
   }
 
@@ -786,18 +822,13 @@ function HouseholdReviewPage(): React.JSX.Element {
     if (detail === null) {
       return;
     }
-    correct.mutate(
-      {
-        transactionId: detail.transaction.id,
-        body: makeClassificationWrite(
-          input.treatment,
-          input.splits.map(({ categoryId, amount }) => ({ category_id: categoryId, amount })),
-        ),
-      },
-      {
-        onSuccess: () => notify(t("notify.allocationsSaved"), "success"),
-        onError: (mutationError) => notify(mutationError.message, "error"),
-      },
+    runTransactionCorrection(
+      detail.transaction.id,
+      makeClassificationWrite(
+        input.treatment,
+        input.splits.map(({ categoryId, amount }) => ({ category_id: categoryId, amount })),
+      ),
+      t("notify.allocationsSaved"),
     );
   }
 
@@ -811,23 +842,18 @@ function HouseholdReviewPage(): React.JSX.Element {
     if (detail === null) {
       return;
     }
-    correct.mutate(
-      {
-        transactionId: detail.transaction.id,
-        body: makeClassificationWrite(
-          detail.treatment,
-          selectedRow?.classification?.allocations ?? [],
-          links.map((link) => ({
-            detail_id: link.detailId,
-            detail_revision: link.detailRevision,
-            bank_amount: link.bankAmount,
-          })),
-        ),
-      },
-      {
-        onSuccess: () => notify(t("notify.paymentDetailsLinked"), "success"),
-        onError: (mutationError) => notify(mutationError.message, "error"),
-      },
+    runTransactionCorrection(
+      detail.transaction.id,
+      makeClassificationWrite(
+        detail.treatment,
+        selectedRow?.classification?.allocations ?? [],
+        links.map((link) => ({
+          detail_id: link.detailId,
+          detail_revision: link.detailRevision,
+          bank_amount: link.bankAmount,
+        })),
+      ),
+      t("notify.paymentDetailsLinked"),
     );
   }
 
@@ -867,6 +893,64 @@ function HouseholdReviewPage(): React.JSX.Element {
     );
   }
 
+  function assignInlineCategory(transactionId: string, selection: InlineCategorySelection): void {
+    if (savingTransactionIds.has(transactionId) || bulkCorrect.isPending || undo.isPending) {
+      return;
+    }
+    const row = transactionRows.find((candidate) => candidate.transaction_id === transactionId);
+    if (row === undefined) {
+      notify(t("notify.inlineRowMissing"), "error");
+      return;
+    }
+    if (!isHouseholdClassificationCurrency(row.currency)) {
+      notify(t("notify.inlineCategoryIncompatible"), "error");
+      return;
+    }
+    const current = row.classification;
+    let treatment: HouseholdTreatment;
+    let allocations: SplitInput[];
+    if (selection.kind === "treatment") {
+      treatment = selection.treatment;
+      allocations = [];
+    } else {
+      const category = flattenHouseholdCategories(categoryTree).find(
+        ({ id }) => id === selection.categoryId,
+      );
+      if (category === undefined || category.archived) {
+        notify(t("notify.categoryGoneBeforeSave"), "error");
+        return;
+      }
+      const sign = householdAmountSign(row.amount);
+      if (sign === 0 || (category.kind === "income" && sign < 0)) {
+        notify(t("notify.inlineCategoryIncompatible"), "error");
+        return;
+      }
+      treatment = category.kind === "income" ? "income" : sign > 0 ? "refund" : "expense";
+      allocations = [{ category_id: category.id, amount: row.amount }];
+    }
+    const existingLinks = current?.links ?? [];
+    const hasLinkConflict = existingLinks.some(
+      (link) =>
+        (link.kind === "transfer" && treatment !== "transfer") ||
+        (link.kind === "refund" && treatment !== "refund"),
+    );
+    if (hasLinkConflict) {
+      notify(t("notify.inlineLinkConflict"), "error");
+      return;
+    }
+    const body: ClassificationWrite = {
+      expected_revision: current?.revision ?? 0,
+      treatment,
+      merchant_id: current?.merchant_id ?? null,
+      identity_confirmed: current?.identity_confirmed ?? false,
+      allocations,
+      links: [...existingLinks] satisfies ReconciliationLink[],
+      detail_links: [...(current?.detail_links ?? [])],
+      explanation: "Household correction approved in transaction review.",
+    };
+    runTransactionCorrection(transactionId, body, t("notify.correctionSaved"));
+  }
+
   return (
     <Stack spacing={2}>
       <Panel title={t("review.panelTitle")}>
@@ -874,6 +958,9 @@ function HouseholdReviewPage(): React.JSX.Element {
           transactions={reviewRows}
           categories={categoryTree}
           onOpen={setSelectedTransactionId}
+          onAssignCategory={assignInlineCategory}
+          savingTransactionIds={savingTransactionIds}
+          disableCategoryAssignment={bulkCorrect.isPending || undo.isPending}
           onBulkAssign={(transactionIds, categoryId) => {
             bulkAssignTransactions({
               ids: transactionIds,
@@ -922,7 +1009,12 @@ function HouseholdReviewPage(): React.JSX.Element {
               auditLoading={auditQuery.isPending}
               categories={categoryTree}
               merchants={merchantRows}
-              saving={saving}
+              saving={
+                savingTransactionIds.has(detail.transaction.id) ||
+                bulkCorrect.isPending ||
+                undo.isPending ||
+                controlRule.isPending
+              }
               onManageMerchants={() => navigate("/household/merchants")}
               onClose={() => setSelectedTransactionId(null)}
               onSaveCorrection={saveCorrection}
@@ -1001,12 +1093,4 @@ function bulkAssignTransactions({
     onSuccess: (saved) => notify(i18n.t("household:notify.bulkSaved", { count: saved }), "success"),
     onError: (error) => notify(error.message, "error"),
   });
-}
-
-function householdAmountSign(amount: string): -1 | 0 | 1 {
-  const magnitude = amount.replace(/[+-]/g, "").replace(".", "");
-  if (!/^\d+$/.test(magnitude) || /^0+$/.test(magnitude)) {
-    return 0;
-  }
-  return amount.startsWith("-") ? -1 : 1;
 }

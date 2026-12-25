@@ -83,7 +83,11 @@ const syntheticTransactions: readonly ReviewTransaction[] = [
     merchant: "Example Market",
     amount: "-42.30",
     currency: "EUR",
+    categoryId: null,
     categoryLabel: null,
+    isSplit: false,
+    treatment: "unclassified",
+    linkKinds: [],
     reviewState: "unclassified",
     assignmentReason: null,
     manuallyAssigned: false,
@@ -95,7 +99,11 @@ const syntheticTransactions: readonly ReviewTransaction[] = [
     merchant: "Example Utility",
     amount: "-20.00",
     currency: "EUR",
+    categoryId: "utilities",
     categoryLabel: "Housing / Utilities",
+    isSplit: false,
+    treatment: "expense",
+    linkKinds: [],
     reviewState: "needs_review",
     assignmentReason: "Two matching vendor rules",
     manuallyAssigned: false,
@@ -107,7 +115,11 @@ const syntheticTransactions: readonly ReviewTransaction[] = [
     merchant: "Example Employer",
     amount: "1000.00",
     currency: "DKK",
+    categoryId: "salary",
     categoryLabel: "Salary",
+    isSplit: false,
+    treatment: "income",
+    linkKinds: [],
     reviewState: "classified",
     assignmentReason: "Exact merchant rule",
     manuallyAssigned: true,
@@ -389,6 +401,248 @@ describe("TransactionReviewList", () => {
     );
     expect(onOpen).toHaveBeenCalledWith("bank-tx-1");
   });
+
+  it("lets reviewers pick a sign-compatible category or non-category treatment inline per row", async () => {
+    const user = userEvent.setup();
+    const onAssignCategory = vi.fn();
+
+    renderWithTheme(
+      <TransactionReviewList
+        transactions={syntheticTransactions}
+        categories={syntheticCategories}
+        onOpen={vi.fn()}
+        onBulkAssign={vi.fn()}
+        onAssignCategory={onAssignCategory}
+      />,
+    );
+
+    const debitSelect = screen.getByRole("combobox", {
+      name: "Category for Synthetic card payment 1",
+    });
+    expect(debitSelect).toHaveTextContent("Unclassified");
+    await user.click(debitSelect);
+    expect(screen.queryByRole("option", { name: "Salary" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("option", { name: "Housing / Utilities" }));
+    expect(onAssignCategory).toHaveBeenLastCalledWith("bank-tx-1", {
+      kind: "category",
+      categoryId: "utilities",
+    });
+
+    const utilitySelect = screen.getByRole("combobox", {
+      name: "Category for Synthetic recurring payment",
+    });
+    expect(utilitySelect).toHaveTextContent("Housing / Utilities");
+    await user.click(utilitySelect);
+    await user.click(screen.getByRole("option", { name: "Own-account transfer" }));
+    expect(onAssignCategory).toHaveBeenLastCalledWith("bank-tx-2", {
+      kind: "treatment",
+      treatment: "transfer",
+    });
+
+    const creditSelect = screen.getByRole("combobox", {
+      name: "Category for Synthetic salary payment",
+    });
+    expect(creditSelect).toHaveTextContent("Salary");
+    await user.click(creditSelect);
+    expect(screen.getByRole("option", { name: "Salary" })).toBeInTheDocument();
+    await user.click(screen.getByRole("option", { name: "Housing" }));
+    expect(onAssignCategory).toHaveBeenLastCalledWith("bank-tx-3", {
+      kind: "category",
+      categoryId: "housing",
+    });
+  });
+
+  it("handles split rows, archived categories, unsupported currencies, linked rows, and saving locks", async () => {
+    const user = userEvent.setup();
+    const onAssignCategory = vi.fn();
+    const archivedCategories: readonly HouseholdCategory[] = [
+      ...syntheticCategories,
+      {
+        id: "legacy",
+        label: "Legacy",
+        kind: "expense",
+        parentId: null,
+        archived: true,
+        revision: 1,
+        sortOrder: 9,
+        children: [],
+      },
+    ];
+    const edgeTransactions: readonly ReviewTransaction[] = [
+      {
+        id: "tx-split",
+        date: "2026-04-06",
+        description: "Split purchase",
+        merchant: "Example Market",
+        amount: "-50.00",
+        currency: "EUR",
+        categoryId: null,
+        categoryLabel: "Housing + Housing / Utilities",
+        isSplit: true,
+        treatment: "expense",
+        linkKinds: [],
+        reviewState: "classified",
+        assignmentReason: null,
+        manuallyAssigned: true,
+      },
+      {
+        id: "tx-archived",
+        date: "2026-04-07",
+        description: "Archived expense",
+        merchant: "Example Old",
+        amount: "-15.00",
+        currency: "EUR",
+        categoryId: "legacy",
+        categoryLabel: "Legacy",
+        isSplit: false,
+        treatment: "expense",
+        linkKinds: [],
+        reviewState: "classified",
+        assignmentReason: null,
+        manuallyAssigned: true,
+      },
+      {
+        id: "tx-usd",
+        date: "2026-04-08",
+        description: "Foreign currency charge",
+        merchant: "Example Foreign",
+        amount: "-19.99",
+        currency: "USD",
+        categoryId: null,
+        categoryLabel: null,
+        isSplit: false,
+        treatment: "unclassified",
+        linkKinds: [],
+        reviewState: "unclassified",
+        assignmentReason: null,
+        manuallyAssigned: false,
+      },
+      {
+        id: "tx-transfer-linked",
+        date: "2026-04-08",
+        description: "Linked own transfer",
+        merchant: "Own Savings",
+        amount: "-250.00",
+        currency: "EUR",
+        categoryId: null,
+        categoryLabel: "Own-account transfer",
+        isSplit: false,
+        treatment: "transfer",
+        linkKinds: ["transfer"],
+        reviewState: "classified",
+        assignmentReason: null,
+        manuallyAssigned: true,
+      },
+      {
+        id: "tx-refund-linked",
+        date: "2026-04-08",
+        description: "Linked merchant refund",
+        merchant: "Example Market",
+        amount: "25.00",
+        currency: "EUR",
+        categoryId: "utilities",
+        categoryLabel: "Housing / Utilities",
+        isSplit: false,
+        treatment: "refund",
+        linkKinds: ["refund"],
+        reviewState: "classified",
+        assignmentReason: null,
+        manuallyAssigned: true,
+      },
+      {
+        id: "tx-saving",
+        date: "2026-04-09",
+        description: "Saving payment",
+        merchant: "Example Pending",
+        amount: "-12.00",
+        currency: "EUR",
+        categoryId: null,
+        categoryLabel: null,
+        isSplit: false,
+        treatment: "unclassified",
+        linkKinds: [],
+        reviewState: "unclassified",
+        assignmentReason: null,
+        manuallyAssigned: false,
+      },
+    ];
+
+    renderWithTheme(
+      <TransactionReviewList
+        transactions={edgeTransactions}
+        categories={archivedCategories}
+        onOpen={vi.fn()}
+        onBulkAssign={vi.fn()}
+        onAssignCategory={onAssignCategory}
+        savingTransactionIds={new Set(["tx-saving"])}
+      />,
+    );
+
+    const splitSelect = screen.getByRole("combobox", { name: "Category for Split purchase" });
+    expect(splitSelect).toHaveTextContent("Housing + Housing / Utilities");
+    await user.click(splitSelect);
+    await user.click(screen.getByRole("option", { name: "Housing" }));
+    expect(onAssignCategory).toHaveBeenLastCalledWith("tx-split", {
+      kind: "category",
+      categoryId: "housing",
+    });
+
+    const archivedSelect = screen.getByRole("combobox", {
+      name: "Category for Archived expense",
+    });
+    expect(archivedSelect).toHaveTextContent("Legacy (archived)");
+    await user.click(archivedSelect);
+    expect(screen.getByRole("option", { name: "Legacy (archived)" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await user.keyboard("{Escape}");
+
+    expect(
+      screen.getByRole("combobox", { name: "Category for Foreign currency charge" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByText("Requires EUR or DKK")).toBeInTheDocument();
+
+    const transferSelect = screen.getByRole("combobox", {
+      name: "Category for Linked own transfer",
+    });
+    expect(screen.getByText("Locked by transfer link")).toBeInTheDocument();
+    await user.click(transferSelect);
+    expect(screen.getByRole("option", { name: "Housing" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    expect(screen.getByRole("option", { name: "Excluded" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    expect(screen.getByRole("option", { name: "Unclassified" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await user.keyboard("{Escape}");
+
+    const refundSelect = screen.getByRole("combobox", {
+      name: "Category for Linked merchant refund",
+    });
+    expect(screen.getByText("Refund link: expense categories only")).toBeInTheDocument();
+    await user.click(refundSelect);
+    expect(screen.getByRole("option", { name: "Salary" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("option", { name: "Own-account transfer" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await user.click(screen.getByRole("option", { name: "Housing" }));
+    expect(onAssignCategory).toHaveBeenLastCalledWith("tx-refund-linked", {
+      kind: "category",
+      categoryId: "housing",
+    });
+
+    expect(screen.getByRole("combobox", { name: "Category for Saving payment" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  });
 });
 
 describe("SplitEditor", () => {
@@ -509,7 +763,11 @@ describe("TransactionDetailPanel", () => {
         merchant: "Example Market",
         amount: "-42.30",
         currency: "EUR",
+        categoryId: "housing",
         categoryLabel: "Housing",
+        isSplit: false,
+        treatment: "expense",
+        linkKinds: [],
         reviewState: "classified",
         assignmentReason: "Manually corrected after review",
         manuallyAssigned: true,
@@ -1117,7 +1375,9 @@ describe("German household UI", () => {
     const table = screen.getByRole("table", { name: "Zu prüfende Umsätze" });
     expect(within(table).getByText("03.04.2026")).toBeInTheDocument();
     expect(within(table).getByText("Zu prüfen")).toBeInTheDocument();
-    expect(within(table).getByText("Ohne Kategorie", { selector: "td" })).toBeInTheDocument();
+    expect(
+      within(table).getByRole("combobox", { name: "Kategorie für Synthetic card payment 1" }),
+    ).toHaveTextContent("Ohne Kategorie");
 
     await user.click(screen.getByRole("checkbox", { name: "Synthetic card payment 1 auswählen" }));
     await user.click(screen.getByRole("combobox", { name: "Kategorie zuweisen" }));
@@ -1139,7 +1399,11 @@ describe("German household UI", () => {
         merchant: "Example Market",
         amount: "-1042.30",
         currency: "EUR",
+        categoryId: "housing",
         categoryLabel: "Housing",
+        isSplit: false,
+        treatment: "expense",
+        linkKinds: [],
         reviewState: "classified",
         assignmentReason: "Manually corrected after review",
         manuallyAssigned: true,

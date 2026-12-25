@@ -17,3 +17,11 @@ export function formatHouseholdSourceAmount(amount: string, currency: string): s
 export function isHouseholdClassificationCurrency(value: string): value is "EUR" | "DKK" {
   return value === "EUR" || value === "DKK";
 }
+
+export function householdAmountSign(amount: string): -1 | 0 | 1 {
+  const magnitude = amount.replace(/[+-]/g, "").replace(".", "");
+  if (!/^\d+$/.test(magnitude) || /^0+$/.test(magnitude)) {
+    return 0;
+  }
+  return amount.startsWith("-") ? -1 : 1;
+}

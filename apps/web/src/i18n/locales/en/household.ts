@@ -64,6 +64,12 @@ const household = {
       "The selected category and transaction signs are incompatible. Nothing was changed.",
     bulkSaved_one: "{{count}} transaction correction saved.",
     bulkSaved_other: "{{count}} transaction corrections saved.",
+    inlineRowMissing:
+      "The selected transaction is no longer loaded. Refresh the list before retrying.",
+    inlineCategoryIncompatible:
+      "The selected category is incompatible with this transaction. Nothing was changed.",
+    inlineLinkConflict:
+      "Linked transfer or refund records prevent switching to this treatment. Remove the link before changing it.",
   },
   preview: {
     bankMovement: "Bank movement",
@@ -289,6 +295,16 @@ const household = {
     tableLabel: "Transactions for review",
     selectAll: "Select all visible transactions",
     selectRow: "Select {{description}}",
+    rowCategory: "Category for {{description}}",
+    unsupportedCurrencyHint: "Requires EUR or DKK",
+    linkedTransferHint: "Locked by transfer link",
+    linkedRefundHint: "Refund link: expense categories only",
+    categoryGroups: {
+      expense: "Expense categories",
+      income: "Income categories",
+      refund: "Refund (expense categories)",
+      other: "Other",
+    },
     columns: {
       date: "Date",
       transaction: "Transaction",

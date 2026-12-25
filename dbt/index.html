@@ -2488,6 +2488,8 @@
       
         
       
+        
+      
     
     
     
@@ -4222,6 +4224,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../decisions/0071-bank-cash-balance-backfill/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0071 Bank cash balance backfill
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -4554,8 +4584,14 @@ currencies in parallel: account currency, EUR, and DKK
 <p><strong>Grain.</strong> One row per <code>(account_id, as_of)</code>.</p>
 <p><strong>Mechanics.</strong></p>
 <ol>
-<li>Build a daily date spine spanning the active range of
-   <code>raw.holding_snapshot</code> (<code>min(as_of)</code> … <code>max(as_of)</code>).</li>
+<li>Reconstruct pre-snapshot cash balances for Enable Banking bank
+   accounts (<code>gls</code>, <code>ebank</code>, <code>lunar</code>) in <code>int_bank_cash_snapshot</code>
+   (<a href="../decisions/0071-bank-cash-balance-backfill/">ADR-0071</a>) by
+   walking backwards from a quiet observed balance anchor using
+   booked transactions, strictly before each account's first
+   observed <code>holding_snapshot</code>.</li>
+<li>Build a daily date spine spanning the active range of observed
+   and reconstructed snapshots (<code>min(as_of)</code> … <code>max(as_of)</code>).</li>
 <li>For every <code>(account, instrument)</code> pair ever observed,
    forward-fill the most recent <code>market_value</code> snapshot at-or-before
    each spine date. Cash is materialised as <code>instrument.kind =
@@ -4566,8 +4602,9 @@ currencies in parallel: account currency, EUR, and DKK
    balance.</li>
 <li>Convert to EUR and DKK using the snapshot-date ECB FX rate
    (<code>raw.fx_rate</code>, <code>base_ccy = 'EUR'</code>), forward-filled across
-   weekends/holidays so every spine date has a non-null rate
-   whenever the source has at least one rate at-or-before it.</li>
+   weekends/holidays via <code>int_fx_eur_daily</code> so every spine date has
+   a non-null rate whenever the source has at least one rate
+   at-or-before it.</li>
 </ol>
 <p><strong>Columns.</strong> <code>entity_id</code>, <code>account_id</code>, <code>account_currency</code>,
 <code>as_of</code>, <code>balance_acct_ccy</code>, <code>balance_eur</code>, <code>balance_dkk</code>. See

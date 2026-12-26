@@ -4577,7 +4577,7 @@ just<span class="w"> </span>web-ui-openapi-client
 </code></pre></div>
 <p>Schemas live in <code>src/penge/household/schemas.py</code>; persistence and service invariants in <code>models.py</code> and <code>service.py</code>.
 The committed OpenAPI schema is <code>docs/api/openapi.json</code> and the generated WebUI contract is <code>apps/web/src/api/schema.d.ts</code>.
-The migration is <code>bae4c90085b4</code>, following <code>0007_account_metadata_overrides</code>.
+The initial categorization migration is <code>bae4c90085b4</code>, following <code>0007_account_metadata_overrides</code>, and <code>c884a9b4adca</code> seeds bilingual default subcategories under <code>Transport</code> (<code>Car</code>, <code>Train &amp; Transit</code>, <code>Bike</code>) and <code>Health</code> (<code>Private medical (PKV &amp; Beihilfe)</code>).
 All fixtures must remain synthetic.
 Dashboard, public merchant refresh, classification-aware reporting and provider adapters are deliberately separate PRs.</p>
 

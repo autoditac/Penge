@@ -367,7 +367,7 @@ def test_migration_downgrade_keeps_raw_facts(postgres_engine: Engine) -> None:
         subprocess.run(command, cwd=ROOT, env=env, check=True, capture_output=True)  # noqa: S603
     with postgres_engine.connect() as connection:
         assert connection.scalar(select(func.count()).select_from(m.SourceTransaction)) == before
-        assert connection.scalar(text("SELECT count(*) FROM household_category")) == 21
+        assert connection.scalar(text("SELECT count(*) FROM household_category")) == 23
         subcategories = set(
             connection.scalars(
                 text("SELECT name FROM household_category WHERE parent_id IS NOT NULL")
@@ -378,7 +378,17 @@ def test_migration_downgrade_keeps_raw_facts(postgres_engine: Engine) -> None:
             "Train & Transit",
             "Bike",
             "Private medical (PKV & Beihilfe)",
+            "Club memberships",
         }
+        assert (
+            connection.scalar(
+                text(
+                    "SELECT count(*) FROM household_category "
+                    "WHERE name = 'Donations' AND parent_id IS NULL"
+                )
+            )
+            == 1
+        )
 
 
 def test_scope_downgrade_preserves_versions_and_manual_history(
@@ -457,6 +467,26 @@ def test_scope_downgrade_preserves_versions_and_manual_history(
         upgrade_isolated_database(DB_URL)
 
 
+def _ensure_seeded_category(
+    postgres_engine: Engine,
+    category_id: uuid.UUID,
+    env: dict[str, str],
+) -> None:
+    assert DB_URL is not None
+    with Session(postgres_engine) as session:
+        missing = session.get(m.Category, category_id) is None
+    if missing:
+        subprocess.run(  # noqa: S603 - fixed Alembic argv; guarded disposable database
+            [sys.executable, "-m", "alembic", "downgrade", "0007_account_metadata_overrides"],
+            env=env,
+            cwd=ROOT,
+            check=True,
+            capture_output=True,
+            timeout=120,
+        )
+        upgrade_isolated_database(DB_URL)
+
+
 def test_subcategory_seed_downgrade_preserves_referenced_categories(
     postgres_engine: Engine,
 ) -> None:
@@ -464,17 +494,7 @@ def test_subcategory_seed_downgrade_preserves_referenced_categories(
     car_id = uuid.uuid5(uuid.NAMESPACE_URL, "penge:household:expense:Transport/Car")
     bike_id = uuid.uuid5(uuid.NAMESPACE_URL, "penge:household:expense:Transport/Bike")
     env = {**os.environ, "DATABASE_URL": DB_URL}
-    with Session(postgres_engine) as session:
-        if session.get(m.Category, car_id) is None:
-            subprocess.run(  # noqa: S603 - fixed Alembic argv; guarded disposable database
-                [sys.executable, "-m", "alembic", "downgrade", "0007_account_metadata_overrides"],
-                env=env,
-                cwd=ROOT,
-                check=True,
-                capture_output=True,
-                timeout=120,
-            )
-            upgrade_isolated_database(DB_URL)
+    _ensure_seeded_category(postgres_engine, car_id, env)
     label = f"Synthetic garage {uuid.uuid4()}"
     account = str(uuid.uuid4())
     sync(postgres_engine, account, [booked(str(uuid.uuid4()), label=label)])
@@ -515,3 +535,48 @@ def test_subcategory_seed_downgrade_preserves_referenced_categories(
     with Session(postgres_engine) as session:
         assert session.get(m.Category, car_id) is not None
         assert session.get(m.Category, bike_id) is not None
+
+
+def test_donations_and_memberships_downgrade_preserves_referenced_categories(
+    postgres_engine: Engine,
+) -> None:
+    assert DB_URL is not None
+    donations_id = uuid.uuid5(uuid.NAMESPACE_URL, "penge:household:expense:Donations")
+    clubs_id = uuid.uuid5(uuid.NAMESPACE_URL, "penge:household:expense:Leisure/Club memberships")
+    env = {**os.environ, "DATABASE_URL": DB_URL}
+    _ensure_seeded_category(postgres_engine, donations_id, env)
+    label = f"Synthetic charity {uuid.uuid4()}"
+    account = str(uuid.uuid4())
+    sync(postgres_engine, account, [booked(str(uuid.uuid4()), label=label)])
+    with Session(postgres_engine) as session, session.begin():
+        tx_id = session.scalar(
+            select(m.SourceTransaction.id).where(m.SourceTransaction.counterparty == label)
+        )
+        assert tx_id is not None
+        service.save_classification(
+            session,
+            tx_id,
+            s.ClassificationWrite(
+                expected_revision=0,
+                treatment="expense",
+                explanation="synthetic donation allocation",
+                allocations=[s.Split(category_id=donations_id, amount=Decimal("-12.34"))],
+            ),
+        )
+    subprocess.run(  # noqa: S603 - fixed Alembic argv; guarded disposable database
+        [sys.executable, "-m", "alembic", "downgrade", "c884a9b4adca"],
+        env=env,
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        timeout=120,
+    )
+    try:
+        with Session(postgres_engine) as session:
+            assert session.get(m.Category, donations_id) is not None
+            assert session.get(m.Category, clubs_id) is None
+    finally:
+        upgrade_isolated_database(DB_URL)
+    with Session(postgres_engine) as session:
+        assert session.get(m.Category, donations_id) is not None
+        assert session.get(m.Category, clubs_id) is not None

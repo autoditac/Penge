@@ -147,6 +147,6 @@ just web-ui-openapi-client
 
 Schemas live in `src/penge/household/schemas.py`; persistence and service invariants in `models.py` and `service.py`.
 The committed OpenAPI schema is `docs/api/openapi.json` and the generated WebUI contract is `apps/web/src/api/schema.d.ts`.
-The initial categorization migration is `bae4c90085b4`, following `0007_account_metadata_overrides`, and `c884a9b4adca` seeds bilingual default subcategories under `Transport` (`Car`, `Train & Transit`, `Bike`) and `Health` (`Private medical (PKV & Beihilfe)`).
+The initial categorization migration is `bae4c90085b4`, following `0007_account_metadata_overrides`, `c884a9b4adca` seeds bilingual default subcategories under `Transport` (`Car`, `Train & Transit`, `Bike`) and `Health` (`Private medical (PKV & Beihilfe)`), and `7588128af8c9` adds `Donations` (root) and `Leisure / Club memberships`.
 All fixtures must remain synthetic.
 Dashboard, public merchant refresh, classification-aware reporting and provider adapters are deliberately separate PRs.

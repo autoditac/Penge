@@ -115,9 +115,11 @@ const household: Translation<typeof en> = {
       insurance: "Versicherungen",
       shopping: "Einkäufe",
       leisure: "Freizeit",
+      leisureClubMemberships: "Vereinsmitgliedschaften",
       travel: "Reisen",
       subscriptions: "Abos",
       taxesFees: "Steuern/Gebühren",
+      donations: "Spenden",
       other: "Sonstiges",
     },
     income: {

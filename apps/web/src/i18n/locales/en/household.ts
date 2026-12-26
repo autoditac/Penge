@@ -107,9 +107,11 @@ const household = {
       insurance: "Insurance",
       shopping: "Shopping",
       leisure: "Leisure",
+      leisureClubMemberships: "Club memberships",
       travel: "Travel",
       subscriptions: "Subscriptions",
       taxesFees: "Taxes/Fees",
+      donations: "Donations",
       other: "Other",
     },
     income: {

@@ -1,5 +1,5 @@
 /** Display names for the household categories seeded by the categorization
- * migrations (`bae4c90085b4` for roots, `c884a9b4adca` for subcategories).
+ * migrations (`bae4c90085b4`, `c884a9b4adca`, `7588128af8c9`).
  *
  * The server stores and returns the English seed names. In the German UI a
  * seeded category is shown under its German name as long as it still has its
@@ -24,9 +24,11 @@ type DefaultCategoryKey =
   | "expense.insurance"
   | "expense.shopping"
   | "expense.leisure"
+  | "expense.leisureClubMemberships"
   | "expense.travel"
   | "expense.subscriptions"
   | "expense.taxesFees"
+  | "expense.donations"
   | "expense.other"
   | "income.salary"
   | "income.benefits"
@@ -104,6 +106,14 @@ export const defaultHouseholdCategories: ReadonlyMap<string, DefaultHouseholdCat
     { kind: "expense", englishName: "Leisure", key: "expense.leisure" },
   ],
   [
+    "168c0473-aee7-5623-9ac3-6e9b8b6e6ea9",
+    {
+      kind: "expense",
+      englishName: "Club memberships",
+      key: "expense.leisureClubMemberships",
+    },
+  ],
+  [
     "cd85cda0-190c-5d0b-b5dd-1f9d4b1ad54c",
     { kind: "expense", englishName: "Travel", key: "expense.travel" },
   ],
@@ -114,6 +124,10 @@ export const defaultHouseholdCategories: ReadonlyMap<string, DefaultHouseholdCat
   [
     "8c75abee-9789-57ef-b9a2-bdbdf30f67e4",
     { kind: "expense", englishName: "Taxes/Fees", key: "expense.taxesFees" },
+  ],
+  [
+    "58f85dc4-4bf2-5434-b3e7-ef40d163619a",
+    { kind: "expense", englishName: "Donations", key: "expense.donations" },
   ],
   [
     "c91a7570-6672-5725-bbf0-9bda3eac4afc",

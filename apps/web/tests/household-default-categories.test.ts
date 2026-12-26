@@ -14,7 +14,7 @@ import { i18n } from "../src/i18n";
 const namespaceUrl = "6ba7b811-9dad-11d1-80b4-00c04fd430c8";
 const namespaceDns = "6ba7b810-9dad-11d1-80b4-00c04fd430c8";
 
-/** Names seeded by migration `bae4c90085b4_add_household_categorization`. */
+/** Root names seeded by migrations `bae4c90085b4` and `7588128af8c9`. */
 const seededNames = {
   expense: [
     "Housing",
@@ -29,17 +29,19 @@ const seededNames = {
     "Travel",
     "Subscriptions",
     "Taxes/Fees",
+    "Donations",
     "Other",
   ],
   income: ["Salary", "Benefits", "Interest/Dividends", "Other"],
 } as const;
 
-/** Subcategories seeded by migration `c884a9b4adca_seed_default_household_subcategories`. */
+/** Subcategories seeded by migrations `c884a9b4adca` and `7588128af8c9`. */
 const seededSubcategories = [
   { kind: "expense", parent: "Transport", name: "Car" },
   { kind: "expense", parent: "Transport", name: "Train & Transit" },
   { kind: "expense", parent: "Transport", name: "Bike" },
   { kind: "expense", parent: "Health", name: "Private medical (PKV & Beihilfe)" },
+  { kind: "expense", parent: "Leisure", name: "Club memberships" },
 ] as const;
 
 /** RFC 4122 version-5 (SHA-1, name-based) UUID, equivalent to Python's `uuid.uuid5`. */
@@ -70,8 +72,10 @@ function seedSubcategoryId(kind: "expense" | "income", parent: string, name: str
 }
 
 const groceries = seedId("expense", "Groceries");
+const donations = seedId("expense", "Donations");
 const transportCar = seedSubcategoryId("expense", "Transport", "Car");
 const healthPkv = seedSubcategoryId("expense", "Health", "Private medical (PKV & Beihilfe)");
+const clubMemberships = seedSubcategoryId("expense", "Leisure", "Club memberships");
 
 describe("default household categories", () => {
   it("hard-codes exactly the ids the migrations seed", () => {
@@ -99,7 +103,11 @@ describe("default household categories", () => {
 
   it("shows German names only for seeded categories that keep their seed name", async () => {
     expect(householdCategoryDisplayName(groceries, "Groceries")).toBe("Groceries");
+    expect(householdCategoryDisplayName(donations, "Donations")).toBe("Donations");
     expect(householdCategoryDisplayName(transportCar, "Car")).toBe("Car");
+    expect(householdCategoryDisplayName(clubMemberships, "Club memberships")).toBe(
+      "Club memberships",
+    );
     expect(householdCategoryDisplayName(healthPkv, "Private medical (PKV & Beihilfe)")).toBe(
       "Private medical (PKV & Beihilfe)",
     );
@@ -107,7 +115,11 @@ describe("default household categories", () => {
     await i18n.changeLanguage("de");
 
     expect(householdCategoryDisplayName(groceries, "Groceries")).toBe("Lebensmittel");
+    expect(householdCategoryDisplayName(donations, "Donations")).toBe("Spenden");
     expect(householdCategoryDisplayName(transportCar, "Car")).toBe("Auto");
+    expect(householdCategoryDisplayName(clubMemberships, "Club memberships")).toBe(
+      "Vereinsmitgliedschaften",
+    );
     expect(
       householdCategoryDisplayName(
         seedSubcategoryId("expense", "Transport", "Train & Transit"),
@@ -141,6 +153,15 @@ describe("default household categories", () => {
     expect(householdCategoryNameToSave(seeded, "Lebensmittel")).toBe("Groceries");
     expect(householdCategoryNameToSave(seededSub, "PKV & Beihilfe (DE)")).toBe(
       "Private medical (PKV & Beihilfe)",
+    );
+    expect(
+      householdCategoryNameToSave(
+        { id: clubMemberships, label: "Club memberships" },
+        "Vereinsmitgliedschaften",
+      ),
+    ).toBe("Club memberships");
+    expect(householdCategoryNameToSave({ id: donations, label: "Donations" }, "Spenden")).toBe(
+      "Donations",
     );
     expect(householdCategoryNameToSave(seeded, "Lebensmittel & Drogerie")).toBe(
       "Lebensmittel & Drogerie",

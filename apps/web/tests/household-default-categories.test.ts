@@ -34,6 +34,14 @@ const seededNames = {
   income: ["Salary", "Benefits", "Interest/Dividends", "Other"],
 } as const;
 
+/** Subcategories seeded by migration `c884a9b4adca_seed_default_household_subcategories`. */
+const seededSubcategories = [
+  { kind: "expense", parent: "Transport", name: "Car" },
+  { kind: "expense", parent: "Transport", name: "Train & Transit" },
+  { kind: "expense", parent: "Transport", name: "Bike" },
+  { kind: "expense", parent: "Health", name: "Private medical (PKV & Beihilfe)" },
+] as const;
+
 /** RFC 4122 version-5 (SHA-1, name-based) UUID, equivalent to Python's `uuid.uuid5`. */
 function uuid5(namespace: string, name: string): string {
   const bytes = createHash("sha1")
@@ -57,19 +65,32 @@ function seedId(kind: "expense" | "income", name: string): string {
   return uuid5(namespaceUrl, `penge:household:${kind}:${name}`);
 }
 
+function seedSubcategoryId(kind: "expense" | "income", parent: string, name: string): string {
+  return uuid5(namespaceUrl, `penge:household:${kind}:${parent}/${name}`);
+}
+
 const groceries = seedId("expense", "Groceries");
+const transportCar = seedSubcategoryId("expense", "Transport", "Car");
+const healthPkv = seedSubcategoryId("expense", "Health", "Private medical (PKV & Beihilfe)");
 
 describe("default household categories", () => {
-  it("hard-codes exactly the ids the migration seeds", () => {
+  it("hard-codes exactly the ids the migrations seed", () => {
     expect(uuid5(namespaceDns, "python.org")).toBe("886313e1-3b8a-5372-9b90-0c9aee199e5d");
 
-    const seeded = (["expense", "income"] as const).flatMap((kind) =>
-      seededNames[kind].map((englishName) => ({
-        id: seedId(kind, englishName),
+    const seeded = [
+      ...(["expense", "income"] as const).flatMap((kind) =>
+        seededNames[kind].map((englishName) => ({
+          id: seedId(kind, englishName),
+          kind,
+          englishName,
+        })),
+      ),
+      ...seededSubcategories.map(({ kind, parent, name }) => ({
+        id: seedSubcategoryId(kind, parent, name),
         kind,
-        englishName,
+        englishName: name,
       })),
-    );
+    ];
     expect(defaultHouseholdCategories.size).toBe(seeded.length);
     for (const { id, kind, englishName } of seeded) {
       expect(defaultHouseholdCategories.get(id)).toMatchObject({ kind, englishName });
@@ -78,10 +99,27 @@ describe("default household categories", () => {
 
   it("shows German names only for seeded categories that keep their seed name", async () => {
     expect(householdCategoryDisplayName(groceries, "Groceries")).toBe("Groceries");
+    expect(householdCategoryDisplayName(transportCar, "Car")).toBe("Car");
+    expect(householdCategoryDisplayName(healthPkv, "Private medical (PKV & Beihilfe)")).toBe(
+      "Private medical (PKV & Beihilfe)",
+    );
 
     await i18n.changeLanguage("de");
 
     expect(householdCategoryDisplayName(groceries, "Groceries")).toBe("Lebensmittel");
+    expect(householdCategoryDisplayName(transportCar, "Car")).toBe("Auto");
+    expect(
+      householdCategoryDisplayName(
+        seedSubcategoryId("expense", "Transport", "Train & Transit"),
+        "Train & Transit",
+      ),
+    ).toBe("Bahn & ÖPNV");
+    expect(
+      householdCategoryDisplayName(seedSubcategoryId("expense", "Transport", "Bike"), "Bike"),
+    ).toBe("Fahrrad");
+    expect(householdCategoryDisplayName(healthPkv, "Private medical (PKV & Beihilfe)")).toBe(
+      "PKV & Beihilfe (DE)",
+    );
     expect(householdCategoryDisplayName(seedId("expense", "Taxes/Fees"), "Taxes/Fees")).toBe(
       "Steuern/Gebühren",
     );
@@ -94,12 +132,16 @@ describe("default household categories", () => {
 
   it("keeps the stored English name when the displayed German name is saved unchanged", async () => {
     const seeded = { id: groceries, label: "Groceries" };
+    const seededSub = { id: healthPkv, label: "Private medical (PKV & Beihilfe)" };
     expect(householdCategoryNameToSave(seeded, "Groceries")).toBe("Groceries");
     expect(householdCategoryNameToSave(seeded, "Food")).toBe("Food");
 
     await i18n.changeLanguage("de");
 
     expect(householdCategoryNameToSave(seeded, "Lebensmittel")).toBe("Groceries");
+    expect(householdCategoryNameToSave(seededSub, "PKV & Beihilfe (DE)")).toBe(
+      "Private medical (PKV & Beihilfe)",
+    );
     expect(householdCategoryNameToSave(seeded, "Lebensmittel & Drogerie")).toBe(
       "Lebensmittel & Drogerie",
     );

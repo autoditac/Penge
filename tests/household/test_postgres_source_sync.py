@@ -367,7 +367,18 @@ def test_migration_downgrade_keeps_raw_facts(postgres_engine: Engine) -> None:
         subprocess.run(command, cwd=ROOT, env=env, check=True, capture_output=True)  # noqa: S603
     with postgres_engine.connect() as connection:
         assert connection.scalar(select(func.count()).select_from(m.SourceTransaction)) == before
-        assert connection.scalar(text("SELECT count(*) FROM household_category")) == 17
+        assert connection.scalar(text("SELECT count(*) FROM household_category")) == 21
+        subcategories = set(
+            connection.scalars(
+                text("SELECT name FROM household_category WHERE parent_id IS NOT NULL")
+            ).all()
+        )
+        assert subcategories == {
+            "Car",
+            "Train & Transit",
+            "Bike",
+            "Private medical (PKV & Beihilfe)",
+        }
 
 
 def test_scope_downgrade_preserves_versions_and_manual_history(
@@ -380,7 +391,7 @@ def test_scope_downgrade_preserves_versions_and_manual_history(
     account = str(uuid.uuid4())
     sync(postgres_engine, account, [booked(str(uuid.uuid4()), label=label) for _ in range(3)])
     with Session(postgres_engine) as session, session.begin():
-        ids = session.scalars(
+        ids: Sequence[uuid.UUID] = session.scalars(
             select(m.SourceTransaction.id).where(m.SourceTransaction.counterparty == label)
         ).all()
         category = service.save_category(
@@ -400,7 +411,9 @@ def test_scope_downgrade_preserves_versions_and_manual_history(
         rule = service.counterparty_rule(session, "gls", service.normalize_label(label))
         assert rule and rule.state == "active"
         rule_id = rule.id
-        audits = session.scalars(select(m.Audit.id).where(m.Audit.subject_id.in_(ids))).all()
+        audits: Sequence[uuid.UUID] = session.scalars(
+            select(m.Audit.id).where(m.Audit.subject_id.in_(ids))
+        ).all()
     env = {**os.environ, "DATABASE_URL": DB_URL}
     command = [sys.executable, "-m", "alembic", "downgrade", "b54348aa9275"]
     subprocess.run(  # noqa: S603 - fixed Alembic argv; guarded disposable database

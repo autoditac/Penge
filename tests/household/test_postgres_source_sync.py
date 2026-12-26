@@ -467,6 +467,26 @@ def test_scope_downgrade_preserves_versions_and_manual_history(
         upgrade_isolated_database(DB_URL)
 
 
+def _ensure_seeded_category(
+    postgres_engine: Engine,
+    category_id: uuid.UUID,
+    env: dict[str, str],
+) -> None:
+    assert DB_URL is not None
+    with Session(postgres_engine) as session:
+        missing = session.get(m.Category, category_id) is None
+    if missing:
+        subprocess.run(  # noqa: S603 - fixed Alembic argv; guarded disposable database
+            [sys.executable, "-m", "alembic", "downgrade", "0007_account_metadata_overrides"],
+            env=env,
+            cwd=ROOT,
+            check=True,
+            capture_output=True,
+            timeout=120,
+        )
+        upgrade_isolated_database(DB_URL)
+
+
 def test_subcategory_seed_downgrade_preserves_referenced_categories(
     postgres_engine: Engine,
 ) -> None:
@@ -474,17 +494,7 @@ def test_subcategory_seed_downgrade_preserves_referenced_categories(
     car_id = uuid.uuid5(uuid.NAMESPACE_URL, "penge:household:expense:Transport/Car")
     bike_id = uuid.uuid5(uuid.NAMESPACE_URL, "penge:household:expense:Transport/Bike")
     env = {**os.environ, "DATABASE_URL": DB_URL}
-    with Session(postgres_engine) as session:
-        if session.get(m.Category, car_id) is None:
-            subprocess.run(  # noqa: S603 - fixed Alembic argv; guarded disposable database
-                [sys.executable, "-m", "alembic", "downgrade", "0007_account_metadata_overrides"],
-                env=env,
-                cwd=ROOT,
-                check=True,
-                capture_output=True,
-                timeout=120,
-            )
-            upgrade_isolated_database(DB_URL)
+    _ensure_seeded_category(postgres_engine, car_id, env)
     label = f"Synthetic garage {uuid.uuid4()}"
     account = str(uuid.uuid4())
     sync(postgres_engine, account, [booked(str(uuid.uuid4()), label=label)])
@@ -534,17 +544,7 @@ def test_donations_and_memberships_downgrade_preserves_referenced_categories(
     donations_id = uuid.uuid5(uuid.NAMESPACE_URL, "penge:household:expense:Donations")
     clubs_id = uuid.uuid5(uuid.NAMESPACE_URL, "penge:household:expense:Leisure/Club memberships")
     env = {**os.environ, "DATABASE_URL": DB_URL}
-    with Session(postgres_engine) as session:
-        if session.get(m.Category, donations_id) is None:
-            subprocess.run(  # noqa: S603 - fixed Alembic argv; guarded disposable database
-                [sys.executable, "-m", "alembic", "downgrade", "0007_account_metadata_overrides"],
-                env=env,
-                cwd=ROOT,
-                check=True,
-                capture_output=True,
-                timeout=120,
-            )
-            upgrade_isolated_database(DB_URL)
+    _ensure_seeded_category(postgres_engine, donations_id, env)
     label = f"Synthetic charity {uuid.uuid4()}"
     account = str(uuid.uuid4())
     sync(postgres_engine, account, [booked(str(uuid.uuid4()), label=label)])

@@ -4562,6 +4562,7 @@ Connection-context-only changes do not invalidate economic detail revisions.
 Changed detail facts increment the source revision without overwriting approvals.
 Never use a per-consent account UID or mutable transaction ID as the stable unique key.
 Never persist payer profiles, shipping details, arbitrary response blobs or raw account identifiers here.
+PayPal debit <code>creditor.name</code> is retained as <code>merchant_name</code> even when Enable Banking omits <code>merchant_category_code</code>, while empty labels, email addresses, credits, and <code>PayPal*</code> processor strings are discarded.
 No detail-only import may create an account, canonical transaction, cash holding or standalone expense.</p>
 <p>Classification <code>detail_links</code> carry <code>detail_id</code>, approved <code>detail_revision</code>, and signed <code>bank_amount</code>.
 Their total must exactly equal the signed authoritative bank movement in <strong>bank currency</strong>, regardless of original detail currencies.

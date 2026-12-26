@@ -35,8 +35,10 @@ from penge.api.merchant_reference.store_models import (
 )
 from penge.household.schemas import CategoryKind, DefaultSource
 
-MAPPING_VERSION = 2
+MAPPING_VERSION = 3
 REFERENCE_SOURCE_ID = "name-suggestion-index"
+PKV_PARENT_CATEGORY = "Health"
+PKV_SUBCATEGORY = "Private medical (PKV & Beihilfe)"
 _CARD_PAYMENT_PREFIX = re.compile(
     r"""
     ^\s*
@@ -65,6 +67,14 @@ def root_category_id(kind: CategoryKind, name: str) -> uuid.UUID:
     return uuid.uuid5(uuid.NAMESPACE_URL, f"penge:household:{kind}:{name}")
 
 
+def subcategory_id(kind: CategoryKind, parent: str, name: str) -> uuid.UUID:
+    """Stable identifier of a seeded subcategory (see the subcategory seed migrations)."""
+    return uuid.uuid5(uuid.NAMESPACE_URL, f"penge:household:{kind}:{parent}/{name}")
+
+
+PKV_SUBCATEGORY_ID = subcategory_id("expense", PKV_PARENT_CATEGORY, PKV_SUBCATEGORY)
+
+
 @dataclass(frozen=True, slots=True)
 class Signals:
     """Source facts the cascade may read; never amounts beyond their sign."""
@@ -76,26 +86,41 @@ class Signals:
     bank_transaction_code: str | None = None
     bank_transaction_sub_code: str | None = None
     processor_only: bool = False
+    currency: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class DefaultDecision:
-    """One explainable default: a single root category of the movement's sign."""
+    """One explainable default targeting a single usable seeded category."""
 
     kind: CategoryKind
     category: str
     source: DefaultSource
     evidence: str
+    parent_category: str | None = None
+    treatment: Literal["expense", "income", "refund"] | None = None
+
+    @property
+    def effective_treatment(self) -> Literal["expense", "income", "refund"]:
+        return self.treatment if self.treatment is not None else self.kind
 
     @property
     def category_id(self) -> uuid.UUID:
+        if self.parent_category is not None:
+            return subcategory_id(self.kind, self.parent_category, self.category)
         return root_category_id(self.kind, self.category)
 
     @property
     def explanation(self) -> str:
+        target = (
+            f"{self.parent_category}/{self.category}"
+            if self.parent_category is not None
+            else self.category
+        )
+        prefix = "refund -> " if self.effective_treatment == "refund" else "-> "
         return (
             f"default {self.source} (mapping v{MAPPING_VERSION}): "
-            f"{self.evidence} -> {self.category}"
+            f"{self.evidence} {prefix}{target}"
         )[:1000]
 
 
@@ -409,6 +434,30 @@ _KEYWORDS: tuple[tuple[CategoryKind, str, _Mode, str], ...] = (
     ("expense", "forsikring", "contains", "Insurance"),
     ("expense", "apotheke", "contains", "Health"),
     ("expense", "apotek", "contains", "Health"),
+    ("expense", "zahnarzt", "contains", "Health"),
+    ("expense", "arztpraxis", "contains", "Health"),
+    ("expense", "gemeinschaftspraxis", "contains", "Health"),
+    ("expense", "facharzt", "contains", "Health"),
+    ("expense", "hausarzt", "contains", "Health"),
+    ("expense", "kinderarzt", "contains", "Health"),
+    ("expense", "augenarzt", "contains", "Health"),
+    ("expense", "hautarzt", "contains", "Health"),
+    ("expense", "frauenarzt", "contains", "Health"),
+    ("expense", "klinik", "contains", "Health"),
+    ("expense", "krankenhaus", "contains", "Health"),
+    ("expense", "physiotherapie", "contains", "Health"),
+    ("expense", "ergotherapie", "contains", "Health"),
+    ("expense", "logopaedie", "contains", "Health"),
+    ("expense", "logopädie", "contains", "Health"),
+    ("expense", "heilpraktiker", "contains", "Health"),
+    ("expense", "labor", "prefix", "Health"),
+    ("expense", "mvz", "exact", "Health"),
+    ("expense", "pvs", "exact", "Health"),
+    ("expense", "mediserv", "contains", "Health"),
+    ("expense", "abrechnungsstelle", "contains", "Health"),
+    ("expense", "radiologie", "contains", "Health"),
+    ("expense", "orthopaedie", "contains", "Health"),
+    ("expense", "orthopädie", "contains", "Health"),
     ("expense", "finanzamt", "contains", "Taxes/Fees"),
     ("expense", "skattestyrelsen", "contains", "Taxes/Fees"),
     ("expense", "rundfunk", "contains", "Taxes/Fees"),
@@ -429,21 +478,82 @@ _KEYWORDS: tuple[tuple[CategoryKind, str, _Mode, str], ...] = (
 )
 
 
+_DE_REIMBURSEMENT_CONTEXT_KEYWORDS: tuple[tuple[str, _Mode], ...] = (
+    ("kranken", "contains"),
+    ("erstatt", "contains"),
+    ("leistung", "contains"),
+    ("pkv", "exact"),
+)
+
+
+def _match_token(token: str, keyword: str, mode: _Mode) -> bool:
+    return (
+        token == keyword
+        or (mode == "prefix" and token.startswith(keyword))
+        or (mode == "contains" and keyword in token)
+    )
+
+
 def _keyword_candidates(signals: Signals, kind: CategoryKind) -> dict[str, str]:
     tokens = clean_label(f"{signals.counterparty or ''} {signals.description or ''}").split()
     found: dict[str, str] = {}
     for keyword_kind, keyword, mode, category in _KEYWORDS:
         if keyword_kind != kind:
             continue
-        hit = any(
-            token == keyword
-            or (mode == "prefix" and token.startswith(keyword))
-            or (mode == "contains" and keyword in token)
-            for token in tokens
-        )
-        if hit:
+        if any(_match_token(token, keyword, mode) for token in tokens):
             found.setdefault(category, f"keyword '{keyword}'")
     return found
+
+
+def _de_medical_reimbursement_evidence(signals: Signals) -> str | None:
+    """Detect EUR PKV/Beihilfe credit payouts independently of target availability.
+
+    German public-sector payroll agencies often tag Beihilfe payouts with ISO
+    bank code ``SALA``, so explicit ``beihilfe`` tokens override bank codes.
+    ``debeka`` credits require medical-reimbursement context and must not carry
+    an income bank code (``SALA``/``INTR``/``DIVD``) so non-medical salary or
+    Bausparkasse interest payouts stay income.
+    """
+    if signals.amount <= 0 or signals.currency != "EUR" or signals.processor_only:
+        return None
+    tokens = clean_label(f"{signals.counterparty or ''} {signals.description or ''}").split()
+    if any(_match_token(token, "beihilfe", "contains") for token in tokens):
+        return "keyword 'beihilfe' (reimbursement)"
+    if (
+        not _bank_code_candidates(signals, "income")
+        and any(_match_token(token, "debeka", "contains") for token in tokens)
+        and any(
+            _match_token(token, ctx, mode)
+            for ctx, mode in _DE_REIMBURSEMENT_CONTEXT_KEYWORDS
+            for token in tokens
+        )
+    ):
+        return "keyword 'debeka' (medical reimbursement)"
+    return None
+
+
+def _resolve_de_medical_reimbursement(
+    evidence: str, usable: Callable[[uuid.UUID], bool]
+) -> DefaultDecision | None:
+    """Resolve a recognized DE medical refund to PKV, Health root, or unclassified."""
+    if usable(PKV_SUBCATEGORY_ID):
+        return DefaultDecision(
+            kind="expense",
+            category=PKV_SUBCATEGORY,
+            source="keyword",
+            evidence=evidence,
+            parent_category=PKV_PARENT_CATEGORY,
+            treatment="refund",
+        )
+    if usable(root_category_id("expense", PKV_PARENT_CATEGORY)):
+        return DefaultDecision(
+            kind="expense",
+            category=PKV_PARENT_CATEGORY,
+            source="keyword",
+            evidence=evidence,
+            treatment="refund",
+        )
+    return None
 
 
 # --------------------------------------------------------------------------- #
@@ -459,6 +569,9 @@ def decide(
     """Return the first unambiguous usable default, or ``None`` (unclassified)."""
     if signals.amount == 0:
         return None
+    reimbursement_evidence = _de_medical_reimbursement_evidence(signals)
+    if reimbursement_evidence is not None:
+        return _resolve_de_medical_reimbursement(reimbursement_evidence, usable)
     kind: CategoryKind = "expense" if signals.amount < 0 else "income"
     debit = kind == "expense"
     merchant = debit and not signals.processor_only
@@ -477,6 +590,22 @@ def decide(
         if len(candidates) != 1:
             continue
         category, evidence = next(iter(candidates.items()))
-        if category and usable(root_category_id(kind, category)):
+        if not category:
+            continue
+        if (
+            kind == "expense"
+            and category == PKV_PARENT_CATEGORY
+            and signals.currency == "EUR"
+            and usable(PKV_SUBCATEGORY_ID)
+        ):
+            return DefaultDecision(
+                kind="expense",
+                category=PKV_SUBCATEGORY,
+                source=source,
+                evidence=evidence,
+                parent_category=PKV_PARENT_CATEGORY,
+                treatment="expense",
+            )
+        if usable(root_category_id(kind, category)):
             return DefaultDecision(kind, category, source, evidence)
     return None

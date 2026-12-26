@@ -523,3 +523,190 @@ def test_cli_refuses_when_household_is_disabled(
     assert cli.main(["--dry-run"]) == 1
     summary = json.loads(capsys.readouterr().out)
     assert summary["error_code"] == "household_disabled" and summary["dry_run"] is True
+
+
+# --------------------------------------------------------------------------- #
+# German (EUR) health -> PKV & Beihilfe routing
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.parametrize(
+    ("signals", "expected_source"),
+    [
+        (debit(currency="EUR", merchant_category_code="5912"), "mcc"),
+        (debit(currency="EUR", counterparty="Synthetic Apotheke"), "keyword"),
+        (debit(currency="EUR", counterparty="PVS Rhein-Ruhr"), "keyword"),
+        (debit(currency="EUR", counterparty="MVZ Musterstadt"), "keyword"),
+        (debit(currency="EUR", counterparty="Labor Dr. Muster"), "keyword"),
+        (debit(currency="EUR", counterparty="Zahnarzt Muster"), "keyword"),
+    ],
+)
+def test_eur_health_expenses_route_to_pkv_subcategory(
+    signals: Signals, expected_source: str
+) -> None:
+    decision = decide(signals, EMPTY)
+    assert decision is not None
+    assert decision.category_id == defaults.PKV_SUBCATEGORY_ID
+    assert decision.effective_treatment == "expense"
+    assert decision.source == expected_source
+    assert "Health/Private medical (PKV & Beihilfe)" in decision.explanation
+
+
+def test_eur_health_reference_routes_to_pkv_and_falls_back_when_archived() -> None:
+    reference = ReferenceIndex.build(uuid.uuid4(), [("DocMorris", "brands/amenity/pharmacy")])
+    sig = debit(currency="EUR", counterparty="DocMorris")
+    decision = decide(sig, reference)
+    assert decision is not None
+    assert decision.category_id == defaults.PKV_SUBCATEGORY_ID
+    assert decision.source == "reference"
+
+    # When the PKV subcategory is archived/unavailable, fall back cleanly to Health root.
+    fallback = decide(sig, reference, usable=lambda cid: cid != defaults.PKV_SUBCATEGORY_ID)
+    assert fallback is not None
+    assert fallback.category_id == defaults.root_category_id("expense", "Health")
+
+
+@pytest.mark.parametrize(
+    "signals",
+    [
+        debit(currency="DKK", merchant_category_code="5912"),
+        debit(currency="DKK", counterparty="Synthetic Apotek"),
+    ],
+)
+def test_dkk_health_expenses_stay_on_health_root(signals: Signals) -> None:
+    decision = decide(signals, EMPTY)
+    assert decision is not None
+    assert decision.category_id == defaults.root_category_id("expense", "Health")
+
+
+def test_eur_pkv_and_beihilfe_credits_classify_as_refunds_before_sala() -> None:
+    beihilfe = credit(
+        currency="EUR",
+        bank_transaction_sub_code="SALA",
+        counterparty="Synthetic Landesamt",
+        description="Beihilfe Erstattung Bescheid 2026",
+    )
+    decision = decide(beihilfe, EMPTY)
+    assert decision is not None
+    assert decision.effective_treatment == "refund"
+    assert decision.category_id == defaults.PKV_SUBCATEGORY_ID
+    assert decision.source == "keyword"
+    assert "refund -> Health/Private medical (PKV & Beihilfe)" in decision.explanation
+
+    debeka_refund = credit(
+        currency="EUR",
+        counterparty="Debeka Krankenversicherungsverein",
+        description="Leistungserstattung",
+    )
+    debeka_decision = decide(debeka_refund, EMPTY)
+    assert debeka_decision is not None
+    assert debeka_decision.effective_treatment == "refund"
+    assert debeka_decision.category_id == defaults.PKV_SUBCATEGORY_ID
+
+    # Regular SALA salary without Beihilfe stays Salary.
+    salary = credit(
+        currency="EUR",
+        bank_transaction_sub_code="SALA",
+        counterparty="Synthetic Landesamt",
+        description="Bezuege 07/2026",
+    )
+    salary_decision = decide(salary, EMPTY)
+    assert salary_decision is not None
+    assert salary_decision.effective_treatment == "income"
+    assert salary_decision.category == "Salary"
+
+    # Debeka premium debit stays Insurance, not a medical refund.
+    debeka_premium = debit(
+        currency="EUR",
+        counterparty="Debeka Krankenversicherungsverein",
+        description="Beitrag 07/2026",
+    )
+    premium_decision = decide(debeka_premium, EMPTY)
+    assert premium_decision is not None
+    assert premium_decision.effective_treatment == "expense"
+    assert premium_decision.category == "Insurance"
+
+    # Non-medical Debeka credits (salary or Bausparkasse interest) stay income.
+    debeka_salary = credit(
+        currency="EUR",
+        bank_transaction_sub_code="SALA",
+        counterparty="Debeka Krankenversicherungsverein",
+        description="Gehalt 07/2026",
+    )
+    debeka_salary_decision = decide(debeka_salary, EMPTY)
+    assert debeka_salary_decision is not None
+    assert debeka_salary_decision.effective_treatment == "income"
+    assert debeka_salary_decision.category == "Salary"
+
+    debeka_interest = credit(
+        currency="EUR",
+        bank_transaction_sub_code="INTR",
+        counterparty="Debeka Bausparkasse",
+        description="Zinsgutschrift 2026",
+    )
+    debeka_interest_decision = decide(debeka_interest, EMPTY)
+    assert debeka_interest_decision is not None
+    assert debeka_interest_decision.effective_treatment == "income"
+    assert debeka_interest_decision.category == "Interest/Dividends"
+
+    # When PKV is archived, Beihilfe tagged SALA falls back to Health refund (never Salary).
+    health_root_id = defaults.root_category_id("expense", "Health")
+    beihilfe_fallback = decide(
+        beihilfe, EMPTY, usable=lambda cid: cid != defaults.PKV_SUBCATEGORY_ID
+    )
+    assert beihilfe_fallback is not None
+    assert beihilfe_fallback.effective_treatment == "refund"
+    assert beihilfe_fallback.category_id == health_root_id
+
+    # When both PKV and Health root are unavailable, stay unclassified (never Salary).
+    assert (
+        decide(
+            beihilfe,
+            EMPTY,
+            usable=lambda cid: cid not in (defaults.PKV_SUBCATEGORY_ID, health_root_id),
+        )
+        is None
+    )
+
+
+def test_apply_default_persists_pkv_expense_and_refund(
+    session: Session, synthetic_sources: dict[str, uuid.UUID]
+) -> None:
+    session.add(
+        m.Category(
+            id=defaults.PKV_SUBCATEGORY_ID,
+            name=defaults.PKV_SUBCATEGORY,
+            kind="expense",
+            parent_id=defaults.root_category_id("expense", "Health"),
+            sort_order=0,
+        )
+    )
+    session.flush()
+
+    expense_key = synthetic_sources["gls"]
+    set_facts(session, expense_key, counterparty="Synthetic Apotheke")
+    assert service.apply_default(session, expense_key, EMPTY)
+    expense_out = service.classification_out(
+        session, service.require(session, m.Classification, expense_key)
+    )
+    assert expense_out.treatment == "expense"
+    assert [a.category_id for a in expense_out.allocations] == [defaults.PKV_SUBCATEGORY_ID]
+
+    refund_key = another_movement(session, expense_key, label="Synthetic Landesamt")
+    refund_tx = session.get(m.SourceTransaction, refund_key)
+    assert refund_tx is not None
+    refund_tx.amount = Decimal("245.50")
+    set_facts(
+        session,
+        refund_key,
+        description="Beihilfe Erstattung",
+        bank_transaction_sub_code="SALA",
+    )
+    assert service.apply_default(session, refund_key, EMPTY)
+    refund_out = service.classification_out(
+        session, service.require(session, m.Classification, refund_key)
+    )
+    assert refund_out.treatment == "refund"
+    assert refund_out.allocations == [
+        s.Split(category_id=defaults.PKV_SUBCATEGORY_ID, amount=Decimal("245.50"))
+    ]

@@ -87,12 +87,15 @@ On migration downgrade, scoped rule history is retained under archived, unconfir
 
 [ADR-0060](../decisions/0060-default-first-household-categorization.md) gives every eligible bank movement a default before any human review.
 Eligible movements are GLS, Evangelische Bank and Lunar movements in EUR or DKK with a non-zero amount in exact cents.
-`penge.household.defaults` evaluates a versioned local cascade and uses the first source that yields exactly one usable seeded root category:
+`penge.household.defaults` evaluates a versioned local cascade and uses the first source that yields exactly one usable seeded category:
 
-1. `bank_code`: ISO 20022 bank transaction code tokens such as `SALA`, `INTR`, `DIVD`, `CHRG` or `TAXE`.
-2. `mcc`: ISO 18245 merchant category code ranges, for debits only.
-3. `reference`: an exact cleaned counterparty match in the active [public merchant reference](../connectors/merchant-reference.md) generation, mapped through a reviewed NSI category-path table, for debits only. A transaction description is considered only when it begins with a recognized card-payment marker; a known brand may be followed by up to three operator-name words only when a recognized legal-form suffix closes the label.
-4. `keyword`: sign-checked German and Danish words in the counterparty or remittance text.
+1. EUR PKV/Beihilfe refund keywords (`beihilfe` on EUR credits, and `debeka` on EUR credits carrying medical-reimbursement context without an income bank code) route to `Health / Private medical (PKV & Beihilfe)` with `treatment: refund` (falling back to the `Health` root, or staying unclassified if both are unavailable) before `bank_code` so payroll-tagged Beihilfe payouts (`SALA`) are not misclassified as salary.
+2. `bank_code`: ISO 20022 bank transaction code tokens such as `SALA`, `INTR`, `DIVD`, `CHRG` or `TAXE`.
+3. `mcc`: ISO 18245 merchant category code ranges, for debits only.
+4. `reference`: an exact cleaned counterparty match in the active [public merchant reference](../connectors/merchant-reference.md) generation, mapped through a reviewed NSI category-path table, for debits only. A transaction description is considered only when it begins with a recognized card-payment marker; a known brand may be followed by up to three operator-name words only when a recognized legal-form suffix closes the label.
+5. `keyword`: sign-checked German and Danish words in the counterparty or remittance text.
+
+When an EUR debit resolves to `Health` (via `mcc`, `reference`, or `keyword`) and the seeded `Health / Private medical (PKV & Beihilfe)` subcategory is active, the cascade routes it directly to that subcategory; DKK health debits remain on `Health`.
 
 The reference lookup tries the full merchant label before dropping store-location metadata; the operator-word limit excludes the final legal form.
 If either reference alias is ambiguous, or the two fields point to different categories, the cascade skips the reference source.

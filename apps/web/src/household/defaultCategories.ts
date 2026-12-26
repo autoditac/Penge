@@ -1,5 +1,5 @@
 /** Display names for the household categories seeded by the categorization
- * migration (`bae4c90085b4`).
+ * migrations (`bae4c90085b4` for roots, `c884a9b4adca` for subcategories).
  *
  * The server stores and returns the English seed names. In the German UI a
  * seeded category is shown under its German name as long as it still has its
@@ -15,8 +15,12 @@ type DefaultCategoryKey =
   | "expense.groceries"
   | "expense.dining"
   | "expense.transport"
+  | "expense.transportCar"
+  | "expense.transportTrainTransit"
+  | "expense.transportBike"
   | "expense.children"
   | "expense.health"
+  | "expense.healthPkvBeihilfe"
   | "expense.insurance"
   | "expense.shopping"
   | "expense.leisure"
@@ -35,7 +39,9 @@ export type DefaultHouseholdCategory = {
   readonly key: DefaultCategoryKey;
 };
 
-/** Seed ids are `uuid5(NAMESPACE_URL, "penge:household:{kind}:{name}")`. */
+/** Seed ids are `uuid5(NAMESPACE_URL, "penge:household:{kind}:{name}")` for roots
+ * and `uuid5(NAMESPACE_URL, "penge:household:{kind}:{parent}/{name}")` for subcategories.
+ */
 export const defaultHouseholdCategories: ReadonlyMap<string, DefaultHouseholdCategory> = new Map([
   [
     "ecfcd615-1a00-5083-9bb8-b30e3b714cf2",
@@ -54,12 +60,36 @@ export const defaultHouseholdCategories: ReadonlyMap<string, DefaultHouseholdCat
     { kind: "expense", englishName: "Transport", key: "expense.transport" },
   ],
   [
+    "03a22598-521d-5157-b823-e81a7c71b761",
+    { kind: "expense", englishName: "Car", key: "expense.transportCar" },
+  ],
+  [
+    "454bb13f-b49c-5694-9a34-6f41d7fbf7f7",
+    {
+      kind: "expense",
+      englishName: "Train & Transit",
+      key: "expense.transportTrainTransit",
+    },
+  ],
+  [
+    "21a549c7-dc60-5565-b3b6-33c98e8e8e3f",
+    { kind: "expense", englishName: "Bike", key: "expense.transportBike" },
+  ],
+  [
     "8e25a800-1a3e-52f2-b72d-fe5e89adb89d",
     { kind: "expense", englishName: "Children", key: "expense.children" },
   ],
   [
     "6932732b-0bd8-547b-9231-368aadf44849",
     { kind: "expense", englishName: "Health", key: "expense.health" },
+  ],
+  [
+    "28beabf8-7716-55b5-ac9e-1d144660e5fa",
+    {
+      kind: "expense",
+      englishName: "Private medical (PKV & Beihilfe)",
+      key: "expense.healthPkvBeihilfe",
+    },
   ],
   [
     "fa1f8603-5745-5336-90de-a3f60990c2a5",

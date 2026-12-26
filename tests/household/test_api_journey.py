@@ -4,13 +4,19 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterator
+from datetime import UTC, datetime
+from decimal import Decimal
 from typing import TYPE_CHECKING
 
 import pytest
 from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from penge.api.merchant_reference.store_models import ReferenceBase
+from penge.household import models as m
+from penge.household import schemas as s
+from penge.household import service
 from penge.household.models import Base, Category, Merchant
 from tests.household.fixtures import another_movement, legacy_rule
 from tests.household.test_api import household_client  # noqa: F401
@@ -24,7 +30,6 @@ from tests.household.test_service import (
 if TYPE_CHECKING:
     from fastapi.testclient import TestClient
     from sqlalchemy.engine import Engine
-    from sqlalchemy.orm import Session
 
 
 @pytest.fixture
@@ -281,3 +286,100 @@ def test_rule_preview_requires_approval_and_preserves_manual_override(
     assert classified.json()["classification"]["allocations"] == [
         {"category_id": category_id, "amount": "-12.3400"}
     ]
+
+
+def test_paypal_bidirectional_suggestions_and_search_before_pagination(
+    household_client: TestClient,  # noqa: F811
+    engine: Engine,
+    synthetic_sources: dict[str, uuid.UUID],
+) -> None:
+    gls_key = synthetic_sources["gls"]
+    ebank_key = synthetic_sources["ebank"]
+    with Session(engine) as session, session.begin():
+        gls_tx = session.get(m.SourceTransaction, gls_key)
+        ebank_tx = session.get(m.SourceTransaction, ebank_key)
+        assert gls_tx is not None and ebank_tx is not None
+        # Push the PayPal bank movement behind a newer row to verify pre-pagination search.
+        gls_tx.counterparty = "PayPal Europe S.a.r.l. et Cie S.C.A"
+        gls_tx.description = "1055282765843/PP.6260.PP/., Ihr Einkauf bei"
+        gls_tx.amount = Decimal("-19.95")
+        gls_tx.ts = datetime(2026, 12, 18, 10, tzinfo=UTC)
+        ebank_tx.ts = datetime(2026, 12, 20, 10, tzinfo=UTC)
+        detail = service.upsert_payment_detail(
+            session,
+            s.PaymentDetailWrite(
+                provider="paypal",
+                source_account_id="DE:synthetic-paypal",
+                external_id="pp-ext-1",
+                ts=datetime(2026, 12, 16, tzinfo=UTC),
+                amount=Decimal("-19.95"),
+                currency="EUR",
+                merchant_name="Example Bookshop",
+                reference=None,
+                event_kind="unknown",
+            ),
+        )
+        detail_id = detail.id
+        detail_revision = detail.revision
+
+    # Searching by PayPal merchant name finds the older bank row before limit=1 pagination.
+    found = household_client.get(
+        "/household/transactions", params={"search": "Bookshop", "limit": 1}
+    )
+    assert found.status_code == 200, found.text
+    rows = found.json()
+    assert len(rows) == 1
+    assert rows[0]["transaction_id"] == str(gls_key)
+    assert rows[0]["suggested_payment_detail"]["merchant_name"] == "Example Bookshop"
+
+    # A second eligible PayPal debit with the same amount/window breaks 1:1 uniqueness.
+    with Session(engine) as session, session.begin():
+        gls_tx = session.get(m.SourceTransaction, gls_key)
+        assert gls_tx is not None
+        second_tx = m.SourceTransaction(
+            id=uuid.uuid4(),
+            account_id=gls_tx.account_id,
+            ts=datetime(2026, 12, 19, 10, tzinfo=UTC),
+            amount=Decimal("-19.95"),
+            kind="debit",
+            counterparty="PayPal Europe S.a.r.l. et Cie S.C.A",
+            description="Second purchase",
+        )
+        session.add(second_tx)
+        second_key = second_tx.id
+
+    ambiguous_first = household_client.get(f"/household/transactions/{gls_key}")
+    ambiguous_second = household_client.get(f"/household/transactions/{second_key}")
+    assert ambiguous_first.json()["suggested_payment_detail"] is None
+    assert ambiguous_second.json()["suggested_payment_detail"] is None
+    assert (
+        household_client.get("/household/transactions", params={"search": "Bookshop"}).json() == []
+    )
+
+    # Explicitly approving the link makes the bank row searchable by linked PayPal merchant.
+    category_id = household_client.post(
+        "/household/categories",
+        json={"expected_revision": 0, "name": "Books", "kind": "expense"},
+    ).json()["id"]
+    approved = household_client.patch(
+        f"/household/transactions/{gls_key}/classification",
+        json={
+            "expected_revision": 0,
+            "treatment": "expense",
+            "allocations": [{"category_id": category_id, "amount": "-19.95"}],
+            "detail_links": [
+                {
+                    "detail_id": str(detail_id),
+                    "detail_revision": detail_revision,
+                    "bank_amount": "-19.95",
+                }
+            ],
+            "explanation": "Approved PayPal bookshop purchase",
+        },
+    )
+    assert approved.status_code == 200, approved.text
+    linked_search = household_client.get(
+        "/household/transactions", params={"search": "Bookshop", "limit": 1}
+    )
+    assert linked_search.status_code == 200, linked_search.text
+    assert [row["transaction_id"] for row in linked_search.json()] == [str(gls_key)]

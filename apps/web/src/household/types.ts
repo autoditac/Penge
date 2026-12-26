@@ -51,6 +51,13 @@ export type ReviewTransaction = {
   readonly reviewState: "unclassified" | "needs_review" | "classified";
   readonly assignmentReason: string | null;
   readonly manuallyAssigned: boolean;
+  readonly paypalDetail?:
+    | {
+        readonly status: "approved" | "review" | "suggested";
+        readonly label: string;
+      }
+    | null
+    | undefined;
 };
 
 export type TransactionSplitDraft = {

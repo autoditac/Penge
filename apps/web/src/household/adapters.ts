@@ -23,6 +23,7 @@ import type {
   VendorReferenceSearchResult,
 } from "./types";
 import { flattenHouseholdCategories } from "./categories";
+import { splitsMatchTransaction } from "./splits";
 
 type MutableCategory = {
   readonly row: HouseholdCategoryResponse;
@@ -191,10 +192,87 @@ export function mapHouseholdRules(
   }));
 }
 
+function normalizedCents(amount: string): bigint | null {
+  const trimmed = amount.trim();
+  const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(trimmed);
+  if (match === null) {
+    return null;
+  }
+  const sign = match[1] === "-" ? -1n : 1n;
+  const whole = BigInt(match[2] ?? "0");
+  const fracRaw = match[3] ?? "";
+  if (fracRaw.length > 2 && /[^0]/.test(fracRaw.slice(2))) {
+    return null;
+  }
+  const cents = BigInt(fracRaw.slice(0, 2).padEnd(2, "0"));
+  return sign * (whole * 100n + cents);
+}
+
+function isoDateDays(isoDate: string): number | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.slice(0, 10));
+  if (match === null) {
+    return null;
+  }
+  return Math.floor(
+    Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])) / 86_400_000,
+  );
+}
+
+export function isPayPalProcessorLabel(
+  counterparty: string | null,
+  description: string | null,
+): boolean {
+  const text = `${counterparty ?? ""} ${description ?? ""}`.toLocaleLowerCase();
+  return text.includes("paypal");
+}
+
+export function isMatchingPayPalCandidate(
+  bank: {
+    readonly date: string;
+    readonly amount: string;
+    readonly currency: string;
+  },
+  detail: {
+    readonly originalDate: string;
+    readonly originalAmount: string;
+    readonly originalCurrency: string;
+    readonly eventKind: string;
+  },
+): boolean {
+  if (detail.eventKind === "funding") {
+    return false;
+  }
+  if (detail.originalCurrency.toUpperCase() !== bank.currency.toUpperCase()) {
+    return false;
+  }
+  const bankCents = normalizedCents(bank.amount);
+  const detailCents = normalizedCents(detail.originalAmount);
+  if (bankCents === null || detailCents === null || bankCents !== detailCents) {
+    return false;
+  }
+  const bankDay = isoDateDays(bank.date);
+  const detailDay = isoDateDays(detail.originalDate);
+  if (bankDay === null || detailDay === null) {
+    return false;
+  }
+  const deltaDays = bankDay - detailDay;
+  return deltaDays >= -1 && deltaDays <= 5;
+}
+
+function paymentDetailLabel(payment: HouseholdPaymentDetailResponse): string | null {
+  const merchant = payment.merchant_name?.trim() ?? "";
+  if (merchant !== "") {
+    return merchant;
+  }
+  const reference = payment.reference?.trim() ?? "";
+  return reference !== "" ? reference : null;
+}
+
 export function mapReviewTransaction(
   row: HouseholdTransactionResponse,
   merchants: readonly HouseholdMerchant[],
   categories: readonly HouseholdCategory[],
+  paymentDetails: readonly HouseholdPaymentDetailResponse[] = [],
 ): ReviewTransaction {
   const classification = row.classification;
   const merchant = merchants.find(({ id }) => id === classification?.merchant_id);
@@ -223,9 +301,55 @@ export function mapReviewTransaction(
   const categoryId = allocations.length === 1 ? (allocations[0]?.category_id ?? null) : null;
   const treatment = classification?.treatment ?? "unclassified";
   const linkKinds = [...new Set((classification?.links ?? []).map((link) => link.kind))];
+  const date = row.ts.slice(0, 10);
+
+  let paypalDetail: ReviewTransaction["paypalDetail"] = null;
+  const detailLinks = classification?.detail_links ?? [];
+  if (detailLinks.length > 0 && paymentDetails.length > 0) {
+    const byId = new Map(paymentDetails.map((detail) => [detail.id, detail]));
+    const resolved = detailLinks.map((link) => ({
+      link,
+      detail: byId.get(link.detail_id),
+    }));
+    const labels = resolved
+      .filter(
+        (
+          entry,
+        ): entry is {
+          readonly link: (typeof detailLinks)[number];
+          readonly detail: HouseholdPaymentDetailResponse;
+        } => entry.detail !== undefined,
+      )
+      .map(
+        ({ detail }) => paymentDetailLabel(detail) ?? i18n.t("household:payments.detailFallback"),
+      );
+    if (labels.length > 0) {
+      const allResolvedAndCurrent =
+        classification !== null &&
+        !classification.source_changed &&
+        !classification.detail_changed &&
+        resolved.every(
+          ({ link, detail }) => detail !== undefined && link.detail_revision === detail.revision,
+        ) &&
+        splitsMatchTransaction(
+          row.amount,
+          detailLinks.map((link) => link.bank_amount),
+        );
+      paypalDetail = {
+        status: allResolvedAndCurrent ? "approved" : "review",
+        label: [...new Set(labels)].join(" · "),
+      };
+    }
+  } else if (row.suggested_payment_detail !== null && row.suggested_payment_detail !== undefined) {
+    const label = paymentDetailLabel(row.suggested_payment_detail);
+    if (label !== null) {
+      paypalDetail = { status: "suggested", label };
+    }
+  }
+
   return {
     id: row.transaction_id,
-    date: row.ts.slice(0, 10),
+    date,
     description: row.description ?? row.counterparty ?? i18n.t("household:bankTransaction"),
     merchant: merchant?.name ?? row.counterparty,
     amount: row.amount,
@@ -243,6 +367,7 @@ export function mapReviewTransaction(
           : "classified",
     assignmentReason: classification?.explanation ?? null,
     manuallyAssigned: classification?.provenance === "manual",
+    paypalDetail,
   };
 }
 

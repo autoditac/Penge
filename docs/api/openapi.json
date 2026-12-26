@@ -5933,6 +5933,16 @@
             "title": "Reporting Role",
             "type": "string"
           },
+          "suggested_payment_detail": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PaymentDetailOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "transaction_id": {
             "format": "uuid",
             "title": "Transaction Id",

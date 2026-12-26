@@ -133,7 +133,12 @@ export function TransactionReviewList({
       const matchesState = reviewState === "all" || transaction.reviewState === reviewState;
       const matchesSearch =
         query === "" ||
-        [transaction.description, transaction.merchant ?? "", transaction.categoryLabel ?? ""]
+        [
+          transaction.description,
+          transaction.merchant ?? "",
+          transaction.categoryLabel ?? "",
+          transaction.paypalDetail?.label ?? "",
+        ]
           .join(" ")
           .toLocaleLowerCase()
           .includes(query);
@@ -418,6 +423,33 @@ export function TransactionReviewList({
                           <Typography component="span" sx={{ display: "block", fontWeight: 600 }}>
                             {transaction.merchant ?? transaction.description}
                           </Typography>
+                          {transaction.paypalDetail !== null &&
+                          transaction.paypalDetail !== undefined ? (
+                            <Typography
+                              component="span"
+                              variant="caption"
+                              color={
+                                transaction.paypalDetail.status === "approved"
+                                  ? "primary.main"
+                                  : transaction.paypalDetail.status === "review"
+                                    ? "warning.main"
+                                    : "info.main"
+                              }
+                              sx={{ display: "block", fontWeight: 600 }}
+                            >
+                              {transaction.paypalDetail.status === "approved"
+                                ? t("payments.inlineApproved", {
+                                    label: transaction.paypalDetail.label,
+                                  })
+                                : transaction.paypalDetail.status === "review"
+                                  ? t("payments.inlineReview", {
+                                      label: transaction.paypalDetail.label,
+                                    })
+                                  : t("payments.inlineSuggested", {
+                                      label: transaction.paypalDetail.label,
+                                    })}
+                            </Typography>
+                          ) : null}
                           {transaction.merchant !== null ? (
                             <Typography component="span" color="text.secondary" variant="caption">
                               {transaction.description}

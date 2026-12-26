@@ -208,8 +208,19 @@ def test_processor_label_is_not_reported_as_merchant() -> None:
     assert detail["merchant_name"] is None
 
 
-def test_counterparty_name_without_merchant_category_is_not_guessed_as_merchant() -> None:
+def test_counterparty_name_is_retained_without_merchant_category_code() -> None:
     detail = _map(_transaction(merchant_category_code=None))
+
+    assert detail["merchant_name"] == "Example Cafe"
+
+
+def test_email_counterparty_name_is_not_retained_as_merchant() -> None:
+    detail = _map(
+        _transaction(
+            merchant_category_code=None,
+            creditor=PartyIdentification(name="person@example.invalid"),
+        )
+    )
 
     assert detail["merchant_name"] is None
 

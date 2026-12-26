@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from functools import cache
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from penge.household import defaults
@@ -1009,6 +1009,97 @@ def upsert_payment_detail(session: Session, body: s.PaymentDetailWrite) -> m.Pay
     detail.last_seen_at = m.now()
     session.flush()
     return detail
+
+
+_PAYPAL_SETTLEMENT_LAG_MIN_DAYS = -1
+_PAYPAL_SETTLEMENT_LAG_MAX_DAYS = 5
+
+
+def _exact_cents(amount: Decimal) -> Decimal | None:
+    quantized = amount.quantize(Decimal("0.01"))
+    return quantized if amount == quantized else None
+
+
+def _detail_has_label(detail: m.PaymentDetail) -> bool:
+    return bool((detail.merchant_name or "").strip() or (detail.reference or "").strip())
+
+
+def unique_paypal_suggestions(session: Session) -> dict[uuid.UUID, m.PaymentDetail]:
+    """Return bidirectionally unique 1:1 PayPal suggestions across all eligible bank movements.
+
+    A suggestion is emitted only when:
+    - the bank movement is an unlinked bank transaction mentioning PayPal in its counterparty
+      or description;
+    - the PayPal detail is unmatched, non-funding, carries a non-empty merchant or reference,
+      and matches exact currency, exact cents, and settlement lag in ``[-1, +5]`` days;
+    - the bank movement matches exactly one such PayPal detail AND that PayPal detail matches
+      exactly one eligible bank movement across the entire table.
+    """
+    unmatched = list(
+        session.scalars(
+            select(m.PaymentDetail).where(
+                m.PaymentDetail.provider == "paypal",
+                m.PaymentDetail.event_kind != "funding",
+                ~m.PaymentDetail.id.in_(select(m.DetailLink.detail_id)),
+            )
+        )
+    )
+    details_by_key: dict[tuple[str, Decimal], list[m.PaymentDetail]] = {}
+    currencies: set[str] = set()
+    for detail in unmatched:
+        if not _detail_has_label(detail):
+            continue
+        cents = _exact_cents(detail.amount)
+        if cents is None:
+            continue
+        currency = detail.currency.upper()
+        currencies.add(currency)
+        details_by_key.setdefault((currency, cents), []).append(detail)
+    if not details_by_key:
+        return {}
+
+    bank_rows = session.execute(
+        select(
+            m.SourceTransaction.id,
+            m.SourceTransaction.ts,
+            m.SourceTransaction.amount,
+            m.Account.currency,
+        )
+        .join(m.Account, m.SourceTransaction.account_id == m.Account.id)
+        .where(
+            m.Account.provider.in_(BANK_PROVIDERS),
+            m.Account.currency.in_(currencies),
+            ~m.SourceTransaction.id.in_(select(m.DetailLink.transaction_id)),
+            or_(
+                func.lower(func.coalesce(m.SourceTransaction.counterparty, "")).contains("paypal"),
+                func.lower(func.coalesce(m.SourceTransaction.description, "")).contains("paypal"),
+            ),
+        )
+    ).all()
+
+    edges: list[tuple[uuid.UUID, m.PaymentDetail]] = []
+    txn_counts: dict[uuid.UUID, int] = {}
+    detail_counts: dict[uuid.UUID, int] = {}
+    for txn_id, txn_ts, txn_amount, txn_currency in bank_rows:
+        cents = _exact_cents(txn_amount)
+        if cents is None:
+            continue
+        bucket = details_by_key.get((txn_currency.upper(), cents))
+        if not bucket:
+            continue
+        txn_day = txn_ts.date()
+        for detail in bucket:
+            delta_days = (txn_day - detail.ts.date()).days
+            if _PAYPAL_SETTLEMENT_LAG_MIN_DAYS <= delta_days <= _PAYPAL_SETTLEMENT_LAG_MAX_DAYS:
+                edges.append((txn_id, detail))
+                txn_counts[txn_id] = txn_counts.get(txn_id, 0) + 1
+                detail_counts[detail.id] = detail_counts.get(detail.id, 0) + 1
+
+    return {
+        txn_id: detail
+        for txn_id, detail in edges
+        if txn_counts[txn_id] == 1 and detail_counts[detail.id] == 1
+    }
 
 
 def default_signals(

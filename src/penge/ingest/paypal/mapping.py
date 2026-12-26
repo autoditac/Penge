@@ -76,7 +76,7 @@ def _source_account_id(account: AccountResource) -> str:
 
 
 def _counterparty_name(transaction: Transaction) -> str | None:
-    if transaction.credit_debit_indicator != "DBIT" or transaction.merchant_category_code is None:
+    if transaction.credit_debit_indicator != "DBIT":
         return None
     party = transaction.creditor
     name = party.name.strip() if party is not None and party.name is not None else ""

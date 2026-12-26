@@ -35,6 +35,7 @@ import { CategoryPicker } from "./CategoryPicker";
 import { SplitEditor } from "./SplitEditor";
 import { Pill } from "../primitives";
 import { normalizeDecimalInput, splitsMatchTransaction } from "../../household/splits";
+import { isMatchingPayPalCandidate, isPayPalProcessorLabel } from "../../household/adapters";
 import { LineIcon } from "../LineIcon";
 
 const treatmentOptions: readonly HouseholdTreatment[] = [
@@ -194,6 +195,11 @@ export function TransactionDetailPanel({
             .join("|")}
           details={detail.paymentDetails}
           unmatchedDetails={unmatchedPaymentDetails}
+          isPayPalEligible={isPayPalProcessorLabel(
+            detail.sourceCounterparty,
+            detail.transaction.description,
+          )}
+          bankDate={detail.transaction.date}
           bankCurrency={detail.transaction.currency}
           bankAmount={detail.transaction.amount}
           onApprove={onApprovePaymentDetails}
@@ -510,6 +516,8 @@ function ClassificationControls({
 function PaymentDetails({
   details,
   unmatchedDetails,
+  isPayPalEligible,
+  bankDate,
   bankCurrency,
   bankAmount,
   onApprove,
@@ -517,6 +525,8 @@ function PaymentDetails({
 }: {
   readonly details: HouseholdTransactionDetail["paymentDetails"];
   readonly unmatchedDetails: readonly UnmatchedHouseholdPaymentDetail[];
+  readonly isPayPalEligible: boolean;
+  readonly bankDate: string;
   readonly bankCurrency: string;
   readonly bankAmount: string;
   readonly onApprove: TransactionDetailPanelProps["onApprovePaymentDetails"];
@@ -525,6 +535,22 @@ function PaymentDetails({
   const { t } = useTranslation("household");
   const eventKindLabel = (kind: string): string =>
     isPaymentEventKind(kind) ? t(`enums.eventKind.${kind}`) : kind;
+  const likelyMatchIds = new Set(
+    isPayPalEligible
+      ? unmatchedDetails
+          .filter((payment) =>
+            isMatchingPayPalCandidate(
+              { date: bankDate, amount: bankAmount, currency: bankCurrency },
+              payment,
+            ),
+          )
+          .map((payment) => payment.id)
+      : [],
+  );
+  const orderedUnmatchedDetails = [
+    ...unmatchedDetails.filter((payment) => likelyMatchIds.has(payment.id)),
+    ...unmatchedDetails.filter((payment) => !likelyMatchIds.has(payment.id)),
+  ];
   const [selectedAmounts, setSelectedAmounts] = useState<Readonly<Record<string, string>>>(() =>
     Object.fromEntries(details.map((payment) => [payment.id, payment.bankAmount])),
   );
@@ -551,7 +577,9 @@ function PaymentDetails({
     setSelectedAmounts((current) => {
       const next: Record<string, string> = { ...current };
       if (checked) {
-        next[payment.id] = "";
+        const prefill =
+          likelyMatchIds.has(payment.id) && Object.keys(current).length === 0 ? bankAmount : "";
+        next[payment.id] = prefill;
       } else {
         delete next[payment.id];
       }
@@ -661,7 +689,7 @@ function PaymentDetails({
               </Typography>
             </Box>
             <Stack spacing={1}>
-              {unmatchedDetails.map((payment) => (
+              {orderedUnmatchedDetails.map((payment) => (
                 <Stack
                   key={payment.id}
                   direction={{ xs: "column", sm: "row" }}
@@ -685,9 +713,14 @@ function PaymentDetails({
                     }
                     label={
                       <Box>
-                        <Typography component="span" sx={{ display: "block", fontWeight: 600 }}>
-                          {payment.merchant ?? payment.reference ?? t("payments.detailFallback")}
-                        </Typography>
+                        <Stack direction="row" spacing={0.75} sx={{ alignItems: "center" }}>
+                          <Typography component="span" sx={{ fontWeight: 600 }}>
+                            {payment.merchant ?? payment.reference ?? t("payments.detailFallback")}
+                          </Typography>
+                          {likelyMatchIds.has(payment.id) ? (
+                            <Chip label={t("payments.likelyMatchChip")} color="info" size="small" />
+                          ) : null}
+                        </Stack>
                         <Typography component="span" color="text.secondary" variant="caption">
                           {t("payments.caption", {
                             kind: eventKindLabel(payment.eventKind),

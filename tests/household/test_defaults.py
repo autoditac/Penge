@@ -626,6 +626,48 @@ def test_eur_pkv_and_beihilfe_credits_classify_as_refunds_before_sala() -> None:
     assert premium_decision.effective_treatment == "expense"
     assert premium_decision.category == "Insurance"
 
+    # Non-medical Debeka credits (salary or Bausparkasse interest) stay income.
+    debeka_salary = credit(
+        currency="EUR",
+        bank_transaction_sub_code="SALA",
+        counterparty="Debeka Krankenversicherungsverein",
+        description="Gehalt 07/2026",
+    )
+    debeka_salary_decision = decide(debeka_salary, EMPTY)
+    assert debeka_salary_decision is not None
+    assert debeka_salary_decision.effective_treatment == "income"
+    assert debeka_salary_decision.category == "Salary"
+
+    debeka_interest = credit(
+        currency="EUR",
+        bank_transaction_sub_code="INTR",
+        counterparty="Debeka Bausparkasse",
+        description="Zinsgutschrift 2026",
+    )
+    debeka_interest_decision = decide(debeka_interest, EMPTY)
+    assert debeka_interest_decision is not None
+    assert debeka_interest_decision.effective_treatment == "income"
+    assert debeka_interest_decision.category == "Interest/Dividends"
+
+    # When PKV is archived, Beihilfe tagged SALA falls back to Health refund (never Salary).
+    health_root_id = defaults.root_category_id("expense", "Health")
+    beihilfe_fallback = decide(
+        beihilfe, EMPTY, usable=lambda cid: cid != defaults.PKV_SUBCATEGORY_ID
+    )
+    assert beihilfe_fallback is not None
+    assert beihilfe_fallback.effective_treatment == "refund"
+    assert beihilfe_fallback.category_id == health_root_id
+
+    # When both PKV and Health root are unavailable, stay unclassified (never Salary).
+    assert (
+        decide(
+            beihilfe,
+            EMPTY,
+            usable=lambda cid: cid not in (defaults.PKV_SUBCATEGORY_ID, health_root_id),
+        )
+        is None
+    )
+
 
 def test_apply_default_persists_pkv_expense_and_refund(
     session: Session, synthetic_sources: dict[str, uuid.UUID]

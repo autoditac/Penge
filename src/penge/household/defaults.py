@@ -478,9 +478,11 @@ _KEYWORDS: tuple[tuple[CategoryKind, str, _Mode, str], ...] = (
 )
 
 
-_DE_REIMBURSEMENT_KEYWORDS: tuple[tuple[str, _Mode], ...] = (
-    ("beihilfe", "contains"),
-    ("debeka", "contains"),
+_DE_REIMBURSEMENT_CONTEXT_KEYWORDS: tuple[tuple[str, _Mode], ...] = (
+    ("kranken", "contains"),
+    ("erstatt", "contains"),
+    ("leistung", "contains"),
+    ("pkv", "exact"),
 )
 
 
@@ -503,30 +505,54 @@ def _keyword_candidates(signals: Signals, kind: CategoryKind) -> dict[str, str]:
     return found
 
 
-def _de_medical_reimbursement(
-    signals: Signals, usable: Callable[[uuid.UUID], bool]
-) -> DefaultDecision | None:
-    """Route EUR PKV/Beihilfe credit payouts to Health/PKV as refunds.
+def _de_medical_reimbursement_evidence(signals: Signals) -> str | None:
+    """Detect EUR PKV/Beihilfe credit payouts independently of target availability.
 
     German public-sector payroll agencies often tag Beihilfe payouts with ISO
-    bank code ``SALA``, so explicit reimbursement keywords are evaluated before
-    ``bank_code`` for EUR credits.
+    bank code ``SALA``, so explicit ``beihilfe`` tokens override bank codes.
+    ``debeka`` credits require medical-reimbursement context and must not carry
+    an income bank code (``SALA``/``INTR``/``DIVD``) so non-medical salary or
+    Bausparkasse interest payouts stay income.
     """
     if signals.amount <= 0 or signals.currency != "EUR" or signals.processor_only:
         return None
-    if not usable(PKV_SUBCATEGORY_ID):
-        return None
     tokens = clean_label(f"{signals.counterparty or ''} {signals.description or ''}").split()
-    for keyword, mode in _DE_REIMBURSEMENT_KEYWORDS:
-        if any(_match_token(token, keyword, mode) for token in tokens):
-            return DefaultDecision(
-                kind="expense",
-                category=PKV_SUBCATEGORY,
-                source="keyword",
-                evidence=f"keyword '{keyword}' (reimbursement)",
-                parent_category=PKV_PARENT_CATEGORY,
-                treatment="refund",
-            )
+    if any(_match_token(token, "beihilfe", "contains") for token in tokens):
+        return "keyword 'beihilfe' (reimbursement)"
+    if (
+        not _bank_code_candidates(signals, "income")
+        and any(_match_token(token, "debeka", "contains") for token in tokens)
+        and any(
+            _match_token(token, ctx, mode)
+            for ctx, mode in _DE_REIMBURSEMENT_CONTEXT_KEYWORDS
+            for token in tokens
+        )
+    ):
+        return "keyword 'debeka' (medical reimbursement)"
+    return None
+
+
+def _resolve_de_medical_reimbursement(
+    evidence: str, usable: Callable[[uuid.UUID], bool]
+) -> DefaultDecision | None:
+    """Resolve a recognized DE medical refund to PKV, Health root, or unclassified."""
+    if usable(PKV_SUBCATEGORY_ID):
+        return DefaultDecision(
+            kind="expense",
+            category=PKV_SUBCATEGORY,
+            source="keyword",
+            evidence=evidence,
+            parent_category=PKV_PARENT_CATEGORY,
+            treatment="refund",
+        )
+    if usable(root_category_id("expense", PKV_PARENT_CATEGORY)):
+        return DefaultDecision(
+            kind="expense",
+            category=PKV_PARENT_CATEGORY,
+            source="keyword",
+            evidence=evidence,
+            treatment="refund",
+        )
     return None
 
 
@@ -543,9 +569,9 @@ def decide(
     """Return the first unambiguous usable default, or ``None`` (unclassified)."""
     if signals.amount == 0:
         return None
-    reimbursement = _de_medical_reimbursement(signals, usable)
-    if reimbursement is not None:
-        return reimbursement
+    reimbursement_evidence = _de_medical_reimbursement_evidence(signals)
+    if reimbursement_evidence is not None:
+        return _resolve_de_medical_reimbursement(reimbursement_evidence, usable)
     kind: CategoryKind = "expense" if signals.amount < 0 else "income"
     debit = kind == "expense"
     merchant = debit and not signals.processor_only

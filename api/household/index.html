@@ -4525,13 +4525,15 @@ On migration downgrade, scoped rule history is retained under archived, unconfir
 <h2 id="default-categories">Default categories<a class="headerlink" href="#default-categories" title="Permanent link">&para;</a></h2>
 <p><a href="../../decisions/0060-default-first-household-categorization/">ADR-0060</a> gives every eligible bank movement a default before any human review.
 Eligible movements are GLS, Evangelische Bank and Lunar movements in EUR or DKK with a non-zero amount in exact cents.
-<code>penge.household.defaults</code> evaluates a versioned local cascade and uses the first source that yields exactly one usable seeded root category:</p>
+<code>penge.household.defaults</code> evaluates a versioned local cascade and uses the first source that yields exactly one usable seeded category:</p>
 <ol>
+<li>EUR PKV/Beihilfe refund keywords (<code>beihilfe</code> on EUR credits, and <code>debeka</code> on EUR credits carrying medical-reimbursement context without an income bank code) route to <code>Health / Private medical (PKV &amp; Beihilfe)</code> with <code>treatment: refund</code> (falling back to the <code>Health</code> root, or staying unclassified if both are unavailable) before <code>bank_code</code> so payroll-tagged Beihilfe payouts (<code>SALA</code>) are not misclassified as salary.</li>
 <li><code>bank_code</code>: ISO 20022 bank transaction code tokens such as <code>SALA</code>, <code>INTR</code>, <code>DIVD</code>, <code>CHRG</code> or <code>TAXE</code>.</li>
 <li><code>mcc</code>: ISO 18245 merchant category code ranges, for debits only.</li>
 <li><code>reference</code>: an exact cleaned counterparty match in the active <a href="../../connectors/merchant-reference/">public merchant reference</a> generation, mapped through a reviewed NSI category-path table, for debits only. A transaction description is considered only when it begins with a recognized card-payment marker; a known brand may be followed by up to three operator-name words only when a recognized legal-form suffix closes the label.</li>
 <li><code>keyword</code>: sign-checked German and Danish words in the counterparty or remittance text.</li>
 </ol>
+<p>When an EUR debit resolves to <code>Health</code> (via <code>mcc</code>, <code>reference</code>, or <code>keyword</code>) and the seeded <code>Health / Private medical (PKV &amp; Beihilfe)</code> subcategory is active, the cascade routes it directly to that subcategory; DKK health debits remain on <code>Health</code>.</p>
 <p>The reference lookup tries the full merchant label before dropping store-location metadata; the operator-word limit excludes the final legal form.
 If either reference alias is ambiguous, or the two fields point to different categories, the cascade skips the reference source.
 Missing or archived categories and processor-only PayPal labels for merchant sources still fall through.

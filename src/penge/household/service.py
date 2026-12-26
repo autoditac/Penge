@@ -1011,7 +1011,9 @@ def upsert_payment_detail(session: Session, body: s.PaymentDetailWrite) -> m.Pay
     return detail
 
 
-def default_signals(transaction: m.SourceTransaction) -> defaults.Signals:
+def default_signals(
+    transaction: m.SourceTransaction, account: m.Account | None = None
+) -> defaults.Signals:
     """Local source facts the default cascade may read."""
     return defaults.Signals(
         amount=transaction.amount,
@@ -1021,13 +1023,14 @@ def default_signals(transaction: m.SourceTransaction) -> defaults.Signals:
         bank_transaction_code=transaction.bank_transaction_code,
         bank_transaction_sub_code=transaction.bank_transaction_sub_code,
         processor_only=processor_only_label(transaction.counterparty or ""),
+        currency=account.currency if account is not None else None,
     )
 
 
 def decide_default(
     session: Session, key: uuid.UUID, reference: defaults.ReferenceIndex
 ) -> defaults.DefaultDecision | None:
-    """Default for one eligible bank movement; usable root categories only."""
+    """Default for one eligible bank movement; usable seeded categories only."""
     transaction, account = source(session, key)
     if (
         account.provider not in BANK_PROVIDERS
@@ -1041,7 +1044,7 @@ def decide_default(
         category = session.get(m.Category, category_id)
         return category is not None and not category.archived
 
-    return defaults.decide(default_signals(transaction), reference, usable)
+    return defaults.decide(default_signals(transaction, account), reference, usable)
 
 
 def _default_is_current(
@@ -1051,7 +1054,7 @@ def _default_is_current(
     transaction, _ = source(session, record.transaction_id)
     return (
         out.review_state == "classified"
-        and out.treatment == decision.kind
+        and out.treatment == decision.effective_treatment
         and out.default_source == decision.source
         and out.explanation == decision.explanation
         and not out.links
@@ -1117,7 +1120,7 @@ def apply_default(
         key,
         s.ClassificationWrite(
             expected_revision=record.revision if record else 0,
-            treatment=decision.kind,
+            treatment=decision.effective_treatment,
             allocations=[s.Split(category_id=decision.category_id, amount=transaction.amount)],
             explanation=decision.explanation,
         ),

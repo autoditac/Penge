@@ -23,6 +23,7 @@ import type {
   VendorReferenceSearchResult,
 } from "./types";
 import { flattenHouseholdCategories } from "./categories";
+import { splitsMatchTransaction } from "./splits";
 
 type MutableCategory = {
   readonly row: HouseholdCategoryResponse;
@@ -272,7 +273,6 @@ export function mapReviewTransaction(
   merchants: readonly HouseholdMerchant[],
   categories: readonly HouseholdCategory[],
   paymentDetails: readonly HouseholdPaymentDetailResponse[] = [],
-  unmatchedPaymentDetails: readonly HouseholdPaymentDetailResponse[] = [],
 ): ReviewTransaction {
   const classification = row.classification;
   const merchant = merchants.find(({ id }) => id === classification?.merchant_id);
@@ -307,33 +307,43 @@ export function mapReviewTransaction(
   const detailLinks = classification?.detail_links ?? [];
   if (detailLinks.length > 0 && paymentDetails.length > 0) {
     const byId = new Map(paymentDetails.map((detail) => [detail.id, detail]));
-    const labels = detailLinks
-      .map((link) => byId.get(link.detail_id))
-      .filter((detail): detail is HouseholdPaymentDetailResponse => detail !== undefined)
-      .map((detail) => paymentDetailLabel(detail) ?? i18n.t("household:payments.detailFallback"));
+    const resolved = detailLinks.map((link) => ({
+      link,
+      detail: byId.get(link.detail_id),
+    }));
+    const labels = resolved
+      .filter(
+        (
+          entry,
+        ): entry is {
+          readonly link: (typeof detailLinks)[number];
+          readonly detail: HouseholdPaymentDetailResponse;
+        } => entry.detail !== undefined,
+      )
+      .map(
+        ({ detail }) => paymentDetailLabel(detail) ?? i18n.t("household:payments.detailFallback"),
+      );
     if (labels.length > 0) {
-      paypalDetail = { status: "approved", label: [...new Set(labels)].join(" · ") };
+      const allResolvedAndCurrent =
+        classification !== null &&
+        !classification.source_changed &&
+        !classification.detail_changed &&
+        resolved.every(
+          ({ link, detail }) => detail !== undefined && link.detail_revision === detail.revision,
+        ) &&
+        splitsMatchTransaction(
+          row.amount,
+          detailLinks.map((link) => link.bank_amount),
+        );
+      paypalDetail = {
+        status: allResolvedAndCurrent ? "approved" : "review",
+        label: [...new Set(labels)].join(" · "),
+      };
     }
-  } else if (
-    unmatchedPaymentDetails.length > 0 &&
-    isPayPalProcessorLabel(row.counterparty, row.description)
-  ) {
-    const candidates = unmatchedPaymentDetails.filter((detail) =>
-      isMatchingPayPalCandidate(
-        { date, amount: row.amount, currency: row.currency },
-        {
-          originalDate: detail.ts.slice(0, 10),
-          originalAmount: detail.amount,
-          originalCurrency: detail.currency,
-          eventKind: detail.event_kind,
-        },
-      ),
-    );
-    if (candidates.length === 1 && candidates[0] !== undefined) {
-      const label = paymentDetailLabel(candidates[0]);
-      if (label !== null) {
-        paypalDetail = { status: "suggested", label };
-      }
+  } else if (row.suggested_payment_detail !== null && row.suggested_payment_detail !== undefined) {
+    const label = paymentDetailLabel(row.suggested_payment_detail);
+    if (label !== null) {
+      paypalDetail = { status: "suggested", label };
     }
   }
 

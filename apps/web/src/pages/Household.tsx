@@ -968,13 +968,7 @@ function HouseholdReviewPage(): React.JSX.Element {
   const ruleRows = rules.data;
   const transactionRows = transactions.data.pages.flat();
   const reviewRows = transactionRows.map((row) =>
-    mapReviewTransaction(
-      row,
-      merchantRows,
-      categoryTree,
-      paymentDetails.data,
-      unmatchedPaymentDetails.data,
-    ),
+    mapReviewTransaction(row, merchantRows, categoryTree, paymentDetails.data),
   );
   const selectedRow = detailQuery.data;
   const detail =

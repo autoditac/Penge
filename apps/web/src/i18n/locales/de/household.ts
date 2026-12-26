@@ -513,6 +513,7 @@ const household: Translation<typeof en> = {
     approvedChip: "Übernommenes Detail",
     likelyMatchChip: "Passender Treffer",
     inlineApproved: "PayPal · {{label}}",
+    inlineReview: "PayPal (zu prüfen) · {{label}}",
     inlineSuggested: "PayPal (Vorschlag) · {{label}}",
     statusChip: "PayPal-Detail: {{status}}",
     eventKindUnknown: "Art des Vorgangs unbekannt",

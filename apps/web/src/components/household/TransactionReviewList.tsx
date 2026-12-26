@@ -431,7 +431,9 @@ export function TransactionReviewList({
                               color={
                                 transaction.paypalDetail.status === "approved"
                                   ? "primary.main"
-                                  : "info.main"
+                                  : transaction.paypalDetail.status === "review"
+                                    ? "warning.main"
+                                    : "info.main"
                               }
                               sx={{ display: "block", fontWeight: 600 }}
                             >
@@ -439,9 +441,13 @@ export function TransactionReviewList({
                                 ? t("payments.inlineApproved", {
                                     label: transaction.paypalDetail.label,
                                   })
-                                : t("payments.inlineSuggested", {
-                                    label: transaction.paypalDetail.label,
-                                  })}
+                                : transaction.paypalDetail.status === "review"
+                                  ? t("payments.inlineReview", {
+                                      label: transaction.paypalDetail.label,
+                                    })
+                                  : t("payments.inlineSuggested", {
+                                      label: transaction.paypalDetail.label,
+                                    })}
                             </Typography>
                           ) : null}
                           {transaction.merchant !== null ? (

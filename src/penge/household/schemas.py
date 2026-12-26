@@ -205,20 +205,6 @@ class AuditOut(Contract):
     created_at: datetime
 
 
-class TransactionOut(Contract):
-    transaction_id: uuid.UUID
-    account_id: uuid.UUID
-    provider: str
-    ts: datetime
-    amount: Decimal
-    currency: str
-    kind: str
-    counterparty: str | None
-    description: str | None
-    classification: ClassificationOut | None
-    reporting_role: Literal["bank_movement", "detail_only", "other_source"]
-
-
 class PaymentSourceFields(Contract):
     """Provider whitelist, not an arbitrary response/profile blob."""
 
@@ -248,3 +234,18 @@ class PaymentDetailOut(PaymentDetailWrite):
     id: uuid.UUID
     revision: int
     last_seen_at: datetime
+
+
+class TransactionOut(Contract):
+    transaction_id: uuid.UUID
+    account_id: uuid.UUID
+    provider: str
+    ts: datetime
+    amount: Decimal
+    currency: str
+    kind: str
+    counterparty: str | None
+    description: str | None
+    classification: ClassificationOut | None
+    reporting_role: Literal["bank_movement", "detail_only", "other_source"]
+    suggested_payment_detail: PaymentDetailOut | None = None

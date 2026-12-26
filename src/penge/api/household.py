@@ -14,7 +14,7 @@ from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -186,7 +186,11 @@ def apply_preview(key: uuid.UUID, body: s.ApplyPreview, session: Write) -> s.Pre
 
 
 def transaction_out(
-    session: Session, txn: m.SourceTransaction, account: m.Account
+    session: Session,
+    txn: m.SourceTransaction,
+    account: m.Account,
+    *,
+    suggested_detail: m.PaymentDetail | None = None,
 ) -> s.TransactionOut:
     record = session.get(m.Classification, txn.id)
     return s.TransactionOut(
@@ -203,6 +207,11 @@ def transaction_out(
         reporting_role="bank_movement"
         if account.provider in service.BANK_PROVIDERS
         else "other_source",
+        suggested_payment_detail=(
+            s.PaymentDetailOut.model_validate(suggested_detail)
+            if suggested_detail is not None
+            else None
+        ),
     )
 
 
@@ -280,25 +289,59 @@ def transactions(
         query = query.where(m.SourceTransaction.ts >= from_date)
     if to_date:
         query = query.where(m.SourceTransaction.ts <= to_date)
+    suggestions = service.unique_paypal_suggestions(session)
     if search:
-        query = query.where(
-            or_(
-                m.SourceTransaction.counterparty.contains(search, autoescape=True),
-                m.SourceTransaction.description.contains(search, autoescape=True),
+        needle = search.casefold()
+        suggested_hits = [
+            txn_id
+            for txn_id, detail in suggestions.items()
+            if needle in (detail.merchant_name or "").casefold()
+            or needle in (detail.reference or "").casefold()
+        ]
+        linked_detail_match = (
+            select(m.DetailLink.transaction_id)
+            .join(m.PaymentDetail, m.DetailLink.detail_id == m.PaymentDetail.id)
+            .where(
+                m.DetailLink.transaction_id == m.SourceTransaction.id,
+                or_(
+                    func.lower(func.coalesce(m.PaymentDetail.merchant_name, "")).contains(
+                        needle, autoescape=True
+                    ),
+                    func.lower(func.coalesce(m.PaymentDetail.reference, "")).contains(
+                        needle, autoescape=True
+                    ),
+                ),
             )
+            .exists()
         )
+        search_clauses = [
+            func.lower(func.coalesce(m.SourceTransaction.counterparty, "")).contains(
+                needle, autoescape=True
+            ),
+            func.lower(func.coalesce(m.SourceTransaction.description, "")).contains(
+                needle, autoescape=True
+            ),
+            linked_detail_match,
+        ]
+        if suggested_hits:
+            search_clauses.append(m.SourceTransaction.id.in_(suggested_hits))
+        query = query.where(or_(*search_clauses))
     query = (
         query.order_by(m.SourceTransaction.ts.desc(), m.SourceTransaction.id)
         .limit(limit)
         .offset(offset)
     )
-    return [transaction_out(session, txn, account) for txn, account in session.execute(query)]
+    return [
+        transaction_out(session, txn, account, suggested_detail=suggestions.get(txn.id))
+        for txn, account in session.execute(query)
+    ]
 
 
 @router.get("/transactions/{key}", response_model=s.TransactionOut)
 def get_transaction(key: uuid.UUID, session: Read) -> s.TransactionOut:
     txn, account = service.source(session, key)
-    return transaction_out(session, txn, account)
+    suggested = service.unique_paypal_suggestions(session).get(txn.id)
+    return transaction_out(session, txn, account, suggested_detail=suggested)
 
 
 @router.get("/transactions/{key}/suggestion", response_model=s.Suggestion)

@@ -53,7 +53,7 @@ export type ReviewTransaction = {
   readonly manuallyAssigned: boolean;
   readonly paypalDetail?:
     | {
-        readonly status: "approved" | "suggested";
+        readonly status: "approved" | "review" | "suggested";
         readonly label: string;
       }
     | null

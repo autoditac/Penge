@@ -35,7 +35,7 @@ import { CategoryPicker } from "./CategoryPicker";
 import { SplitEditor } from "./SplitEditor";
 import { Pill } from "../primitives";
 import { normalizeDecimalInput, splitsMatchTransaction } from "../../household/splits";
-import { isMatchingPayPalCandidate } from "../../household/adapters";
+import { isMatchingPayPalCandidate, isPayPalProcessorLabel } from "../../household/adapters";
 import { LineIcon } from "../LineIcon";
 
 const treatmentOptions: readonly HouseholdTreatment[] = [
@@ -195,6 +195,10 @@ export function TransactionDetailPanel({
             .join("|")}
           details={detail.paymentDetails}
           unmatchedDetails={unmatchedPaymentDetails}
+          isPayPalEligible={isPayPalProcessorLabel(
+            detail.sourceCounterparty,
+            detail.transaction.description,
+          )}
           bankDate={detail.transaction.date}
           bankCurrency={detail.transaction.currency}
           bankAmount={detail.transaction.amount}
@@ -512,6 +516,7 @@ function ClassificationControls({
 function PaymentDetails({
   details,
   unmatchedDetails,
+  isPayPalEligible,
   bankDate,
   bankCurrency,
   bankAmount,
@@ -520,6 +525,7 @@ function PaymentDetails({
 }: {
   readonly details: HouseholdTransactionDetail["paymentDetails"];
   readonly unmatchedDetails: readonly UnmatchedHouseholdPaymentDetail[];
+  readonly isPayPalEligible: boolean;
   readonly bankDate: string;
   readonly bankCurrency: string;
   readonly bankAmount: string;
@@ -530,14 +536,16 @@ function PaymentDetails({
   const eventKindLabel = (kind: string): string =>
     isPaymentEventKind(kind) ? t(`enums.eventKind.${kind}`) : kind;
   const likelyMatchIds = new Set(
-    unmatchedDetails
-      .filter((payment) =>
-        isMatchingPayPalCandidate(
-          { date: bankDate, amount: bankAmount, currency: bankCurrency },
-          payment,
-        ),
-      )
-      .map((payment) => payment.id),
+    isPayPalEligible
+      ? unmatchedDetails
+          .filter((payment) =>
+            isMatchingPayPalCandidate(
+              { date: bankDate, amount: bankAmount, currency: bankCurrency },
+              payment,
+            ),
+          )
+          .map((payment) => payment.id)
+      : [],
   );
   const orderedUnmatchedDetails = [
     ...unmatchedDetails.filter((payment) => likelyMatchIds.has(payment.id)),

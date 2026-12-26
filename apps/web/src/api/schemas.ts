@@ -343,6 +343,33 @@ export const householdClassificationSchema = z.object({
 });
 export type HouseholdClassificationResponse = z.infer<typeof householdClassificationSchema>;
 
+export const householdPaymentSourceFieldsSchema = z.object({
+  bank_code: z.exactOptional(z.string().nullable()),
+  bank_sub_code: z.exactOptional(z.string().nullable()),
+  entry_reference: z.exactOptional(z.string().nullable()),
+  merchant_category_code: z.exactOptional(z.string().nullable()),
+  transaction_date: z.exactOptional(isoTimestampString.nullable()),
+  transaction_id: z.exactOptional(z.string().nullable()),
+});
+export const householdPaymentDetailSchema = z.object({
+  amount: decimalString,
+  connection_id: z.exactOptional(z.string().nullable()),
+  currency: z.string(),
+  event_kind: z.enum(["purchase", "refund", "funding", "unknown"]),
+  external_id: z.string(),
+  id: z.string(),
+  last_seen_at: isoTimestampString,
+  merchant_name: z.exactOptional(z.string().nullable()),
+  provider: z.literal("paypal"),
+  reference: z.exactOptional(z.string().nullable()),
+  revision: z.number().int(),
+  source_account_id: z.string(),
+  source_fields: z.exactOptional(householdPaymentSourceFieldsSchema),
+  ts: isoTimestampString,
+});
+export type HouseholdPaymentDetailResponse = z.infer<typeof householdPaymentDetailSchema>;
+export const householdPaymentDetailsResponseSchema = z.array(householdPaymentDetailSchema);
+
 export const householdTransactionSchema = z.object({
   account_id: z.string(),
   amount: decimalString,
@@ -353,6 +380,7 @@ export const householdTransactionSchema = z.object({
   kind: z.string(),
   provider: z.string(),
   reporting_role: z.enum(["bank_movement", "detail_only", "other_source"]),
+  suggested_payment_detail: z.exactOptional(householdPaymentDetailSchema.nullable()),
   transaction_id: z.string(),
   ts: isoTimestampString,
 });
@@ -398,33 +426,6 @@ export const householdPreviewSchema = z.object({
   rule_id: z.string(),
 });
 export type HouseholdPreviewResponse = z.infer<typeof householdPreviewSchema>;
-
-export const householdPaymentSourceFieldsSchema = z.object({
-  bank_code: z.string().nullable().optional(),
-  bank_sub_code: z.string().nullable().optional(),
-  entry_reference: z.string().nullable().optional(),
-  merchant_category_code: z.string().nullable().optional(),
-  transaction_date: isoTimestampString.nullable().optional(),
-  transaction_id: z.string().nullable().optional(),
-});
-export const householdPaymentDetailSchema = z.object({
-  amount: decimalString,
-  connection_id: z.string().nullable().optional(),
-  currency: z.string(),
-  event_kind: z.enum(["purchase", "refund", "funding", "unknown"]),
-  external_id: z.string(),
-  id: z.string(),
-  last_seen_at: isoTimestampString,
-  merchant_name: z.string().nullable().optional(),
-  provider: z.literal("paypal"),
-  reference: z.string().nullable().optional(),
-  revision: z.number().int(),
-  source_account_id: z.string(),
-  source_fields: householdPaymentSourceFieldsSchema.optional(),
-  ts: isoTimestampString,
-});
-export type HouseholdPaymentDetailResponse = z.infer<typeof householdPaymentDetailSchema>;
-export const householdPaymentDetailsResponseSchema = z.array(householdPaymentDetailSchema);
 
 export const householdSuggestionSchema = z.object({
   explanation: z.string(),

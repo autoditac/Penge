@@ -3227,6 +3227,7 @@ export interface components {
        * @enum {string}
        */
       reporting_role: "bank_movement" | "detail_only" | "other_source";
+      suggested_payment_detail?: components["schemas"]["PaymentDetailOut"] | null;
       /**
        * Transaction Id
        * Format: uuid

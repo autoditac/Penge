@@ -67,6 +67,7 @@ function makeBankRow(
     description: "1055282765843/PP.6260.PP/., Ihr Einkauf bei",
     reporting_role: "bank_movement",
     classification: null,
+    suggested_payment_detail: null,
     ...overrides,
   };
 }
@@ -108,70 +109,96 @@ describe("PayPal enrichment preview and matching", () => {
     ).toBe(false);
   });
 
-  it("shows a unique unmatched PayPal suggestion, skips ambiguous matches, and prefers approved links", () => {
+  it("maps backend suggestions, approved links, and marks stale or source-changed links for review", () => {
     const matching = makeDetail();
-    const row = makeBankRow();
 
-    const suggested = mapReviewTransaction(row, [], categories, [matching], [matching]);
+    const suggested = mapReviewTransaction(
+      makeBankRow({ suggested_payment_detail: matching }),
+      [],
+      categories,
+      [matching],
+    );
     expect(suggested.paypalDetail).toEqual({
       status: "suggested",
       label: "Example Bookshop",
     });
 
-    const duplicate = makeDetail({ id: "pp-2", external_id: "ext-2", merchant_name: "Other Shop" });
-    const ambiguous = mapReviewTransaction(
-      row,
-      [],
-      categories,
-      [matching, duplicate],
-      [matching, duplicate],
-    );
-    expect(ambiguous.paypalDetail).toBeNull();
+    const unlinkedWithoutSuggestion = mapReviewTransaction(makeBankRow(), [], categories, [
+      matching,
+    ]);
+    expect(unlinkedWithoutSuggestion.paypalDetail).toBeNull();
 
-    const nonPayPal = mapReviewTransaction(
-      makeBankRow({ counterparty: "Local Bakery", description: "Bread" }),
+    const baseClassification = {
+      transaction_id: "tx-pp-1",
+      review_state: "classified" as const,
+      treatment: "expense" as const,
+      provenance: "manual" as const,
+      default_source: null,
+      merchant_id: null,
+      identity_confirmed: false,
+      rule_id: null,
+      explanation: "manual",
+      revision: 1,
+      source_amount: "-19.95",
+      source_counterparty: "PayPal Europe S.a.r.l. et Cie S.C.A",
+      source_currency: "EUR",
+      source_kind: "debit",
+      source_ts: "2026-12-18T00:00:00Z",
+      source_changed: false,
+      detail_changed: false,
+      allocations: [{ category_id: "cat-shopping", amount: "-19.95" }],
+      links: [],
+      detail_links: [{ detail_id: "pp-1", detail_revision: 1, bank_amount: "-19.95" }],
+    };
+
+    const approved = mapReviewTransaction(
+      makeBankRow({ classification: baseClassification }),
       [],
       categories,
       [matching],
-      [matching],
     );
-    expect(nonPayPal.paypalDetail).toBeNull();
-
-    const approvedRow = makeBankRow({
-      classification: {
-        transaction_id: "tx-pp-1",
-        review_state: "classified",
-        treatment: "expense",
-        provenance: "manual",
-        default_source: null,
-        merchant_id: null,
-        identity_confirmed: false,
-        rule_id: null,
-        explanation: "manual",
-        revision: 1,
-        source_amount: "-19.95",
-        source_counterparty: "PayPal Europe S.a.r.l. et Cie S.C.A",
-        source_currency: "EUR",
-        source_kind: "debit",
-        source_ts: "2026-12-18T00:00:00Z",
-        source_changed: false,
-        detail_changed: false,
-        allocations: [{ category_id: "cat-shopping", amount: "-19.95" }],
-        links: [],
-        detail_links: [{ detail_id: "pp-1", detail_revision: 1, bank_amount: "-19.95" }],
-      },
-    });
-    const approved = mapReviewTransaction(approvedRow, [], categories, [matching], []);
     expect(approved.paypalDetail).toEqual({
       status: "approved",
       label: "Example Bookshop",
     });
+
+    // Refreshed provider detail (revision mismatch) must NEVER show as approved.
+    const refreshedDetail = makeDetail({ revision: 2, merchant_name: "Changed Name" });
+    const staleRevision = mapReviewTransaction(
+      makeBankRow({ classification: baseClassification }),
+      [],
+      categories,
+      [refreshedDetail],
+    );
+    expect(staleRevision.paypalDetail).toEqual({
+      status: "review",
+      label: "Changed Name",
+    });
+
+    // Source-changed bank snapshot must also surface as review, not approved.
+    const staleSource = mapReviewTransaction(
+      makeBankRow({
+        classification: { ...baseClassification, source_changed: true },
+      }),
+      [],
+      categories,
+      [matching],
+    );
+    expect(staleSource.paypalDetail).toEqual({
+      status: "review",
+      label: "Example Bookshop",
+    });
   });
 
-  it("renders PayPal merchant labels in TransactionReviewList and supports searching by them", async () => {
+  it("renders suggested and review PayPal labels in TransactionReviewList and supports searching", async () => {
     await i18n.changeLanguage("de");
     const matching = makeDetail({ merchant_name: "Beispiel Buchladen" });
-    const paypalTx = mapReviewTransaction(makeBankRow(), [], categories, [matching], [matching]);
+    const paypalTx = mapReviewTransaction(
+      makeBankRow({ suggested_payment_detail: matching }),
+      [],
+      categories,
+      [matching],
+    );
     const otherTx = mapReviewTransaction(
       makeBankRow({
         transaction_id: "tx-other",
@@ -181,7 +208,6 @@ describe("PayPal enrichment preview and matching", () => {
       }),
       [],
       categories,
-      [matching],
       [matching],
     );
 
@@ -201,7 +227,7 @@ describe("PayPal enrichment preview and matching", () => {
     expect(screen.queryByText("Supermarkt")).not.toBeInTheDocument();
   });
 
-  it("prioritizes likely PayPal matches in TransactionDetailPanel and pre-fills bank amount on selection", async () => {
+  it("prioritizes likely PayPal matches only for PayPal-eligible bank debits", async () => {
     await i18n.changeLanguage("en");
     const unrelated = makeDetail({
       id: "pp-old",
@@ -215,14 +241,15 @@ describe("PayPal enrichment preview and matching", () => {
       amount: "-19.9500",
       merchant_name: "Example Bookshop",
     });
-    const detail = mapHouseholdTransactionDetail(makeBankRow(), [], [], categories, [
+
+    // 1. PayPal-eligible bank row gets Likely match chip, priority ordering, and amount prefill.
+    const paypalDetail = mapHouseholdTransactionDetail(makeBankRow(), [], [], categories, [
       unrelated,
       likely,
     ]);
-
-    renderWithTheme(
+    const { unmount } = renderWithTheme(
       <TransactionDetailPanel
-        detail={detail}
+        detail={paypalDetail}
         audit={[]}
         auditLoading={false}
         categories={categories}
@@ -245,7 +272,39 @@ describe("PayPal enrichment preview and matching", () => {
 
     fireEvent.click(checkboxes[0]!);
     expect(screen.getByLabelText("Signed bank amount (EUR)")).toHaveValue("-19.95");
-    // Approval remains disabled until the user explicitly confirms verification.
     expect(screen.getByRole("button", { name: "Approve selected PayPal links" })).toBeDisabled();
+    unmount();
+
+    // 2. Unrelated supermarket debit with the same amount/date must NOT get Likely match or prefill.
+    const supermarketDetail = mapHouseholdTransactionDetail(
+      makeBankRow({ counterparty: "Local Supermarket", description: "Groceries" }),
+      [],
+      [],
+      categories,
+      [unrelated, likely],
+    );
+    renderWithTheme(
+      <TransactionDetailPanel
+        detail={supermarketDetail}
+        audit={[]}
+        auditLoading={false}
+        categories={categories}
+        merchants={[]}
+        saving={false}
+        onManageMerchants={vi.fn()}
+        onClose={vi.fn()}
+        onSaveCorrection={vi.fn()}
+        onSaveSplits={vi.fn()}
+        onUndoOverride={vi.fn()}
+        onDisableRule={vi.fn()}
+        unmatchedPaymentDetails={[unrelated, likely].map(mapUnmatchedPaymentDetail)}
+        onApprovePaymentDetails={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByText("Likely match")).not.toBeInTheDocument();
+    const nonPayPalCheckboxes = screen.getAllByRole("checkbox", { name: /Select PayPal detail/i });
+    fireEvent.click(nonPayPalCheckboxes[1]!);
+    expect(screen.getByLabelText("Signed bank amount (EUR)")).toHaveValue("");
   });
 });

@@ -503,6 +503,7 @@ const household = {
     approvedChip: "Approved detail",
     likelyMatchChip: "Likely match",
     inlineApproved: "PayPal · {{label}}",
+    inlineReview: "PayPal (needs review) · {{label}}",
     inlineSuggested: "PayPal (suggested) · {{label}}",
     statusChip: "PayPal detail: {{status}}",
     eventKindUnknown: "Event kind unknown",

@@ -68,6 +68,15 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    ids = [_subcategory_id(kind, parent, name) for kind, parent, name, _ in _SUBCATEGORIES]
-    category = sa.table("household_category", sa.column("id", sa.Uuid))
-    op.execute(category.delete().where(category.c.id.in_(ids)))
+    stmt = sa.text(
+        """
+        DELETE FROM household_category AS c
+        WHERE c.id = :id
+          AND NOT EXISTS (SELECT 1 FROM household_allocation WHERE category_id = c.id)
+          AND NOT EXISTS (SELECT 1 FROM household_rule WHERE category_id = c.id)
+          AND NOT EXISTS (SELECT 1 FROM household_category WHERE parent_id = c.id)
+        """
+    )
+    conn = op.get_bind()
+    for kind, parent, name, _ in _SUBCATEGORIES:
+        conn.execute(stmt, {"id": _subcategory_id(kind, parent, name)})

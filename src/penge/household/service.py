@@ -7,9 +7,8 @@ including rule learning and absent-row creation; source facts are row-locked.
 
 from __future__ import annotations
 
-import re
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from decimal import Decimal
 from functools import cache
@@ -17,7 +16,7 @@ from functools import cache
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
-from penge.household import defaults
+from penge.household import defaults, transfers
 from penge.household import models as m
 from penge.household import schemas as s
 
@@ -74,22 +73,7 @@ def _same_instant(left: datetime, right: datetime) -> bool:
 
 def processor_only_label(label: str) -> bool:
     """A payment processor's generic banking label is not a merchant identity."""
-    words = set(re.findall(r"[a-z]+", normalize_label(label)))
-    return "paypal" in words and words <= {
-        "paypal",
-        "europe",
-        "s",
-        "a",
-        "r",
-        "l",
-        "sarl",
-        "et",
-        "cie",
-        "sca",
-        "c",
-        "payment",
-        "payments",
-    }
+    return defaults.processor_only_label(label)
 
 
 def audit(
@@ -413,6 +397,45 @@ def _learning_scopes(
     return {(provider, label) for label in labels if label and not processor_only_label(label)}
 
 
+def _linked_default_transfer_partners(
+    session: Session, related_ids: list[uuid.UUID]
+) -> list[uuid.UUID]:
+    """Find bank movements currently holding a default transfer_pair link to ``related_ids``."""
+    if not related_ids:
+        return []
+    return list(
+        session.scalars(
+            select(m.Classification.transaction_id)
+            .join(m.Link, m.Link.transaction_id == m.Classification.transaction_id)
+            .where(
+                m.Link.related_transaction_id.in_(related_ids),
+                m.Link.kind == "transfer",
+                m.Classification.provenance == "default",
+                m.Classification.default_source == "transfer_pair",
+            )
+            .distinct()
+        )
+    )
+
+
+def _reconcile_default_transfer_partners(session: Session, key: uuid.UUID) -> None:
+    """Re-evaluate bank movements holding a default transfer_pair link to ``key``."""
+    partner_ids = _linked_default_transfer_partners(session, [key])
+    if not partner_ids:
+        return
+    ref = defaults.load_reference_index(session)
+    updated_transfers = transfers.detect_own_account_transfers(session)
+    for partner_id in partner_ids:
+        apply_cascade(
+            session,
+            partner_id,
+            movement_rule(session, partner_id),
+            lambda: ref,
+            transfer_matches=updated_transfers,
+            reconcile_transfer_partners=False,
+        )
+
+
 def save_classification(
     session: Session,
     key: uuid.UUID,
@@ -423,6 +446,7 @@ def save_classification(
     replacing_rule_id: uuid.UUID | None = None,
     action: str = "save",
     pending_learning: set[tuple[str, str]] | None = None,
+    reconcile_transfer_partners: bool = True,
 ) -> m.Classification:
     """Atomic correction/allocation/link/audit/learning operation.
 
@@ -502,6 +526,8 @@ def save_classification(
                 learn(session, provider, label)
         else:
             pending_learning.update(scopes)
+    if reconcile_transfer_partners and body.treatment != "transfer":
+        _reconcile_default_transfer_partners(session, key)
     return record
 
 
@@ -824,14 +850,27 @@ def rule_matches(
 
 
 def has_reconciliation(session: Session, key: uuid.UUID) -> bool:
+    """Return whether a movement carries manual reconciliation or payment-detail links.
+
+    Automatic ``transfer_pair`` defaults store a recomputable transfer link and
+    must not block rule overrides or default recomputation.
+    """
+    if session.scalar(
+        select(
+            select(m.DetailLink.transaction_id).where(m.DetailLink.transaction_id == key).exists()
+        )
+    ):
+        return True
+    record = session.get(m.Classification, key)
+    if (
+        record is not None
+        and record.provenance == "default"
+        and record.default_source == "transfer_pair"
+    ):
+        return False
     return bool(
         session.scalar(
-            select(
-                select(m.Link.transaction_id).where(m.Link.transaction_id == key).exists()
-                | select(m.DetailLink.transaction_id)
-                .where(m.DetailLink.transaction_id == key)
-                .exists()
-            )
+            select(select(m.Link.transaction_id).where(m.Link.transaction_id == key).exists())
         )
     )
 
@@ -1119,9 +1158,13 @@ def default_signals(
 
 
 def decide_default(
-    session: Session, key: uuid.UUID, reference: defaults.ReferenceIndex
+    session: Session,
+    key: uuid.UUID,
+    reference: defaults.ReferenceIndex,
+    *,
+    transfer_matches: Mapping[uuid.UUID, transfers.TransferMatch] | None = None,
 ) -> defaults.DefaultDecision | None:
-    """Default for one eligible bank movement; usable seeded categories only."""
+    """Default for one eligible bank movement; transfer pairs precede category defaults."""
     transaction, account = source(session, key)
     if (
         account.provider not in BANK_PROVIDERS
@@ -1130,6 +1173,22 @@ def decide_default(
         or transaction.amount != transaction.amount.quantize(Decimal("0.01"))
     ):
         return None
+
+    resolved_transfers = (
+        transfer_matches
+        if transfer_matches is not None
+        else transfers.detect_own_account_transfers(session)
+    )
+    transfer_match = resolved_transfers.get(key)
+    if transfer_match is not None:
+        return defaults.DefaultDecision(
+            kind=None,
+            category=None,
+            source="transfer_pair",
+            evidence=transfer_match.evidence,
+            treatment="transfer",
+            related_transaction_id=transfer_match.related_transaction_id,
+        )
 
     def usable(category_id: uuid.UUID) -> bool:
         category = session.get(m.Category, category_id)
@@ -1143,15 +1202,26 @@ def _default_is_current(
 ) -> bool:
     out = classification_out(session, record)
     transaction, _ = source(session, record.transaction_id)
+    if decision.effective_treatment == "transfer":
+        expected_allocations: list[tuple[uuid.UUID, Decimal]] = []
+        expected_links: list[tuple[uuid.UUID, str]] = (
+            [(decision.related_transaction_id, "transfer")]
+            if decision.related_transaction_id is not None
+            else []
+        )
+    else:
+        if decision.category_id is None:
+            raise HouseholdError("category default requires a category_id")
+        expected_allocations = [(decision.category_id, transaction.amount)]
+        expected_links = []
     return (
         out.review_state == "classified"
         and out.treatment == decision.effective_treatment
         and out.default_source == decision.source
         and out.explanation == decision.explanation
-        and not out.links
+        and [(x.related_transaction_id, x.kind) for x in out.links] == expected_links
         and not out.detail_links
-        and [(x.category_id, x.amount) for x in out.allocations]
-        == [(decision.category_id, transaction.amount)]
+        and [(x.category_id, x.amount) for x in out.allocations] == expected_allocations
     )
 
 
@@ -1180,6 +1250,8 @@ def apply_default(
     reference: defaults.ReferenceIndex,
     *,
     replacing_rule_id: uuid.UUID | None = None,
+    transfer_matches: Mapping[uuid.UUID, transfers.TransferMatch] | None = None,
+    reconcile_transfer_partners: bool = True,
 ) -> bool:
     """Create, recompute or clear one default; manual and rule decisions are untouched.
 
@@ -1197,7 +1269,7 @@ def apply_default(
         )
     ):
         return False
-    decision = decide_default(session, key, reference)
+    decision = decide_default(session, key, reference, transfer_matches=transfer_matches)
     if decision is None:
         if record is None:
             return False
@@ -1206,18 +1278,36 @@ def apply_default(
     if record is not None and _default_is_current(session, record, decision):
         return False
     transaction, _ = source(session, key)
+    if decision.effective_treatment == "transfer":
+        allocations: list[s.Split] = []
+        links = (
+            [
+                s.ReconciliationLink(
+                    related_transaction_id=decision.related_transaction_id, kind="transfer"
+                )
+            ]
+            if decision.related_transaction_id is not None
+            else []
+        )
+    else:
+        if decision.category_id is None:
+            raise HouseholdError("category default requires a category_id")
+        allocations = [s.Split(category_id=decision.category_id, amount=transaction.amount)]
+        links = []
     save_classification(
         session,
         key,
         s.ClassificationWrite(
             expected_revision=record.revision if record else 0,
             treatment=decision.effective_treatment,
-            allocations=[s.Split(category_id=decision.category_id, amount=transaction.amount)],
+            allocations=allocations,
+            links=links,
             explanation=decision.explanation,
         ),
         default_source=decision.source,
         replacing_rule_id=replacing_rule_id,
         action="default_apply",
+        reconcile_transfer_partners=reconcile_transfer_partners,
     )
     return True
 
@@ -1277,6 +1367,9 @@ def apply_cascade(
     key: uuid.UUID,
     rule: m.Rule | None,
     reference: Callable[[], defaults.ReferenceIndex],
+    *,
+    transfer_matches: Mapping[uuid.UUID, transfers.TransferMatch] | None = None,
+    reconcile_transfer_partners: bool = True,
 ) -> bool:
     """Apply the effective rule or fall back in place, preserving edit and audit continuity."""
     record = session.get(m.Classification, key)
@@ -1301,7 +1394,12 @@ def apply_cascade(
     if record and has_reconciliation(session, key):
         return False
     return apply_default(
-        session, key, reference(), replacing_rule_id=record.rule_id if record else None
+        session,
+        key,
+        reference(),
+        replacing_rule_id=record.rule_id if record else None,
+        transfer_matches=transfer_matches,
+        reconcile_transfer_partners=reconcile_transfer_partners,
     )
 
 
@@ -1337,13 +1435,18 @@ def on_bank_sync(
     """Classify new movements by active rule, otherwise by default (ADR-0060).
 
     Manual source drift flags review and withdraws stale evidence; automatic
-    assignments follow the current source key and cascade.
+    assignments follow the current source key and cascade. When newly synced or
+    changed legs form or break an own-account transfer pair, affected partner
+    bank movements are re-evaluated in the same transaction.
     """
     lock_household(session)
 
     @cache
     def reference_index() -> defaults.ReferenceIndex:
         return reference if reference is not None else defaults.load_reference_index(session)
+
+    previously_linked_partners = set(_linked_default_transfer_partners(session, changed_ids))
+    transfer_matches = transfers.detect_own_account_transfers(session)
 
     writes = 0
     for key in changed_ids:
@@ -1352,7 +1455,14 @@ def on_bank_sync(
         assigned = session.get(m.Rule, record.rule_id) if record and record.rule_id else None
         legacy = assigned and assigned.merchant_id is not None and scoped is None
         if record is None or (record.provenance != "manual" and not legacy):
-            writes += apply_cascade(session, key, scoped, reference_index)
+            writes += apply_cascade(
+                session,
+                key,
+                scoped,
+                reference_index,
+                transfer_matches=transfer_matches,
+                reconcile_transfer_partners=False,
+            )
             continue
         out = classification_out(session, record)
         if not out.source_changed:
@@ -1377,7 +1487,34 @@ def on_bank_sync(
             learn(session, account.provider, label)
         writes += 1
     for key in inserted_ids:
-        writes += apply_cascade(session, key, movement_rule(session, key), reference_index)
+        writes += apply_cascade(
+            session,
+            key,
+            movement_rule(session, key),
+            reference_index,
+            transfer_matches=transfer_matches,
+            reconcile_transfer_partners=False,
+        )
+
+    processed = set(changed_ids) | set(inserted_ids)
+    newly_paired_partners = {
+        match.related_transaction_id
+        for key in processed
+        if (match := transfer_matches.get(key)) is not None
+        and match.related_provider in BANK_PROVIDERS
+    }
+    partner_ids = sorted((previously_linked_partners | newly_paired_partners) - processed, key=str)
+    if partner_ids:
+        refreshed_transfers = transfers.detect_own_account_transfers(session)
+        for partner_id in partner_ids:
+            writes += apply_cascade(
+                session,
+                partner_id,
+                movement_rule(session, partner_id),
+                reference_index,
+                transfer_matches=refreshed_transfers,
+                reconcile_transfer_partners=False,
+            )
     return writes
 
 

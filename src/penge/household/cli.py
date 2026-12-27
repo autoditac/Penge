@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from penge.api.connections.config import ConnectionsConfig
 from penge.api.imports.engine import get_import_engine
-from penge.household import defaults, service
+from penge.household import defaults, service, transfers
 from penge.household import models as m
 from penge.ops.net_worth_refresh import (
     LockUnavailableError,
@@ -53,9 +53,17 @@ def backfill(session: Session) -> DefaultsSummary:
     """Apply the cascade to every eligible target inside the caller's transaction."""
     service.lock_household(session)
     reference = defaults.load_reference_index(session)
+    transfer_matches = transfers.detect_own_account_transfers(session)
     targets = service.default_targets(session)
     written = sum(
-        service.apply_cascade(session, key, service.movement_rule(session, key), lambda: reference)
+        service.apply_cascade(
+            session,
+            key,
+            service.movement_rule(session, key),
+            lambda: reference,
+            transfer_matches=transfer_matches,
+            reconcile_transfer_partners=False,
+        )
         for key in targets
     )
     by_source = {

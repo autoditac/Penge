@@ -42,7 +42,7 @@ Every list uses `limit` (maximum 500) and `offset`.
 
 Browse filters include account, provider, merchant, category, treatment, review state, source currency, date interval and text search.
 The native amount/currency/date are always returned alongside classification revision and `provenance: manual | rule | default`.
-`default_source` (`bank_code | mcc | reference | keyword`) explains automatic defaults and is null for manual and rule decisions.
+`default_source` (`transfer_pair | bank_code | mcc | reference | keyword`) explains automatic defaults and is null for manual and rule decisions.
 The MCP transaction search and detail tools return the same field on each classification.
 `source_changed` compares the classification's amount/currency/date/counterparty/kind snapshot with current source facts.
 `detail_changed` compares approved detail revisions with current provider source revisions.
@@ -87,13 +87,18 @@ On migration downgrade, scoped rule history is retained under archived, unconfir
 
 [ADR-0060](../decisions/0060-default-first-household-categorization.md) gives every eligible bank movement a default before any human review.
 Eligible movements are GLS, Evangelische Bank and Lunar movements in EUR or DKK with a non-zero amount in exact cents.
-`penge.household.defaults` evaluates a versioned local cascade and uses the first source that yields exactly one usable seeded category:
+`penge.household.defaults` evaluates a versioned local cascade (currently mapping v4) and uses the first source that yields an unambiguous decision:
 
-1. EUR PKV/Beihilfe refund keywords (`beihilfe` on EUR credits, and `debeka` on EUR credits carrying medical-reimbursement context without an income bank code) route to `Health / Private medical (PKV & Beihilfe)` with `treatment: refund` (falling back to the `Health` root, or staying unclassified if both are unavailable) before `bank_code` so payroll-tagged Beihilfe payouts (`SALA`) are not misclassified as salary.
-2. `bank_code`: ISO 20022 bank transaction code tokens such as `SALA`, `INTR`, `DIVD`, `CHRG` or `TAXE`.
-3. `mcc`: ISO 18245 merchant category code ranges, for debits only.
-4. `reference`: an exact cleaned counterparty match in the active [public merchant reference](../connectors/merchant-reference.md) generation, mapped through a reviewed NSI category-path table, for debits only. A transaction description is considered only when it begins with a recognized card-payment marker; a known brand may be followed by up to three operator-name words only when a recognized legal-form suffix closes the label.
-5. `keyword`: sign-checked German and Danish words in the counterparty or remittance text.
+1. `transfer_pair` (via `penge.household.transfers`): pairs opposite-sign movements across distinct tracked accounts with `treatment: transfer` and an automatic `transfer` reconciliation link (zero allocations), before category defaults so paired own-account transfers are excluded from income and expenses. Covers:
+   - same-currency exact-cent bank-to-bank pairs (`gls`, `ebank`, `lunar`) within `-1..+4` days when both legs are non-card, carry no non-transfer ISO bank code (`SALA`, `INTR`, `DIVD`, `CHRG`, `FEES`, `COMM`, `TAXE`), and at least one leg carries a dynamic household `entity.name` token or DE/DA/EN transfer keyword;
+   - same-currency exact-cent bank-to-investment cash pairs (e.g. `lunar` <-> `nordnet`) within `-1..+4` days restricted to non-bank cash movement kinds (`deposit`, `withdrawal`, `internal_transfer`);
+   - cross-currency `EUR <-> DKK` bank pairs within `-1..+5` days when both legs are non-card, both carry a transfer or FX-bridge clue, and the implied `EUR -> DKK` rate is within ±3% of the nearest ECB `fx_rate`.
+   Ambiguous unbalanced candidate groups (e.g. two identical debits against one credit) are skipped; balanced components are resolved deterministically. Manually overriding one leg away from `transfer` automatically re-evaluates its default-linked partner, and `on_bank_sync` pairs or clears affected bank partners when the second leg arrives or drifts.
+2. EUR PKV/Beihilfe refund keywords (`beihilfe` on EUR credits, and `debeka` on EUR credits carrying medical-reimbursement context without an income bank code) route to `Health / Private medical (PKV & Beihilfe)` with `treatment: refund` (falling back to the `Health` root, or staying unclassified if both are unavailable) before `bank_code` so payroll-tagged Beihilfe payouts (`SALA`) are not misclassified as salary.
+3. `bank_code`: ISO 20022 bank transaction code tokens such as `SALA`, `INTR`, `DIVD`, `CHRG` or `TAXE`.
+4. `mcc`: ISO 18245 merchant category code ranges, for debits only.
+5. `reference`: an exact cleaned counterparty match in the active [public merchant reference](../connectors/merchant-reference.md) generation, mapped through a reviewed NSI category-path table, for debits only. A transaction description is considered only when it begins with a recognized card-payment marker; a known brand may be followed by up to three operator-name words only when a recognized legal-form suffix closes the label.
+6. `keyword`: sign-checked German and Danish words in the counterparty or remittance text.
 
 When an EUR debit resolves to `Health` (via `mcc`, `reference`, or `keyword`) and the seeded `Health / Private medical (PKV & Beihilfe)` subcategory is active, the cascade routes it directly to that subcategory; DKK health debits remain on `Health`.
 
@@ -104,7 +109,7 @@ Movements without any match stay unclassified.
 Cash withdrawals, money transfers, securities and gambling MCCs are deliberately unmapped.
 No data leaves Penge for defaults.
 
-Defaults are stored as `provenance: default` with single full-amount allocations and count in reports like other classifications.
+Defaults are stored as `provenance: default` (with single full-amount allocations for category defaults, or zero allocations and a `transfer` link for `transfer_pair` defaults) and count in reports like other classifications.
 Bank sync applies an active counterparty rule first and otherwise a default, and re-evaluates automatic assignments when their source facts change.
 Recomputation is idempotent and audited as `default_apply`; a default that no longer applies is removed and audited as `default_clear`.
 A later classification receives a higher revision than the cleared automatic decision, so edits based on the old revision are rejected with HTTP 409.
@@ -151,6 +156,6 @@ just web-ui-openapi-client
 
 Schemas live in `src/penge/household/schemas.py`; persistence and service invariants in `models.py` and `service.py`.
 The committed OpenAPI schema is `docs/api/openapi.json` and the generated WebUI contract is `apps/web/src/api/schema.d.ts`.
-The initial categorization migration is `bae4c90085b4`, following `0007_account_metadata_overrides`, `c884a9b4adca` seeds bilingual default subcategories under `Transport` (`Car`, `Train & Transit`, `Bike`) and `Health` (`Private medical (PKV & Beihilfe)`), and `7588128af8c9` adds `Donations` (root) and `Leisure / Club memberships`.
+The initial categorization migration is `bae4c90085b4`, following `0007_account_metadata_overrides`, `c884a9b4adca` seeds bilingual default subcategories under `Transport` (`Car`, `Train & Transit`, `Bike`) and `Health` (`Private medical (PKV & Beihilfe)`), `7588128af8c9` adds `Donations` (root) and `Leisure / Club memberships`, and `2b38e4098123` allows `default_source = 'transfer_pair'`.
 All fixtures must remain synthetic.
 Dashboard, public merchant refresh, classification-aware reporting and provider adapters are deliberately separate PRs.

@@ -7,10 +7,10 @@ from this metadata. Categorization writes never mutate these models.
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Numeric, String, UniqueConstraint, Uuid
+from sqlalchemy import JSON, Date, DateTime, ForeignKey, Numeric, String, UniqueConstraint, Uuid
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -24,6 +24,26 @@ class Base(DeclarativeBase):
 def now() -> datetime:
     """UTC timestamp for audit events."""
     return datetime.now(UTC)
+
+
+class Entity(Base):
+    """Read-only projection of canonical household entity names."""
+
+    __tablename__ = "entity"
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    name: Mapped[str] = mapped_column(String)
+    kind: Mapped[str] = mapped_column(String, default="person")
+
+
+class FxRate(Base):
+    """Read-only projection of canonical ECB FX rates."""
+
+    __tablename__ = "fx_rate"
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    as_of: Mapped[date] = mapped_column(Date)
+    base_ccy: Mapped[str] = mapped_column(String(3))
+    quote_ccy: Mapped[str] = mapped_column(String(3))
+    rate: Mapped[Decimal] = mapped_column(Numeric(20, 8))
 
 
 class Account(Base):

@@ -13,7 +13,7 @@ CategoryKind = Literal["expense", "income"]
 Treatment = Literal["expense", "income", "refund", "transfer", "excluded", "unclassified"]
 ReviewState = Literal["classified", "needs_review", "unclassified"]
 IdentityKind = Literal["stable", "processor", "marketplace", "mixed", "unknown"]
-DefaultSource = Literal["bank_code", "mcc", "reference", "keyword"]
+DefaultSource = Literal["bank_code", "mcc", "reference", "keyword", "transfer_pair"]
 
 
 class Contract(BaseModel):

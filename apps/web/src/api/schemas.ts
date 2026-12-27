@@ -328,7 +328,7 @@ export const householdClassificationSchema = z.object({
   links: z.array(householdReconciliationLinkSchema),
   merchant_id: z.string().nullable(),
   provenance: z.enum(["manual", "rule", "default"]),
-  default_source: z.enum(["bank_code", "mcc", "reference", "keyword"]).nullable(),
+  default_source: z.enum(["bank_code", "mcc", "reference", "keyword", "transfer_pair"]).nullable(),
   review_state: z.enum(["classified", "needs_review", "unclassified"]),
   revision: z.number().int(),
   rule_id: z.string().nullable(),

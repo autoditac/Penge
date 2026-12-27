@@ -490,6 +490,122 @@ describe("household live API wiring", () => {
     });
   });
 
+  it("overrides automatic transfer_pair defaults inline and strips incompatible links in the detail panel", async () => {
+    const user = userEvent.setup();
+    const requests: Array<{ readonly url: URL; readonly init: RequestInit | undefined }> = [];
+    const defaultTransferTransaction: HouseholdTransactionResponse = {
+      ...transaction,
+      transaction_id: "transaction-default-transfer",
+      description: "Auto-paired own transfer",
+      classification: {
+        transaction_id: "transaction-default-transfer",
+        treatment: "transfer",
+        review_state: "classified",
+        merchant_id: null,
+        identity_confirmed: false,
+        provenance: "default",
+        default_source: "transfer_pair",
+        rule_id: null,
+        revision: 1,
+        source_amount: transaction.amount,
+        source_currency: transaction.currency,
+        source_ts: transaction.ts,
+        source_counterparty: transaction.counterparty,
+        source_kind: transaction.kind,
+        explanation: "default transfer_pair (mapping v4): paired own-account transfer -> transfer",
+        allocations: [],
+        links: [{ related_transaction_id: "partner-tx-1", kind: "transfer" }],
+        detail_links: [],
+        detail_changed: false,
+        source_changed: false,
+      },
+    };
+    installReviewApi(requests, 200, defaultTransferTransaction);
+
+    renderPage("/household");
+    const rowDropdown = await screen.findByRole("combobox", {
+      name: "Category for Auto-paired own transfer",
+    });
+    expect(screen.queryByText("Locked by transfer link")).not.toBeInTheDocument();
+    await user.click(rowDropdown);
+    await user.click(await screen.findByRole("option", { name: "Synthetic groceries" }));
+    expect(await screen.findByText("Transaction correction saved.")).toBeInTheDocument();
+
+    const patches = requests.filter(
+      ({ url, init }) =>
+        url.pathname ===
+          `/household/transactions/${defaultTransferTransaction.transaction_id}/classification` &&
+        init?.method === "PATCH",
+    );
+    expect(patches).toHaveLength(1);
+    expect(JSON.parse(String(patches[0]?.init?.body))).toMatchObject({
+      expected_revision: 1,
+      treatment: "expense",
+      allocations: [{ category_id: category.id, amount: transaction.amount }],
+      links: [],
+    });
+  });
+
+  it("strips incompatible transfer links when overriding a manually linked transfer in the detail panel", async () => {
+    const user = userEvent.setup();
+    const requests: Array<{ readonly url: URL; readonly init: RequestInit | undefined }> = [];
+    const manualTransferTransaction: HouseholdTransactionResponse = {
+      ...transaction,
+      transaction_id: "transaction-manual-transfer",
+      description: "Manually linked own transfer",
+      classification: {
+        transaction_id: "transaction-manual-transfer",
+        treatment: "transfer",
+        review_state: "classified",
+        merchant_id: null,
+        identity_confirmed: false,
+        provenance: "manual",
+        default_source: null,
+        rule_id: null,
+        revision: 2,
+        source_amount: transaction.amount,
+        source_currency: transaction.currency,
+        source_ts: transaction.ts,
+        source_counterparty: transaction.counterparty,
+        source_kind: transaction.kind,
+        explanation: "Manual transfer",
+        allocations: [],
+        links: [{ related_transaction_id: "partner-tx-2", kind: "transfer" }],
+        detail_links: [],
+        detail_changed: false,
+        source_changed: false,
+      },
+    };
+    installReviewApi(requests, 200, manualTransferTransaction);
+
+    renderPage("/household");
+    await user.click(
+      await screen.findByRole("button", {
+        name: "SYNTHETIC GROCER 004 Manually linked own transfer",
+      }),
+    );
+    await user.click(await screen.findByRole("combobox", { name: "Treatment" }));
+    await user.click(await screen.findByRole("option", { name: "Expense" }));
+    await user.click(screen.getByRole("combobox", { name: "Category" }));
+    await user.click(await screen.findByRole("option", { name: "Synthetic groceries" }));
+    await user.click(screen.getByRole("button", { name: "Save correction" }));
+    expect(await screen.findByText("Transaction correction saved.")).toBeInTheDocument();
+
+    const patches = requests.filter(
+      ({ url, init }) =>
+        url.pathname ===
+          `/household/transactions/${manualTransferTransaction.transaction_id}/classification` &&
+        init?.method === "PATCH",
+    );
+    expect(patches).toHaveLength(1);
+    expect(JSON.parse(String(patches[0]?.init?.body))).toMatchObject({
+      expected_revision: 2,
+      treatment: "expense",
+      allocations: [{ category_id: category.id, amount: transaction.amount }],
+      links: [],
+    });
+  });
+
   it("surfaces a stale revision error when an inline dropdown write returns 409", async () => {
     const user = userEvent.setup();
     const requests: Array<{ readonly url: URL; readonly init: RequestInit | undefined }> = [];

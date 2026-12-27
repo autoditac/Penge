@@ -83,7 +83,7 @@ models:
         description: Cascade source of an automatic default; null for manual and rule decisions.
         data_tests:
           - accepted_values:
-              values: ["bank_code", "mcc", "reference", "keyword"]
+              values: ["bank_code", "mcc", "reference", "keyword", "transfer_pair"]
       - name: rule_id
         description: Deterministic rule identifier, when rule-derived.
       - name: revision

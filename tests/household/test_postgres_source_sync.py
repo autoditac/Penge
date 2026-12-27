@@ -476,8 +476,9 @@ def _ensure_seeded_category(
     with Session(postgres_engine) as session:
         missing = session.get(m.Category, category_id) is None
     if missing:
+        command = [sys.executable, "-m", "alembic", "downgrade", "0007_account_metadata_overrides"]
         subprocess.run(  # noqa: S603 - fixed Alembic argv; guarded disposable database
-            [sys.executable, "-m", "alembic", "downgrade", "0007_account_metadata_overrides"],
+            command,
             env=env,
             cwd=ROOT,
             check=True,
@@ -563,8 +564,9 @@ def test_donations_and_memberships_downgrade_preserves_referenced_categories(
                 allocations=[s.Split(category_id=donations_id, amount=Decimal("-12.34"))],
             ),
         )
+    command = [sys.executable, "-m", "alembic", "downgrade", "c884a9b4adca"]
     subprocess.run(  # noqa: S603 - fixed Alembic argv; guarded disposable database
-        [sys.executable, "-m", "alembic", "downgrade", "c884a9b4adca"],
+        command,
         env=env,
         cwd=ROOT,
         check=True,
@@ -580,3 +582,74 @@ def test_donations_and_memberships_downgrade_preserves_referenced_categories(
     with Session(postgres_engine) as session:
         assert session.get(m.Category, donations_id) is not None
         assert session.get(m.Category, clubs_id) is not None
+
+
+def test_transfer_pair_default_and_downgrade_roundtrip(
+    postgres_engine: Engine,
+    clean_postgres_database: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert DB_URL is not None
+    monkeypatch.setenv("PENGE_HOUSEHOLD_ENABLED", "true")
+    env = {**os.environ, "DATABASE_URL": DB_URL}
+    label = f"Synthetic transfer {uuid.uuid4()}"
+    acct_a = str(uuid.uuid4())
+    acct_b = str(uuid.uuid4())
+    debit_tx = Transaction.model_validate(
+        {
+            "entry_reference": str(uuid.uuid4()),
+            "transaction_amount": {"amount": "450.00", "currency": "EUR"},
+            "credit_debit_indicator": "DBIT",
+            "status": "BOOK",
+            "booking_date": "2026-06-01",
+            "creditor": {"name": label},
+            "remittance_information": ["Umbuchung"],
+        }
+    )
+    credit_tx = Transaction.model_validate(
+        {
+            "entry_reference": str(uuid.uuid4()),
+            "transaction_amount": {"amount": "450.00", "currency": "EUR"},
+            "credit_debit_indicator": "CRDT",
+            "status": "BOOK",
+            "booking_date": "2026-06-01",
+            "debtor": {"name": label},
+            "remittance_information": ["Umbuchung"],
+        }
+    )
+    sync(postgres_engine, acct_a, [debit_tx])
+    sync(postgres_engine, acct_b, [credit_tx])
+    with Session(postgres_engine) as session:
+        rows: list[m.Classification] = list(
+            session.scalars(
+                select(m.Classification)
+                .join(
+                    m.SourceTransaction, m.SourceTransaction.id == m.Classification.transaction_id
+                )
+                .where(m.SourceTransaction.counterparty == label)
+            ).all()
+        )
+        assert len(rows) == 2
+        assert all(
+            row.treatment == "transfer"
+            and row.provenance == "default"
+            and row.default_source == "transfer_pair"
+            for row in rows
+        )
+        tx_ids = [row.transaction_id for row in rows]
+
+    command = [sys.executable, "-m", "alembic", "downgrade", "7588128af8c9"]
+    subprocess.run(  # noqa: S603 - fixed Alembic argv; guarded disposable database
+        command,
+        env=env,
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        timeout=120,
+    )
+    try:
+        with Session(postgres_engine) as session:
+            for tx_id in tx_ids:
+                assert session.get(m.Classification, tx_id) is None
+    finally:
+        upgrade_isolated_database(DB_URL)

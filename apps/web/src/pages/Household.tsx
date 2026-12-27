@@ -1031,13 +1031,18 @@ function HouseholdReviewPage(): React.JSX.Element {
       throw new Error(t("errors.selectedTransactionNotLoaded"));
     }
     const current = selectedRow.classification;
+    const compatibleLinks = (current?.links ?? []).filter(
+      (link) =>
+        (link.kind === "transfer" && treatment === "transfer") ||
+        (link.kind === "refund" && treatment === "refund"),
+    );
     return {
       expected_revision: current?.revision ?? 0,
       treatment,
       merchant_id: identity === undefined ? (current?.merchant_id ?? null) : identity.merchantId,
       identity_confirmed: identity?.confirmed ?? current?.identity_confirmed ?? false,
       allocations: [...allocations],
-      links: [...(current?.links ?? [])] satisfies ReconciliationLink[],
+      links: compatibleLinks satisfies ReconciliationLink[],
       detail_links: [...(detailLinks ?? current?.detail_links ?? [])],
       explanation: "Household correction approved in transaction review.",
     };
@@ -1190,22 +1195,30 @@ function HouseholdReviewPage(): React.JSX.Element {
       allocations = [{ category_id: category.id, amount: row.amount }];
     }
     const existingLinks = current?.links ?? [];
-    const hasLinkConflict = existingLinks.some(
-      (link) =>
-        (link.kind === "transfer" && treatment !== "transfer") ||
-        (link.kind === "refund" && treatment !== "refund"),
-    );
-    if (hasLinkConflict) {
+    const isAutomaticDefault = current?.provenance === "default";
+    const hasManualLinkConflict =
+      !isAutomaticDefault &&
+      existingLinks.some(
+        (link) =>
+          (link.kind === "transfer" && treatment !== "transfer") ||
+          (link.kind === "refund" && treatment !== "refund"),
+      );
+    if (hasManualLinkConflict) {
       notify(t("notify.inlineLinkConflict"), "error");
       return;
     }
+    const compatibleLinks = existingLinks.filter(
+      (link) =>
+        (link.kind === "transfer" && treatment === "transfer") ||
+        (link.kind === "refund" && treatment === "refund"),
+    );
     const body: ClassificationWrite = {
       expected_revision: current?.revision ?? 0,
       treatment,
       merchant_id: current?.merchant_id ?? null,
       identity_confirmed: current?.identity_confirmed ?? false,
       allocations,
-      links: [...existingLinks] satisfies ReconciliationLink[],
+      links: compatibleLinks satisfies ReconciliationLink[],
       detail_links: [...(current?.detail_links ?? [])],
       explanation: "Household correction approved in transaction review.",
     };

@@ -1468,7 +1468,7 @@ export interface components {
       /** Allocations */
       allocations: components["schemas"]["Split-Output"][];
       /** Default Source */
-      default_source: ("bank_code" | "mcc" | "reference" | "keyword") | null;
+      default_source: ("bank_code" | "mcc" | "reference" | "keyword" | "transfer_pair") | null;
       /**
        * Detail Changed
        * @default false

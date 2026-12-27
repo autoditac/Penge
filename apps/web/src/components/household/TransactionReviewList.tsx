@@ -163,8 +163,9 @@ export function TransactionReviewList({
     const items: ReactNode[] = [];
     const sign = householdAmountSign(transaction.amount);
     const canCategorize = isHouseholdClassificationCurrency(transaction.currency) && sign !== 0;
-    const hasTransferLink = transaction.linkKinds.includes("transfer");
-    const hasRefundLink = transaction.linkKinds.includes("refund");
+    const hasTransferLink =
+      transaction.manuallyAssigned && transaction.linkKinds.includes("transfer");
+    const hasRefundLink = transaction.manuallyAssigned && transaction.linkKinds.includes("refund");
     const includedCategoryIds = new Set<string>();
 
     if (transaction.isSplit) {
@@ -464,8 +465,11 @@ export function TransactionReviewList({
                         const supportedCurrency = isHouseholdClassificationCurrency(
                           transaction.currency,
                         );
-                        const hasTransferLink = transaction.linkKinds.includes("transfer");
-                        const hasRefundLink = transaction.linkKinds.includes("refund");
+                        const hasTransferLink =
+                          transaction.manuallyAssigned &&
+                          transaction.linkKinds.includes("transfer");
+                        const hasRefundLink =
+                          transaction.manuallyAssigned && transaction.linkKinds.includes("refund");
                         const constraintHint = !supportedCurrency
                           ? t("review.unsupportedCurrencyHint")
                           : hasTransferLink

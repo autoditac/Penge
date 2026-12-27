@@ -8,7 +8,9 @@ import { HOUSEHOLD_TRANSACTION_PROVIDERS } from "../sources.js";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const DECIMAL = /^-?\d+(?:\.\d+)?$/;
 const ProviderSchema = z.enum(HOUSEHOLD_TRANSACTION_PROVIDERS);
-export const DefaultSourceSchema = z.enum(["bank_code", "mcc", "reference", "keyword"]).nullable();
+export const DefaultSourceSchema = z
+  .enum(["bank_code", "mcc", "reference", "keyword", "transfer_pair"])
+  .nullable();
 const DEFAULT_MAX_DATE_RANGE_DAYS = 367;
 const DEFAULT_MAX_LIMIT = 50;
 

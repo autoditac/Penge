@@ -1,13 +1,15 @@
 """Deterministic default categorization cascade (ADR-0060).
 
 Every bank movement without a manual or rule decision receives a default from
-the first local source that yields exactly one category:
+the first local source that yields an unambiguous decision:
 
-1. bank transaction code (ISO 20022 sub-family tokens),
-2. merchant category code (ISO 18245, debits only),
-3. exact public merchant reference match via a reviewed NSI path mapping
+0. own-account transfer pair (``transfer_pair``, via ``penge.household.transfers``),
+1. EUR PKV/Beihilfe medical reimbursement keywords,
+2. bank transaction code (ISO 20022 sub-family tokens),
+3. merchant category code (ISO 18245, debits only),
+4. exact public merchant reference match via a reviewed NSI path mapping
    (debits only),
-4. sign-checked German/Danish keywords.
+5. sign-checked German/Danish keywords.
 
 Ambiguous sources are skipped. Merchant signals never classify credits and are
 ignored for processor-only labels. All tables below are versioned by
@@ -35,7 +37,7 @@ from penge.api.merchant_reference.store_models import (
 )
 from penge.household.schemas import CategoryKind, DefaultSource
 
-MAPPING_VERSION = 3
+MAPPING_VERSION = 4
 REFERENCE_SOURCE_ID = "name-suggestion-index"
 PKV_PARENT_CATEGORY = "Health"
 PKV_SUBCATEGORY = "Private medical (PKV & Beihilfe)"
@@ -60,6 +62,32 @@ _LEGAL_ENTITY_SUFFIX = re.compile(
     re.IGNORECASE,
 )
 _MAX_OPERATOR_NAME_TOKENS = 3
+
+
+def is_card_payment_description(description: str | None) -> bool:
+    """Return whether a remittance description begins with a card-payment prefix."""
+    return bool(description and _CARD_PAYMENT_PREFIX.match(description) is not None)
+
+
+def processor_only_label(label: str) -> bool:
+    """A payment processor's generic banking label is not a merchant identity."""
+    normalized = " ".join(label.casefold().split())
+    words = set(re.findall(r"[a-z]+", normalized))
+    return "paypal" in words and words <= {
+        "paypal",
+        "europe",
+        "s",
+        "a",
+        "r",
+        "l",
+        "sarl",
+        "et",
+        "cie",
+        "sca",
+        "c",
+        "payment",
+        "payments",
+    }
 
 
 def root_category_id(kind: CategoryKind, name: str) -> uuid.UUID:
@@ -91,27 +119,40 @@ class Signals:
 
 @dataclass(frozen=True, slots=True)
 class DefaultDecision:
-    """One explainable default targeting a single usable seeded category."""
+    """One explainable default targeting a seeded category or own-account transfer."""
 
-    kind: CategoryKind
-    category: str
+    kind: CategoryKind | None
+    category: str | None
     source: DefaultSource
     evidence: str
     parent_category: str | None = None
-    treatment: Literal["expense", "income", "refund"] | None = None
+    treatment: Literal["expense", "income", "refund", "transfer"] | None = None
+    related_transaction_id: uuid.UUID | None = None
 
     @property
-    def effective_treatment(self) -> Literal["expense", "income", "refund"]:
-        return self.treatment if self.treatment is not None else self.kind
+    def effective_treatment(self) -> Literal["expense", "income", "refund", "transfer"]:
+        if self.treatment is not None:
+            return self.treatment
+        if self.kind is None:
+            raise ValueError("DefaultDecision requires either treatment or kind")
+        return self.kind
 
     @property
-    def category_id(self) -> uuid.UUID:
+    def category_id(self) -> uuid.UUID | None:
+        if self.kind is None or self.category is None:
+            return None
         if self.parent_category is not None:
             return subcategory_id(self.kind, self.parent_category, self.category)
         return root_category_id(self.kind, self.category)
 
     @property
     def explanation(self) -> str:
+        if self.effective_treatment == "transfer":
+            return (
+                f"default {self.source} (mapping v{MAPPING_VERSION}): {self.evidence} -> transfer"
+            )[:1000]
+        if self.category is None:
+            raise ValueError("Non-transfer DefaultDecision requires a category")
         target = (
             f"{self.parent_category}/{self.category}"
             if self.parent_category is not None
@@ -119,8 +160,7 @@ class DefaultDecision:
         )
         prefix = "refund -> " if self.effective_treatment == "refund" else "-> "
         return (
-            f"default {self.source} (mapping v{MAPPING_VERSION}): "
-            f"{self.evidence} {prefix}{target}"
+            f"default {self.source} (mapping v{MAPPING_VERSION}): {self.evidence} {prefix}{target}"
         )[:1000]
 
 

@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import sys
+import uuid
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 
@@ -50,22 +51,35 @@ class DefaultsSummary:
 
 
 def backfill(session: Session) -> DefaultsSummary:
-    """Apply the cascade to every eligible target inside the caller's transaction."""
+    """Apply active rules first, then evaluate transfer pairs and defaults atomically."""
     service.lock_household(session)
     reference = defaults.load_reference_index(session)
-    transfer_matches = transfers.detect_own_account_transfers(session)
     targets = service.default_targets(session)
-    written = sum(
-        service.apply_cascade(
-            session,
-            key,
-            service.movement_rule(session, key),
-            lambda: reference,
-            transfer_matches=transfer_matches,
-            reconcile_transfer_partners=False,
+    written = 0
+    default_candidates: list[uuid.UUID] = []
+    for key in targets:
+        handled, wrote = service.try_apply_rule(
+            session, key, service.movement_rule(session, key), reconcile_transfer_partners=False
         )
-        for key in targets
-    )
+        written += int(wrote)
+        if not handled:
+            default_candidates.append(key)
+
+    transfer_matches = transfers.detect_own_account_transfers(session)
+    for key in default_candidates:
+        record = session.get(m.Classification, key)
+        if record and service.has_reconciliation(session, key):
+            continue
+        written += int(
+            service.apply_default(
+                session,
+                key,
+                reference,
+                replacing_rule_id=record.rule_id if record else None,
+                transfer_matches=transfer_matches,
+                reconcile_transfer_partners=False,
+            )
+        )
     by_source = {
         str(source): int(count)
         for source, count in session.execute(

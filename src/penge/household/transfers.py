@@ -27,6 +27,7 @@ import uuid
 from bisect import bisect_right
 from collections import deque
 from collections.abc import Iterable, Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -533,8 +534,17 @@ def match_transfer_pairs(
     return matches
 
 
-def detect_own_account_transfers(session: Session) -> dict[uuid.UUID, TransferMatch]:
-    """Load eligible transactions, entities, and ECB FX rates and resolve transfer pairs."""
+def detect_own_account_transfers(
+    session: Session,
+    *,
+    replacing_transaction_ids: AbstractSet[uuid.UUID] = frozenset(),
+) -> dict[uuid.UUID, TransferMatch]:
+    """Load eligible transactions, entities, and ECB FX rates and resolve transfer pairs.
+
+    ``replacing_transaction_ids`` lists rule-classified rows currently being
+    replaced during fallback so they are treated as eligible rather than
+    excluded by their outgoing rule provenance.
+    """
     entity_names = list(session.scalars(select(m.Entity.name)))
     fx_rows = [
         (as_of, rate)
@@ -568,7 +578,13 @@ def detect_own_account_transfers(session: Session) -> dict[uuid.UUID, TransferMa
 
     legs: list[TransferLeg] = []
     for tx, provider, currency, provenance, treatment in rows:
-        if provenance in ("manual", "rule") and treatment != "transfer":
+        if provenance == "manual" and treatment != "transfer":
+            continue
+        if (
+            provenance == "rule"
+            and treatment != "transfer"
+            and tx.id not in replacing_transaction_ids
+        ):
             continue
         is_bank = provider in BANK_PROVIDERS
         legs.append(

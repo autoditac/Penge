@@ -7,12 +7,13 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 
+import pytest
 from sqlalchemy import select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from penge.api.connections.config import ConnectionsConfig
-from penge.household import cli, defaults, service
+from penge.household import cli, defaults, service, transfers
 from penge.household import models as m
 from penge.household import schemas as s
 from penge.household.transfers import TransferLeg, match_transfer_pairs
@@ -678,3 +679,377 @@ def test_on_bank_sync_clears_partner_when_changed_leg_breaks_pair(session: Sessi
     assert writes == 2
     assert session.get(m.Classification, tx_in) is None
     assert session.get(m.Classification, tx_out) is None
+
+
+# --------------------------------------------------------------------------- #
+# Regression tests for edge cases (rules, link edits, unbalanced sync, batches)
+# --------------------------------------------------------------------------- #
+
+
+def _activate_expense_rule(
+    session: Session, account_id: uuid.UUID, counterparty: str, category_id: uuid.UUID
+) -> m.Rule:
+    for day in (1, 2):
+        tx_id = uuid.uuid4()
+        session.add(
+            m.SourceTransaction(
+                id=tx_id,
+                account_id=account_id,
+                ts=datetime(2026, 6, day, 12, tzinfo=UTC),
+                amount=Decimal("-15.00"),
+                kind="withdrawal",
+                counterparty=counterparty,
+            )
+        )
+        session.flush()
+        service.save_classification(
+            session,
+            tx_id,
+            s.ClassificationWrite(
+                expected_revision=0,
+                treatment="expense",
+                allocations=[s.Split(category_id=category_id, amount=Decimal("-15.00"))],
+                explanation="Manual training correction",
+            ),
+        )
+    rule = service.counterparty_rule(session, "gls", service.normalize_label(counterparty))
+    assert rule is not None and rule.state == "active"
+    return rule
+
+
+def test_active_rule_runs_before_transfer_matching_in_sync_and_backfill(
+    session: Session,
+) -> None:
+    categories = _seed_categories(session)
+    session.add(m.Entity(id=uuid.uuid4(), name="Synthetic Erin"))
+    session.add(m.Account(id=ACCOUNT_A, provider="gls", currency="EUR"))
+    session.add(m.Account(id=ACCOUNT_B, provider="ebank", currency="EUR"))
+    session.flush()
+    _activate_expense_rule(session, ACCOUNT_A, "Synthetic Erin", categories["Shopping"])
+
+    # Sync: debit matches active expense rule -> credit must NOT become transfer_pair.
+    sync_debit = uuid.uuid4()
+    sync_credit = uuid.uuid4()
+    session.add_all(
+        [
+            m.SourceTransaction(
+                id=sync_debit,
+                account_id=ACCOUNT_A,
+                ts=datetime(2026, 7, 10, 10, tzinfo=UTC),
+                amount=Decimal("-200.00"),
+                kind="withdrawal",
+                counterparty="Synthetic Erin",
+                description="Umbuchung",
+            ),
+            m.SourceTransaction(
+                id=sync_credit,
+                account_id=ACCOUNT_B,
+                ts=datetime(2026, 7, 10, 12, tzinfo=UTC),
+                amount=Decimal("200.00"),
+                kind="deposit",
+                counterparty="Synthetic Erin",
+                description="Umbuchung",
+            ),
+        ]
+    )
+    session.flush()
+    service.on_bank_sync(
+        session, inserted_ids=[sync_debit, sync_credit], changed_ids=[], reference=EMPTY_REF
+    )
+    debit_cls = service.require(session, m.Classification, sync_debit)
+    assert debit_cls.provenance == "rule" and debit_cls.treatment == "expense"
+    assert session.get(m.Classification, sync_credit) is None
+
+    # Backfill: same guarantee when targets arrive prior to backfill.
+    bf_debit = uuid.uuid4()
+    bf_credit = uuid.uuid4()
+    session.add_all(
+        [
+            m.SourceTransaction(
+                id=bf_debit,
+                account_id=ACCOUNT_A,
+                ts=datetime(2026, 7, 20, 10, tzinfo=UTC),
+                amount=Decimal("-300.00"),
+                kind="withdrawal",
+                counterparty="Synthetic Erin",
+                description="Umbuchung",
+            ),
+            m.SourceTransaction(
+                id=bf_credit,
+                account_id=ACCOUNT_B,
+                ts=datetime(2026, 7, 20, 12, tzinfo=UTC),
+                amount=Decimal("300.00"),
+                kind="deposit",
+                counterparty="Synthetic Erin",
+                description="Umbuchung",
+            ),
+        ]
+    )
+    session.flush()
+    cli.backfill(session)
+    bf_debit_cls = service.require(session, m.Classification, bf_debit)
+    assert bf_debit_cls.provenance == "rule" and bf_debit_cls.treatment == "expense"
+    assert session.get(m.Classification, bf_credit) is None
+
+
+def test_manual_transfer_link_edit_reconciles_old_default_partner(session: Session) -> None:
+    _seed_categories(session)
+    session.add(m.Entity(id=uuid.uuid4(), name="Synthetic Finn"))
+    session.add(m.Account(id=ACCOUNT_A, provider="gls", currency="EUR"))
+    session.add(m.Account(id=ACCOUNT_B, provider="ebank", currency="EUR"))
+    session.add(m.Account(id=ACCOUNT_C, provider="lunar", currency="EUR"))
+
+    tx_a = uuid.uuid4()
+    tx_b = uuid.uuid4()
+    tx_c = uuid.uuid4()
+    session.add_all(
+        [
+            m.SourceTransaction(
+                id=tx_a,
+                account_id=ACCOUNT_A,
+                ts=datetime(2026, 7, 10, 10, tzinfo=UTC),
+                amount=Decimal("-500.00"),
+                kind="withdrawal",
+                counterparty="Synthetic Finn",
+            ),
+            m.SourceTransaction(
+                id=tx_b,
+                account_id=ACCOUNT_B,
+                ts=datetime(2026, 7, 10, 12, tzinfo=UTC),
+                amount=Decimal("500.00"),
+                kind="deposit",
+                counterparty="Synthetic Finn",
+            ),
+            m.SourceTransaction(
+                id=tx_c,
+                account_id=ACCOUNT_C,
+                ts=datetime(2026, 7, 25, 12, tzinfo=UTC),
+                amount=Decimal("500.00"),
+                kind="deposit",
+                counterparty="Synthetic Finn",
+            ),
+        ]
+    )
+    session.flush()
+    assert (
+        service.on_bank_sync(
+            session, inserted_ids=[tx_a, tx_b, tx_c], changed_ids=[], reference=EMPTY_REF
+        )
+        == 2
+    )
+    cls_a = service.require(session, m.Classification, tx_a)
+    assert service.require(session, m.Classification, tx_b).default_source == "transfer_pair"
+
+    # Manual save keeps treatment='transfer' on A but retargets its link from B to C.
+    service.save_classification(
+        session,
+        tx_a,
+        s.ClassificationWrite(
+            expected_revision=cls_a.revision,
+            treatment="transfer",
+            links=[s.ReconciliationLink(related_transaction_id=tx_c, kind="transfer")],
+            explanation="Manual link to account C",
+        ),
+    )
+    assert session.get(m.Classification, tx_b) is None
+
+
+def test_inserting_third_leg_unbalancing_pair_clears_stale_transfer_defaults(
+    session: Session,
+) -> None:
+    _seed_categories(session)
+    session.add(m.Entity(id=uuid.uuid4(), name="Synthetic Gwen"))
+    session.add(m.Account(id=ACCOUNT_A, provider="gls", currency="EUR"))
+    session.add(m.Account(id=ACCOUNT_B, provider="ebank", currency="EUR"))
+
+    tx_d1 = uuid.uuid4()
+    tx_c1 = uuid.uuid4()
+    session.add_all(
+        [
+            m.SourceTransaction(
+                id=tx_d1,
+                account_id=ACCOUNT_A,
+                ts=datetime(2026, 7, 10, 10, tzinfo=UTC),
+                amount=Decimal("-500.00"),
+                kind="withdrawal",
+                counterparty="Synthetic Gwen",
+            ),
+            m.SourceTransaction(
+                id=tx_c1,
+                account_id=ACCOUNT_B,
+                ts=datetime(2026, 7, 10, 12, tzinfo=UTC),
+                amount=Decimal("500.00"),
+                kind="deposit",
+                counterparty="Synthetic Gwen",
+            ),
+        ]
+    )
+    session.flush()
+    assert (
+        service.on_bank_sync(
+            session, inserted_ids=[tx_d1, tx_c1], changed_ids=[], reference=EMPTY_REF
+        )
+        == 2
+    )
+
+    # A second -500 debit arrives -> component becomes 2x1 unbalanced -> both stale defaults clear.
+    tx_d2 = uuid.uuid4()
+    session.add(
+        m.SourceTransaction(
+            id=tx_d2,
+            account_id=ACCOUNT_A,
+            ts=datetime(2026, 7, 11, 10, tzinfo=UTC),
+            amount=Decimal("-500.00"),
+            kind="withdrawal",
+            counterparty="Synthetic Gwen",
+        )
+    )
+    session.flush()
+    service.on_bank_sync(session, inserted_ids=[tx_d2], changed_ids=[], reference=EMPTY_REF)
+    assert session.get(m.Classification, tx_d1) is None
+    assert session.get(m.Classification, tx_c1) is None
+    assert session.get(m.Classification, tx_d2) is None
+
+
+def test_bulk_save_corrections_overrides_both_transfer_legs_without_revision_conflict(
+    session: Session,
+) -> None:
+    categories = _seed_categories(session)
+    session.add(m.Entity(id=uuid.uuid4(), name="Synthetic Hugo"))
+    session.add(m.Account(id=ACCOUNT_A, provider="gls", currency="EUR"))
+    session.add(m.Account(id=ACCOUNT_B, provider="ebank", currency="EUR"))
+
+    tx_out = uuid.uuid4()
+    tx_in = uuid.uuid4()
+    session.add_all(
+        [
+            m.SourceTransaction(
+                id=tx_out,
+                account_id=ACCOUNT_A,
+                ts=datetime(2026, 7, 10, 10, tzinfo=UTC),
+                amount=Decimal("-600.00"),
+                kind="withdrawal",
+                counterparty="Synthetic Hugo",
+            ),
+            m.SourceTransaction(
+                id=tx_in,
+                account_id=ACCOUNT_B,
+                ts=datetime(2026, 7, 10, 12, tzinfo=UTC),
+                amount=Decimal("600.00"),
+                kind="deposit",
+                counterparty="Synthetic Hugo",
+            ),
+        ]
+    )
+    session.flush()
+    service.on_bank_sync(session, inserted_ids=[tx_out, tx_in], changed_ids=[], reference=EMPTY_REF)
+    rev_out = service.require(session, m.Classification, tx_out).revision
+    rev_in = service.require(session, m.Classification, tx_in).revision
+
+    saved = service.save_corrections(
+        session,
+        [
+            s.TransactionCorrection(
+                transaction_id=tx_out,
+                classification=s.ClassificationWrite(
+                    expected_revision=rev_out,
+                    treatment="expense",
+                    allocations=[
+                        s.Split(category_id=categories["Shopping"], amount=Decimal("-600.00"))
+                    ],
+                    explanation="Batch override debit",
+                ),
+            ),
+            s.TransactionCorrection(
+                transaction_id=tx_in,
+                classification=s.ClassificationWrite(
+                    expected_revision=rev_in,
+                    treatment="income",
+                    allocations=[
+                        s.Split(category_id=categories["Salary"], amount=Decimal("600.00"))
+                    ],
+                    explanation="Batch override credit",
+                ),
+            ),
+        ],
+    )
+    assert saved == 2
+    assert service.require(session, m.Classification, tx_out).treatment == "expense"
+    assert service.require(session, m.Classification, tx_in).treatment == "income"
+
+
+def test_disabling_learned_rule_resolves_transfer_pair_and_partner_in_one_pass(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    categories = _seed_categories(session)
+    session.add(m.Entity(id=uuid.uuid4(), name="Synthetic Ida"))
+    session.add(m.Account(id=ACCOUNT_A, provider="gls", currency="EUR"))
+    session.add(m.Account(id=ACCOUNT_B, provider="ebank", currency="EUR"))
+    session.flush()
+    rule = _activate_expense_rule(session, ACCOUNT_A, "Synthetic Ida", categories["Shopping"])
+
+    tx_out = uuid.uuid4()
+    tx_in = uuid.uuid4()
+    tx_extra = uuid.uuid4()
+    session.add_all(
+        [
+            m.SourceTransaction(
+                id=tx_out,
+                account_id=ACCOUNT_A,
+                ts=datetime(2026, 7, 10, 10, tzinfo=UTC),
+                amount=Decimal("-700.00"),
+                kind="withdrawal",
+                counterparty="Synthetic Ida",
+            ),
+            m.SourceTransaction(
+                id=tx_in,
+                account_id=ACCOUNT_B,
+                ts=datetime(2026, 7, 10, 12, tzinfo=UTC),
+                amount=Decimal("700.00"),
+                kind="deposit",
+                counterparty="Synthetic Ida",
+            ),
+            m.SourceTransaction(
+                id=tx_extra,
+                account_id=ACCOUNT_A,
+                ts=datetime(2026, 7, 15, 10, tzinfo=UTC),
+                amount=Decimal("-25.00"),
+                kind="withdrawal",
+                counterparty="Synthetic Ida",
+            ),
+        ]
+    )
+    session.flush()
+    service.on_bank_sync(
+        session, inserted_ids=[tx_out, tx_in, tx_extra], changed_ids=[], reference=EMPTY_REF
+    )
+    assert service.require(session, m.Classification, tx_out).provenance == "rule"
+    assert session.get(m.Classification, tx_in) is None
+
+    detect_calls = 0
+    original_detect = transfers.detect_own_account_transfers
+
+    def counting_detect(
+        db_session: Session, **kwargs: object
+    ) -> dict[uuid.UUID, transfers.TransferMatch]:
+        nonlocal detect_calls
+        detect_calls += 1
+        return original_detect(db_session, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(transfers, "detect_own_account_transfers", counting_detect)
+    service.control_rule(
+        session,
+        rule.id,
+        s.RuleControl(expected_version=rule.version, disabled=True),
+    )
+
+    assert detect_calls == 1
+    out_cls = service.classification_out(
+        session, service.require(session, m.Classification, tx_out)
+    )
+    in_cls = service.classification_out(session, service.require(session, m.Classification, tx_in))
+    assert (out_cls.treatment, out_cls.default_source) == ("transfer", "transfer_pair")
+    assert (in_cls.treatment, in_cls.default_source) == ("transfer", "transfer_pair")
+    assert out_cls.links == [s.ReconciliationLink(related_transaction_id=tx_in, kind="transfer")]
+    assert in_cls.links == [s.ReconciliationLink(related_transaction_id=tx_out, kind="transfer")]
+    assert session.get(m.Classification, tx_extra) is None

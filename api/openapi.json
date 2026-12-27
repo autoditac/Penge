@@ -1192,7 +1192,8 @@
                   "bank_code",
                   "mcc",
                   "reference",
-                  "keyword"
+                  "keyword",
+                  "transfer_pair"
                 ],
                 "type": "string"
               },

@@ -80,6 +80,31 @@ export type HouseholdTrendSeries = {
   readonly surplus: readonly (number | null)[];
 };
 
+export type HouseholdSummaryChartSeries = {
+  readonly current: readonly [number | null, number | null, number | null];
+  readonly previous: readonly [number | null, number | null, number | null];
+};
+
+export function householdSummaryChartSeries(
+  current: HouseholdReportTotals,
+  previous: HouseholdReportTotals,
+  currency: Currency,
+): HouseholdSummaryChartSeries {
+  const key = currencyKey(currency);
+  return {
+    current: [
+      amountForChart(current.income[key]),
+      amountForChart(current.netExpenses[key]),
+      amountForChart(current.surplus[key]),
+    ],
+    previous: [
+      amountForChart(previous.income[key]),
+      amountForChart(previous.netExpenses[key]),
+      amountForChart(previous.surplus[key]),
+    ],
+  };
+}
+
 export function householdTrendSeries(
   points: readonly HouseholdTrendPoint[],
   currency: Currency,

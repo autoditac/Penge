@@ -33,6 +33,7 @@ import type {
 } from "../src/household/types";
 import {
   categoryDrilldownFilters,
+  householdSummaryChartSeries,
   householdTrendSeries,
   periodDrilldownFilters,
 } from "../src/household/reporting";
@@ -1268,6 +1269,14 @@ describe("household report drilldown", () => {
       income: [100],
       netExpenses: [40],
       surplus: [60],
+    });
+    expect(householdSummaryChartSeries(point, point, "DKK")).toEqual({
+      current: [null, null, null],
+      previous: [null, null, null],
+    });
+    expect(householdSummaryChartSeries(point, point, "EUR")).toEqual({
+      current: [100, 40, 60],
+      previous: [100, 40, 60],
     });
   });
 });

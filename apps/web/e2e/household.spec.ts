@@ -27,7 +27,10 @@ test("real household API renders bank reports and persists category mutations", 
   );
   await page.goto("/household/report");
   await Promise.all([summaryResponse, categoriesResponse]);
-  await expect(page.getByText("Gross expenses", { exact: true }).first()).toBeVisible();
+  await expect(
+    page.getByRole("img", { name: /income, net expenses and surplus comparison/i }),
+  ).toBeVisible();
+  await expect(page.getByText("Coverage is partial")).toHaveCount(0);
   await expect(page.getByRole("tab", { name: "Overview", exact: true })).toBeVisible();
 
   await page.getByRole("tab", { name: "Transactions", exact: true }).click();

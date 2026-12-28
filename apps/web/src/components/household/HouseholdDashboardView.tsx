@@ -2,6 +2,10 @@ import { useMemo } from "react";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
+import FormControl from "@mui/material/FormControl";
+import InputLabel from "@mui/material/InputLabel";
+import MenuItem from "@mui/material/MenuItem";
+import Select from "@mui/material/Select";
 import Stack from "@mui/material/Stack";
 import Table from "@mui/material/Table";
 import TableBody from "@mui/material/TableBody";
@@ -32,7 +36,7 @@ import type {
   HouseholdFilterOptions,
   HouseholdFilters as HouseholdFilterValues,
 } from "../../household/types";
-import { formatCompact, formatMoney } from "../../money";
+import { formatCompact, formatMoney, parseDecimal } from "../../money";
 import { formatHouseholdSourceAmount } from "../../household/money";
 import { displayHouseholdCount } from "../../household/display";
 import { displayIsoDate } from "../../i18n/format";
@@ -416,6 +420,22 @@ function SummaryChart({
   );
 }
 
+function hasPeriodActivity(point: HouseholdTrendPoint): boolean {
+  const amounts = [
+    point.income.eur,
+    point.income.dkk,
+    point.grossExpenses.eur,
+    point.grossExpenses.dkk,
+    point.refunds.eur,
+    point.refunds.dkk,
+    point.netExpenses.eur,
+    point.netExpenses.dkk,
+    point.surplus.eur,
+    point.surplus.dkk,
+  ];
+  return amounts.some((entry) => !entry.complete || (parseDecimal(entry.amount) ?? 0) !== 0);
+}
+
 function TrendCharts({
   points,
   filters,
@@ -433,11 +453,19 @@ function TrendCharts({
     surplus: t("metrics.surplus"),
   };
   const option = useTrendOption(points, currency, seriesNames);
+  const activePoints = useMemo(() => points.filter(hasPeriodActivity), [points]);
   const onPointClick = (index: number): void => {
     const point = points[index];
     if (point !== undefined) {
       onDrilldown(periodDrilldownFilters(filters, point));
     }
+  };
+  const periodLabel = (point: HouseholdTrendPoint): string => {
+    const start = displayIsoDate(point.periodStart);
+    const end = displayIsoDate(point.periodEnd);
+    return point.periodStart === point.periodEnd
+      ? start
+      : t("dashboard.reviewPeriodRange", { start, end });
   };
 
   return (
@@ -453,20 +481,41 @@ function TrendCharts({
         })}
         onDataPointClick={onPointClick}
       />
-      <Stack spacing={0.5} sx={{ mt: 1 }}>
-        {points.map((point) => (
-          <Button
-            key={`${point.periodStart}:${point.periodEnd}`}
-            onClick={() => onDrilldown(periodDrilldownFilters(filters, point))}
-            sx={{ alignSelf: "flex-start", minHeight: 44, textTransform: "none" }}
+      {activePoints.length > 0 ? (
+        <FormControl size="small" sx={{ mt: 1.5, minWidth: 240 }}>
+          <InputLabel id="trend-review-period-label" shrink>
+            {t("dashboard.reviewPeriodLabel")}
+          </InputLabel>
+          <Select
+            labelId="trend-review-period-label"
+            label={t("dashboard.reviewPeriodLabel")}
+            value=""
+            displayEmpty
+            notched
+            onChange={(event) => {
+              const selectedKey = event.target.value;
+              const match = activePoints.find(
+                (point) => `${point.periodStart}:${point.periodEnd}` === selectedKey,
+              );
+              if (match !== undefined) {
+                onDrilldown(periodDrilldownFilters(filters, match));
+              }
+            }}
           >
-            {t("dashboard.reviewPeriod", {
-              start: displayIsoDate(point.periodStart),
-              end: displayIsoDate(point.periodEnd),
+            <MenuItem value="" disabled>
+              {t("dashboard.reviewPeriodPlaceholder")}
+            </MenuItem>
+            {activePoints.map((point) => {
+              const key = `${point.periodStart}:${point.periodEnd}`;
+              return (
+                <MenuItem key={key} value={key}>
+                  {periodLabel(point)}
+                </MenuItem>
+              );
             })}
-          </Button>
-        ))}
-      </Stack>
+          </Select>
+        </FormControl>
+      ) : null}
     </Box>
   );
 }
@@ -488,9 +537,13 @@ function useTrendOption(
     const palette = chartPalette();
     return {
       color: [...palette],
-      tooltip: { trigger: "axis" },
-      legend: { textStyle: { color: chartTextColor() } },
-      grid: { left: 64, right: 20, top: 36, bottom: 42 },
+      tooltip: {
+        trigger: "axis",
+        valueFormatter: (value) =>
+          typeof value === "number" && Number.isFinite(value) ? formatMoney(value, currency) : "—",
+      },
+      legend: { top: 0, textStyle: { color: chartTextColor() } },
+      grid: { left: 64, right: 20, top: 40, bottom: 32 },
       xAxis: {
         type: "category",
         data: points.map(({ periodStart }) => displayIsoDate(periodStart)),

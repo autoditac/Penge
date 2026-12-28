@@ -849,12 +849,29 @@ describe("household live API wiring", () => {
         } else if (url.pathname === "/household/categories") {
           body = [category];
         } else if (url.pathname === "/household/reports/summary") {
+          const zeroAmount = {
+            amount: "0.00",
+            known_subtotal: "0.00",
+            complete: true,
+            missing_count: 0,
+          };
+          const zeroPair = { eur: zeroAmount, dkk: zeroAmount };
+          const zeroTotals = {
+            income: zeroPair,
+            gross_expenses: zeroPair,
+            refunds: zeroPair,
+            net_expenses: zeroPair,
+            surplus: zeroPair,
+          };
           body = {
             filters,
             current: { since: filters.since, until: filters.until, totals },
             previous: { since: "2026-09-01", until: "2026-09-03", totals },
             change: totals,
-            points: [{ period_start: "2026-10-02", period_end: "2026-10-02", totals }],
+            points: [
+              { period_start: "2026-10-01", period_end: "2026-10-01", totals: zeroTotals },
+              { period_start: "2026-10-02", period_end: "2026-10-02", totals },
+            ],
             coverage,
             freshness,
           };
@@ -914,13 +931,15 @@ describe("household live API wiring", () => {
     );
     renderPage("/household/report");
 
-    const review = await screen.findByRole("button", { name: "Review 2026-10-02 to 2026-10-02" });
+    const reviewSelect = await screen.findByRole("combobox", { name: "Review period" });
     expect(screen.getByRole("button", { name: "This month", pressed: true })).toBeInTheDocument();
     const summary = requests.find((url) => url.pathname === "/household/reports/summary");
     expect(summary?.searchParams.get("granularity")).toBe("day");
     expect(summary?.searchParams.get("since")).toMatch(/^\d{4}-\d{2}-01$/);
 
-    await user.click(review);
+    await user.click(reviewSelect);
+    expect(screen.queryByRole("option", { name: "2026-10-01" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("option", { name: "2026-10-02" }));
 
     expect(
       await screen.findByRole("button", { name: "Custom", pressed: true }),

@@ -49,21 +49,25 @@ export function useHouseholdReimbursements(
 
 export function useHouseholdReportSummary(
   filters: HouseholdFilters,
+  enabled = true,
 ): UseQueryResult<HouseholdReportSummaryResponse, Error> {
   return useQuery({
     queryKey: ["household", "reports", "summary", filters],
     queryFn: () => fetchHouseholdReportSummary(filters),
     staleTime,
+    enabled,
   });
 }
 
 export function useHouseholdReportCategories(
   filters: HouseholdFilters,
+  enabled = true,
 ): UseQueryResult<HouseholdReportCategoriesResponse, Error> {
   return useQuery({
     queryKey: ["household", "reports", "categories", filters],
     queryFn: () => fetchHouseholdReportCategories(filters),
     staleTime,
+    enabled,
   });
 }
 

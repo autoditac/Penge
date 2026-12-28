@@ -17,6 +17,8 @@ type TimeframeSelectorProps = {
   readonly ariaLabel: string;
   /** Anchor date for presets (YYYY-MM-DD); defaults to today. */
   readonly today?: string;
+  /** Optional custom resolver for preset date bounds (e.g. completed calendar months). */
+  readonly resolvePreset?: (preset: TimeframePreset, today: string) => Timeframe;
 };
 
 export function TimeframeSelector({
@@ -25,6 +27,7 @@ export function TimeframeSelector({
   onChange,
   ariaLabel,
   today,
+  resolvePreset = presetTimeframe,
 }: TimeframeSelectorProps): React.JSX.Element {
   const { t } = useTranslation();
   const options: readonly SegmentedOption<TimeframeChoice>[] = [
@@ -42,7 +45,7 @@ export function TimeframeSelector({
           onChange(
             choice === "custom"
               ? { ...value, preset: "custom" }
-              : presetTimeframe(choice, today ?? timeframeToday()),
+              : resolvePreset(choice, today ?? timeframeToday()),
           );
         }}
       />

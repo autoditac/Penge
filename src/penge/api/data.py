@@ -464,12 +464,21 @@ _HOUSEHOLD_TRANSACTION_CANDIDATES = """
           or f.entity_id::text = any(cast(:entity_ids as text[]))
       )
       and (
-          not :category_filter
+          (not :category_filter and cardinality(cast(:excluded_category_ids as text[])) = 0)
           or exists (
               select 1
               from analytics_marts.fct_household_report_allocation as selected
               where selected.transaction_id = f.transaction_id
-                and selected.category_id::text = any(cast(:category_ids as text[]))
+                and (
+                    not :category_filter
+                    or selected.category_id::text = any(cast(:category_ids as text[]))
+                )
+                and (
+                    selected.category_id is null
+                    or not (
+                        selected.category_id::text = any(cast(:excluded_category_ids as text[]))
+                    )
+                )
           )
       )
       and (
@@ -553,6 +562,7 @@ def fetch_household_transaction_page(
     entity_ids: list[str],
     category_ids: list[str],
     category_filter: bool,
+    excluded_category_ids: list[str] | None = None,
     search: str | None,
     limit: int,
     offset: int,
@@ -565,6 +575,7 @@ def fetch_household_transaction_page(
         "entity_ids": entity_ids,
         "category_ids": category_ids,
         "category_filter": category_filter,
+        "excluded_category_ids": excluded_category_ids or [],
         "search": search.casefold() if search is not None else None,
         "limit": limit,
         "offset": offset,

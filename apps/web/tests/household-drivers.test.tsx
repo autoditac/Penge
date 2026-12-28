@@ -4,10 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { HouseholdExpenseDriversResponse } from "../src/api/schemas";
-import {
-  driverWindowForMode,
-  ExpenseDriversPanel,
-} from "../src/components/household/ExpenseDriversPanel";
+import { ExpenseDriversPanel } from "../src/components/household/ExpenseDriversPanel";
+import type { ReportCurrencyPair } from "../src/household/reporting";
 import { i18n } from "../src/i18n";
 import { renderWithTheme } from "./test-utils";
 
@@ -29,6 +27,11 @@ const rate = (eur: string, dkk: string) => ({
 const pair = (eur: string, dkk: string) => ({
   eur: { amount: eur, known_subtotal: eur, complete: true, missing_count: 0 },
   dkk: { amount: dkk, known_subtotal: dkk, complete: true, missing_count: 0 },
+});
+
+const viewPair = (eur: string, dkk: string): ReportCurrencyPair => ({
+  eur: { amount: eur, knownSubtotal: eur, complete: true },
+  dkk: { amount: dkk, knownSubtotal: dkk, complete: true },
 });
 
 const sampleDrivers: HouseholdExpenseDriversResponse = {
@@ -156,6 +159,25 @@ const sampleDrivers: HouseholdExpenseDriversResponse = {
       ],
       children: [],
     },
+    {
+      category_id: "empty-cat",
+      parent_id: null,
+      name: "Unused Category",
+      sort_order: 3,
+      archived: false,
+      transaction_count: 0,
+      current_monthly: rate("0.00", "0.00"),
+      baseline_median: rate("0.00", "0.00"),
+      baseline_p25: rate("0.00", "0.00"),
+      baseline_p75: rate("0.00", "0.00"),
+      delta_monthly: rate("0.00", "0.00"),
+      delta_pct: { eur: null, dkk: null },
+      status: "normal",
+      is_one_off: false,
+      top_transaction: null,
+      sparkline: [],
+      children: [],
+    },
   ],
   coverage: {
     history_start: "2025-09-01",
@@ -186,48 +208,28 @@ const sampleDrivers: HouseholdExpenseDriversResponse = {
   },
 };
 
-describe("driverWindowForMode", () => {
-  it("resolves complete trailing months across year boundaries", () => {
-    expect(driverWindowForMode("rolling3m", "2026-02-01", "2026-02-15", "2026-02-15")).toEqual({
-      since: "2025-11-01",
-      until: "2026-01-31",
-      baselineMonths: 12,
-    });
-    expect(driverWindowForMode("yoy12m", "2026-02-01", "2026-02-15", "2026-02-15")).toEqual({
-      since: "2025-02-01",
-      until: "2026-01-31",
-      baselineMonths: 12,
-    });
-    expect(driverWindowForMode("selected", "2026-02-01", "2026-02-15", "2026-02-15")).toEqual({
-      since: "2026-02-01",
-      until: "2026-02-15",
-      baselineMonths: 12,
-    });
-  });
-});
-
 describe("ExpenseDriversPanel", () => {
-  it("shows run-rate summary, expands subcategories, flags one-offs, and drills down", async () => {
+  it("shows period totals, filters dead zero rows, expands subcategories, shows unclassified row, and drills down", async () => {
     const user = userEvent.setup();
-    const onModeChange = vi.fn();
-    const onExcludeChange = vi.fn();
     const onDrilldown = vi.fn();
+    const onReviewUnclassified = vi.fn();
+    const periodTotals = new Map<string, ReportCurrencyPair>([
+      ["transport", viewPair("1950.00", "14625.00")],
+      ["car", viewPair("1800.00", "13500.00")],
+      ["train", viewPair("150.00", "1125.00")],
+      ["groceries", viewPair("1560.00", "11700.00")],
+    ]);
 
     renderWithTheme(
       <ExpenseDriversPanel
-        mode="rolling3m"
-        onModeChange={onModeChange}
-        excludeCategoryOptions={[
-          { id: "transport", label: "Transport" },
-          { id: "pkv", label: "Health / PKV & Beihilfe" },
-        ]}
-        excludedCategoryIds={[]}
-        onExcludedCategoryIdsChange={onExcludeChange}
         data={sampleDrivers}
         loading={false}
         error={null}
         onRetry={vi.fn()}
         onDrilldownCategory={onDrilldown}
+        periodTotalsByCategory={periodTotals}
+        unclassifiedExpenses={{ count: 2, amount: viewPair("85.00", "637.50") }}
+        onReviewUnclassified={onReviewUnclassified}
       />,
     );
 
@@ -241,39 +243,59 @@ describe("ExpenseDriversPanel", () => {
     ).toBeInTheDocument();
 
     const table = screen.getByRole("table", { name: "Expense categories versus 12-month median" });
+    expect(within(table).getByText("Total")).toBeInTheDocument();
+    expect(within(table).getByText("Pace / mo")).toBeInTheDocument();
+    expect(within(table).getByText("€1,950")).toBeInTheDocument();
+    expect(within(table).getByText("€1,560")).toBeInTheDocument();
+    expect(within(table).queryByText("Unused Category")).not.toBeInTheDocument();
     expect(within(table).queryByText("Car")).not.toBeInTheDocument();
+
+    // Unclassified expenses reconciliation row links to Transactions review.
+    expect(within(table).getByText("€85")).toBeInTheDocument();
+    expect(within(table).getByText("2 transactions")).toBeInTheDocument();
+    expect(within(table).getByText("Needs category")).toBeInTheDocument();
+    await user.click(within(table).getByRole("button", { name: "Unclassified expenses" }));
+    expect(onReviewUnclassified).toHaveBeenCalledOnce();
 
     await user.click(within(table).getByRole("button", { name: "Expand Transport" }));
     expect(within(table).getByText("Car")).toBeInTheDocument();
     expect(within(table).getByText("Train")).toBeInTheDocument();
+    expect(within(table).getByText("€1,800")).toBeInTheDocument();
 
-    await user.click(
-      within(table).getByRole("button", { name: "Review driver transactions for Car" }),
-    );
+    await user.click(within(table).getByRole("button", { name: "Car" }));
     expect(onDrilldown).toHaveBeenCalledWith("car", "2026-09-01", "2026-11-30");
+  });
 
-    await user.click(screen.getByRole("button", { name: "12M vs. prior 12M" }));
-    expect(onModeChange).toHaveBeenCalledWith("yoy12m");
+  it("scopes to a selected global category and auto-expands its children", () => {
+    renderWithTheme(
+      <ExpenseDriversPanel
+        data={sampleDrivers}
+        loading={false}
+        error={null}
+        onRetry={vi.fn()}
+        onDrilldownCategory={vi.fn()}
+        selectedCategoryId="transport"
+        unclassifiedExpenses={{ count: 2, amount: viewPair("85.00", "637.50") }}
+      />,
+    );
 
-    await user.click(screen.getByRole("combobox", { name: "Exclude categories" }));
-    await user.click(screen.getByRole("option", { name: "Health / PKV & Beihilfe" }));
-    expect(onExcludeChange).toHaveBeenCalledWith(["pkv"]);
+    const table = screen.getByRole("table", { name: "Expense categories versus 12-month median" });
+    expect(within(table).getByText("Transport")).toBeInTheDocument();
+    expect(within(table).getByText("Car")).toBeInTheDocument();
+    expect(within(table).queryByText("Groceries")).not.toBeInTheDocument();
+    expect(within(table).queryByText("Unclassified expenses")).not.toBeInTheDocument();
   });
 
   it("renders German labels cleanly", async () => {
     await i18n.changeLanguage("de");
     renderWithTheme(
       <ExpenseDriversPanel
-        mode="rolling3m"
-        onModeChange={vi.fn()}
-        excludeCategoryOptions={[]}
-        excludedCategoryIds={[]}
-        onExcludedCategoryIdsChange={vi.fn()}
         data={sampleDrivers}
         loading={false}
         error={null}
         onRetry={vi.fn()}
         onDrilldownCategory={vi.fn()}
+        unclassifiedExpenses={{ count: 1, amount: viewPair("42.00", "315.00") }}
       />,
     );
 
@@ -281,8 +303,12 @@ describe("ExpenseDriversPanel", () => {
     const table = screen.getByRole("table", {
       name: "Ausgabenkategorien im Vergleich zum 12-Monats-Median",
     });
+    expect(within(table).getByText("Gesamt")).toBeInTheDocument();
+    expect(within(table).getByText("Schnitt / Mon.")).toBeInTheDocument();
     expect(within(table).getByText("Einmaleffekt")).toBeInTheDocument();
     expect(within(table).getByText("Über Normalbereich")).toBeInTheDocument();
+    expect(within(table).getByText("Ausgaben ohne Kategorie")).toBeInTheDocument();
+    expect(within(table).getByText("1 Umsatz")).toBeInTheDocument();
     expect(within(table).getByText(/76,9 %/)).toBeInTheDocument();
   });
 
@@ -305,11 +331,6 @@ describe("ExpenseDriversPanel", () => {
     };
     renderWithTheme(
       <ExpenseDriversPanel
-        mode="rolling3m"
-        onModeChange={vi.fn()}
-        excludeCategoryOptions={[]}
-        excludedCategoryIds={[]}
-        onExcludedCategoryIdsChange={vi.fn()}
         data={withRefund}
         loading={false}
         error={null}

@@ -235,6 +235,7 @@ def build_summary_response(
     filters: HouseholdReportFilters,
     coverage: HouseholdReportCoverage,
     freshness: HouseholdReportFreshness,
+    exclude_category_ids: frozenset[str] = frozenset(),
 ) -> HouseholdReportSummaryResponse:
     """Build current/prior totals and a zero-filled daily/monthly/yearly trend."""
     previous_since, previous_until = previous_window(filters.since, filters.until)
@@ -248,6 +249,7 @@ def build_summary_response(
         account_ids=account_ids,
         entity_ids=entity_ids,
         category_id=filters.category_id,
+        exclude_category_ids=exclude_category_ids,
     )
     previous = aggregate_bank_transactions(
         transactions,
@@ -257,6 +259,7 @@ def build_summary_response(
         account_ids=account_ids,
         entity_ids=entity_ids,
         category_id=filters.category_id,
+        exclude_category_ids=exclude_category_ids,
     )
     transactions_by_period: dict[date, list[BankTransaction]] = defaultdict(list)
     for transaction in transactions:
@@ -283,6 +286,7 @@ def build_summary_response(
                     account_ids=account_ids,
                     entity_ids=entity_ids,
                     category_id=filters.category_id,
+                    exclude_category_ids=exclude_category_ids,
                 ).totals
             ),
         )
@@ -326,6 +330,7 @@ def build_category_response(
     filters: HouseholdReportFilters,
     coverage: HouseholdReportCoverage,
     freshness: HouseholdReportFreshness,
+    exclude_category_ids: frozenset[str] = frozenset(),
 ) -> HouseholdCategoryReportResponse:
     """Build parent-category rollups without adding ancestors to household totals."""
     rollups = category_rollups(
@@ -335,6 +340,7 @@ def build_category_response(
         until=filters.until,
         account_ids=frozenset(filters.account_ids),
         entity_ids=frozenset(filters.entity_ids) or None,
+        exclude_category_ids=exclude_category_ids,
     )
     nodes = _category_tree(categories, rollups)
     if filters.category_id is not None:
@@ -550,6 +556,7 @@ def build_transactions_response(
     limit: int,
     offset: int,
     total: int,
+    exclude_category_ids: frozenset[str] = frozenset(),
 ) -> HouseholdReportTransactionsResponse:
     """Build transaction-grain rows with exact matching split subtotals."""
     aggregate_bank_transactions(
@@ -557,11 +564,15 @@ def build_transactions_response(
         categories,
         since=filters.since,
         until=filters.until,
+        exclude_category_ids=exclude_category_ids,
     )
     category_by_id = {category.category_id: category for category in categories}
     selected_categories = (
         _descendants(categories, filters.category_id) if filters.category_id is not None else None
     )
+    excluded_categories: set[str] = set()
+    for excluded_id in exclude_category_ids:
+        excluded_categories.update(_descendants(categories, excluded_id))
     response_items: list[HouseholdReportTransaction] = []
     for transaction in transactions:
         reportable = [
@@ -570,9 +581,14 @@ def build_transactions_response(
         matching = [
             allocation
             for allocation in reportable
-            if selected_categories is None or allocation.category_id in selected_categories
+            if (selected_categories is None or allocation.category_id in selected_categories)
+            and allocation.category_id not in excluded_categories
         ]
         if selected_categories is not None and not matching:
+            continue
+        if excluded_categories and all(
+            allocation.category_id in excluded_categories for allocation in transaction.allocations
+        ):
             continue
         bank_amount_pair = _currency_pair(transaction.allocations)
         matching_pair = _currency_pair(matching)
@@ -598,7 +614,9 @@ def build_transactions_response(
         }
         merchant_name = next(iter(matched_merchants)) if len(matched_merchants) == 1 else None
         treatment_allocations = (
-            matching if selected_categories is not None else transaction.allocations
+            matching
+            if (selected_categories is not None or (excluded_categories and matching))
+            else transaction.allocations
         )
         treatments = {allocation.treatment for allocation in treatment_allocations}
         if len(treatments) != 1:
@@ -709,6 +727,7 @@ def build_report_coverage(
     category_id: str | None,
     history_start: date | None,
     unmatched_detail_count: int,
+    exclude_category_ids: frozenset[str] = frozenset(),
 ) -> HouseholdReportCoverage:
     """Build coverage counts using the same bank, member, date, and category scope."""
     scoped = tuple(
@@ -737,6 +756,7 @@ def build_report_coverage(
         account_ids=frozenset(account_ids),
         entity_ids=frozenset(entity_ids) or None,
         category_id=category_id,
+        exclude_category_ids=exclude_category_ids,
     )
     return report_coverage(
         report=report,

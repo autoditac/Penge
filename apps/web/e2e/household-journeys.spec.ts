@@ -54,6 +54,7 @@ test("filtered report drilldown and keyboard bulk/split corrections conserve ban
 }, testInfo) => {
   const label = `Synthetic browser ${testInfo.project.name}`;
   await page.goto("/household/report");
+  await page.getByRole("button", { name: "This month", exact: true }).click();
   const drilldown = page.waitForResponse((response) =>
     apiResponse(response, "/household/reports/transactions"),
   );

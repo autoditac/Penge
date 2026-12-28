@@ -7598,6 +7598,27 @@
             }
           },
           {
+            "description": "Repeat to exclude expense category ids (and their descendants) from drivers.",
+            "in": "query",
+            "name": "exclude_category_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Repeat to exclude expense category ids (and their descendants) from drivers.",
+              "title": "Exclude Category Id"
+            }
+          },
+          {
             "in": "query",
             "name": "granularity",
             "required": false,
@@ -8030,6 +8051,27 @@
             }
           },
           {
+            "description": "Repeat to exclude expense category ids (and their descendants) from drivers.",
+            "in": "query",
+            "name": "exclude_category_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Repeat to exclude expense category ids (and their descendants) from drivers.",
+              "title": "Exclude Category Id"
+            }
+          },
+          {
             "in": "query",
             "name": "granularity",
             "required": false,
@@ -8165,6 +8207,27 @@
               ],
               "description": "Category id; includes descendant categories.",
               "title": "Category Id"
+            }
+          },
+          {
+            "description": "Repeat to exclude expense category ids (and their descendants) from drivers.",
+            "in": "query",
+            "name": "exclude_category_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Repeat to exclude expense category ids (and their descendants) from drivers.",
+              "title": "Exclude Category Id"
             }
           },
           {

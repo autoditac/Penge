@@ -69,6 +69,7 @@ transaction reads:
 | repeated `account_id` | Restrict to selected accounts; omitted means the default checking-account scope. |
 | repeated `entity_id` | Restrict to household members. |
 | `category_id` | Filter allocation lines to this category and its descendants. |
+| repeated `exclude_category_id` | Omit allocations in these categories and their descendants across summary, categories, drivers, and transaction drilldowns (for example, pass-through PKV & Beihilfe medical costs). |
 
 `entity_id` is the API's canonical member identifier, matching the existing
 read API vocabulary. The UI should retain the echoed filters when opening a

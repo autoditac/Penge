@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { HouseholdPage } from "../src/pages/Household";
 import { NotificationsProvider } from "../src/components/Notifications";
 import { fetchHouseholdReportSummary } from "../src/api/householdReportsClient";
+import { PKV_CATEGORY_ID } from "../src/household/defaultCategories";
 import type { components } from "../src/api/schema";
 import {
   householdClassificationSchema,
@@ -245,7 +246,10 @@ function renderPage(path: string): void {
   );
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  window.localStorage.clear();
+});
 
 describe("household live API wiring", () => {
   it("writes explicit first-time merchant confirmation with the category correction", async () => {
@@ -722,8 +726,41 @@ describe("household live API wiring", () => {
     expect(await screen.findByText("detail save conflict")).toBeInTheDocument();
   });
 
-  it("renders validated reports and keeps exact category drilldown filters", async () => {
+  it("renders unified report, defaults PKV exclusion across all endpoints, and keeps exact category drilldown filters", async () => {
+    const user = userEvent.setup();
     const requests: URL[] = [];
+    const pkvCategory = {
+      id: PKV_CATEGORY_ID,
+      parent_id: null,
+      name: "Private medical (PKV & Beihilfe)",
+      kind: "expense",
+      sort_order: 1,
+      archived: false,
+      revision: 1,
+    };
+    const incomeCategory = {
+      id: "category-salary",
+      parent_id: null,
+      name: "Salary",
+      kind: "income",
+      sort_order: 0,
+      archived: false,
+      revision: 1,
+    };
+    const zeroAmount = {
+      amount: "0.00",
+      known_subtotal: "0.00",
+      complete: true,
+      missing_count: 0,
+    };
+    const zeroPair = { eur: zeroAmount, dkk: zeroAmount };
+    const incomeOnlyTotals = {
+      income: pair,
+      gross_expenses: zeroPair,
+      refunds: zeroPair,
+      net_expenses: zeroPair,
+      surplus: pair,
+    };
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: URL) => {
@@ -734,12 +771,12 @@ describe("household live API wiring", () => {
         if (url.pathname === "/accounts") {
           body = [];
         } else if (url.pathname === "/household/categories") {
-          body = [category];
+          body = [category, pkvCategory, incomeCategory];
         } else if (url.pathname === "/household/reports/summary") {
           body = {
             filters,
             current: { since: filters.since, until: filters.until, totals },
-            previous: { since: "2026-09-01", until: "2026-09-03", totals },
+            previous: { since: "2026-06-01", until: "2026-08-31", totals },
             change: totals,
             points: [],
             coverage,
@@ -753,6 +790,13 @@ describe("household live API wiring", () => {
                 ...category,
                 category_id: category.id,
                 totals,
+                children: [],
+                transaction_count: 1,
+              },
+              {
+                ...incomeCategory,
+                category_id: incomeCategory.id,
+                totals: incomeOnlyTotals,
                 children: [],
                 transaction_count: 1,
               },
@@ -800,7 +844,42 @@ describe("household live API wiring", () => {
               },
               delta_pct: { eur: "11.1", dkk: "11.1" },
             },
-            categories: [],
+            categories: [
+              {
+                category_id: category.id,
+                parent_id: null,
+                name: category.name,
+                sort_order: 0,
+                archived: false,
+                transaction_count: 1,
+                current_monthly: {
+                  eur: { amount: "100.00", complete: true },
+                  dkk: { amount: "750.00", complete: true },
+                },
+                baseline_median: {
+                  eur: { amount: "90.00", complete: true },
+                  dkk: { amount: "675.00", complete: true },
+                },
+                baseline_p25: {
+                  eur: { amount: "80.00", complete: true },
+                  dkk: { amount: "600.00", complete: true },
+                },
+                baseline_p75: {
+                  eur: { amount: "100.00", complete: true },
+                  dkk: { amount: "750.00", complete: true },
+                },
+                delta_monthly: {
+                  eur: { amount: "10.00", complete: true },
+                  dkk: { amount: "75.00", complete: true },
+                },
+                delta_pct: { eur: "11.1", dkk: "11.1" },
+                status: "normal",
+                is_one_off: false,
+                top_transaction: null,
+                sparkline: [],
+                children: [],
+              },
+            ],
             coverage,
             freshness,
           };
@@ -813,30 +892,56 @@ describe("household live API wiring", () => {
       }),
     );
     renderPage("/household/report");
-    const categoryButton = await screen.findByRole("button", { name: "Synthetic groceries" });
+    const categoryButton = await screen.findByRole("button", {
+      name: "Synthetic groceries",
+    });
     expect(
       screen.getByRole("img", {
         name: "Household income, net expenses and surplus comparison in euros",
       }),
     ).toBeInTheDocument();
     expect(screen.getAllByText(/Previous equal-length period:/)).toHaveLength(3);
+    expect(screen.getByRole("switch", { name: "Hide PKV & Beihilfe" })).toBeChecked();
+    expect(screen.getByRole("button", { name: "Salary" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Unclassified expenses" })).toBeInTheDocument();
     expect(screen.queryByText("Coverage is partial")).not.toBeInTheDocument();
-    expect(screen.queryByText(/cannot certify complete history coverage/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Report generated:/)).not.toBeInTheDocument();
-    await userEvent.setup().click(categoryButton);
+
+    // PKV exclusion is passed consistently to summary, categories, and drivers.
+    const summary = requests.find((url) => url.pathname === "/household/reports/summary");
+    const categoriesReq = requests.find((url) => url.pathname === "/household/reports/categories");
+    const driversReq = requests.find((url) => url.pathname === "/household/reports/drivers");
+    expect(summary?.searchParams.getAll("exclude_category_id")).toEqual([PKV_CATEGORY_ID]);
+    expect(categoriesReq?.searchParams.getAll("exclude_category_id")).toEqual([PKV_CATEGORY_ID]);
+    expect(driversReq?.searchParams.getAll("exclude_category_id")).toEqual([PKV_CATEGORY_ID]);
+
+    await user.click(categoryButton);
     await screen.findByText(/matching household bank transactions/i);
     const drilldown = requests.find((url) => url.pathname === "/household/reports/transactions");
     expect(drilldown).toBeDefined();
-    const summary = requests.find((url) => url.pathname === "/household/reports/summary");
     expect(drilldown?.searchParams.get("category_id")).toBe(category.id);
+    expect(drilldown?.searchParams.getAll("exclude_category_id")).toEqual([PKV_CATEGORY_ID]);
     for (const key of ["since", "until", "granularity"]) {
       expect(drilldown?.searchParams.get(key)).toBe(summary?.searchParams.get(key));
     }
   });
 
-  it("defaults to this month by day and switches to Custom after a period drilldown", async () => {
+  it("defaults to Last 3 months by month, hides incomplete previous comparison, and switches to Custom via Review period dropdown", async () => {
     const user = userEvent.setup();
     const requests: URL[] = [];
+    const zeroAmount = {
+      amount: "0.00",
+      known_subtotal: "0.00",
+      complete: true,
+      missing_count: 0,
+    };
+    const zeroPair = { eur: zeroAmount, dkk: zeroAmount };
+    const emptyTotals = {
+      income: zeroPair,
+      gross_expenses: zeroPair,
+      refunds: zeroPair,
+      net_expenses: zeroPair,
+      surplus: zeroPair,
+    };
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: URL) => {
@@ -852,9 +957,13 @@ describe("household live API wiring", () => {
           body = {
             filters,
             current: { since: filters.since, until: filters.until, totals },
-            previous: { since: "2026-09-01", until: "2026-09-03", totals },
+            // Previous period starts before history_start ("2025-07-01") -> hide comparison.
+            previous: { since: "2025-01-01", until: "2025-03-31", totals },
             change: totals,
-            points: [{ period_start: "2026-10-02", period_end: "2026-10-02", totals }],
+            points: [
+              { period_start: "2026-10-01", period_end: "2026-10-01", totals: emptyTotals },
+              { period_start: "2026-10-02", period_end: "2026-10-02", totals },
+            ],
             coverage,
             freshness,
           };
@@ -914,13 +1023,23 @@ describe("household live API wiring", () => {
     );
     renderPage("/household/report");
 
-    const review = await screen.findByRole("button", { name: "Review 2026-10-02 to 2026-10-02" });
-    expect(screen.getByRole("button", { name: "This month", pressed: true })).toBeInTheDocument();
-    const summary = requests.find((url) => url.pathname === "/household/reports/summary");
-    expect(summary?.searchParams.get("granularity")).toBe("day");
-    expect(summary?.searchParams.get("since")).toMatch(/^\d{4}-\d{2}-01$/);
+    expect(
+      await screen.findByRole("button", { name: "Last 3 months", pressed: true }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Prior equal-length comparison hidden because available history starts 2025-07-01.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Previous equal-length period:/)).not.toBeInTheDocument();
 
-    await user.click(review);
+    const summary = requests.find((url) => url.pathname === "/household/reports/summary");
+    expect(summary?.searchParams.get("granularity")).toBe("month");
+
+    // Compact Review period dropdown lists only periods with activity (skips empty 2026-10-01).
+    await user.click(screen.getByRole("combobox", { name: "Review period" }));
+    expect(screen.queryByRole("option", { name: "2026-10-01" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("option", { name: "2026-10-02" }));
 
     expect(
       await screen.findByRole("button", { name: "Custom", pressed: true }),

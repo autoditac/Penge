@@ -41,6 +41,9 @@ export type DefaultHouseholdCategory = {
   readonly key: DefaultCategoryKey;
 };
 
+/** Seed UUID for the German private medical reimbursement subcategory (PKV & Beihilfe). */
+export const PKV_CATEGORY_ID = "28beabf8-7716-55b5-ac9e-1d144660e5fa";
+
 /** Seed ids are `uuid5(NAMESPACE_URL, "penge:household:{kind}:{name}")` for roots
  * and `uuid5(NAMESPACE_URL, "penge:household:{kind}:{parent}/{name}")` for subcategories.
  */

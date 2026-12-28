@@ -7,6 +7,7 @@ export type HouseholdFilters = {
   readonly accountIds: readonly string[];
   readonly entityIds: readonly string[];
   readonly categoryId: string | null;
+  readonly excludeCategoryIds?: readonly string[] | undefined;
 };
 
 export type HouseholdFilterOptions = {

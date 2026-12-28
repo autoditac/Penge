@@ -9,7 +9,10 @@ import { CategoryTree } from "../src/components/household/CategoryTree";
 import { CategoryPicker } from "../src/components/household/CategoryPicker";
 import { CategoryManagementPanel } from "../src/components/household/CategoryManagementPanel";
 import { MerchantManagementPanel } from "../src/components/household/MerchantManagementPanel";
-import { HouseholdFilters } from "../src/components/household/HouseholdFilters";
+import {
+  HouseholdFilters,
+  householdPresetRange,
+} from "../src/components/household/HouseholdFilters";
 import { ReportingAmount } from "../src/components/household/ReportingAmount";
 import { RuleManagementPanel } from "../src/components/household/RuleManagementPanel";
 import { SplitEditor } from "../src/components/household/SplitEditor";
@@ -154,9 +157,9 @@ const syntheticMerchants: readonly HouseholdMerchant[] = [
 
 describe("HouseholdFilters", () => {
   const filters: HouseholdFilterValues = {
-    since: "2026-04-01",
-    until: "2026-04-29",
-    granularity: "day",
+    since: "2026-01-01",
+    until: "2026-03-31",
+    granularity: "month",
     accountIds: ["account-1"],
     entityIds: ["member-1"],
     categoryId: "housing",
@@ -167,37 +170,55 @@ describe("HouseholdFilters", () => {
     categories: [{ id: "housing", label: "Housing" }],
   };
 
-  it("updates one filter while retaining all other selected filters", async () => {
+  it("displays the active inclusive date range and toggles PKV exclusion", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn<(next: HouseholdFilterValues, preset: TimeframeChoice) => void>();
+    const onHidePkvChange = vi.fn<(hide: boolean) => void>();
 
     renderWithTheme(
       <HouseholdFilters
         value={filters}
-        timeframePreset="this-month"
+        timeframePreset="last-3-months"
         options={options}
         onChange={onChange}
+        showPkvToggle
+        hidePkv
+        onHidePkvChange={onHidePkvChange}
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: "Yearly" }));
-    expect(onChange).toHaveBeenCalledWith({ ...filters, granularity: "year" }, "this-month");
+    expect(screen.getByTestId("household-active-range")).toHaveTextContent(
+      "Active period: 2026-01-01 – 2026-03-31",
+    );
+    const pkvSwitch = screen.getByRole("switch", { name: "Hide PKV & Beihilfe" });
+    expect(pkvSwitch).toBeChecked();
+    await user.click(pkvSwitch);
+    expect(onHidePkvChange).toHaveBeenCalledWith(false);
+    expect(screen.queryByRole("button", { name: "Yearly" })).not.toBeInTheDocument();
   });
 
-  it("sets the range and a matching granularity from timeframe presets", async () => {
+  it("sets completed-month ranges and matching granularities from timeframe presets", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn<(next: HouseholdFilterValues, preset: TimeframeChoice) => void>();
 
     renderWithTheme(
       <HouseholdFilters
         value={filters}
-        timeframePreset="this-month"
+        timeframePreset="last-3-months"
         options={options}
         onChange={onChange}
         today="2026-04-29"
       />,
     );
-    expect(screen.getByRole("button", { name: "This month", pressed: true })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Last 3 months", pressed: true }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Last 12 months" }));
+    expect(onChange).toHaveBeenLastCalledWith(
+      { ...filters, since: "2025-04-01", until: "2026-03-31", granularity: "month" },
+      "last-12-months",
+    );
 
     await user.click(screen.getByRole("button", { name: "This year" }));
     expect(onChange).toHaveBeenLastCalledWith(
@@ -213,6 +234,17 @@ describe("HouseholdFilters", () => {
 
     await user.click(screen.getByRole("button", { name: "Custom" }));
     expect(onChange).toHaveBeenLastCalledWith(filters, "custom");
+  });
+
+  it("resolves completed trailing months across year boundaries", () => {
+    expect(householdPresetRange("last-3-months", "2026-02-15")).toEqual({
+      since: "2025-11-01",
+      until: "2026-01-31",
+    });
+    expect(householdPresetRange("last-12-months", "2026-02-15")).toEqual({
+      since: "2025-02-01",
+      until: "2026-01-31",
+    });
   });
 });
 

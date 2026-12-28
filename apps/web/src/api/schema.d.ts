@@ -4144,6 +4144,8 @@ export interface operations {
         entity_id?: string[] | null;
         /** @description Category id; includes descendant categories. */
         category_id?: string | null;
+        /** @description Repeat to exclude expense category ids (and their descendants) from drivers. */
+        exclude_category_id?: string[] | null;
         granularity?: components["schemas"]["HouseholdGranularity"];
       };
       header?: never;
@@ -4268,6 +4270,8 @@ export interface operations {
         entity_id?: string[] | null;
         /** @description Category id; includes descendant categories. */
         category_id?: string | null;
+        /** @description Repeat to exclude expense category ids (and their descendants) from drivers. */
+        exclude_category_id?: string[] | null;
         granularity?: components["schemas"]["HouseholdGranularity"];
       };
       header?: never;
@@ -4309,6 +4313,8 @@ export interface operations {
         entity_id?: string[] | null;
         /** @description Category id; includes descendant categories. */
         category_id?: string | null;
+        /** @description Repeat to exclude expense category ids (and their descendants) from drivers. */
+        exclude_category_id?: string[] | null;
         granularity?: components["schemas"]["HouseholdGranularity"];
         search?: string | null;
         /** @description Page size. */

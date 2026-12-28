@@ -323,7 +323,14 @@ export function SegmentedControl<T extends string>({
     // of forcing the surrounding panel wider than the page (#271): a row of
     // several options (e.g. "Asset kind" / "Currency" / "Household member")
     // does not fit 390px width without wrapping labels mid-word.
-    <Box sx={{ overflowX: "auto", WebkitOverflowScrolling: "touch", minWidth: 0 }}>
+    <Box
+      sx={{
+        overflowX: "auto",
+        WebkitOverflowScrolling: "touch",
+        minWidth: 0,
+        maxWidth: "100%",
+      }}
+    >
       <ToggleButtonGroup
         value={value}
         exclusive
@@ -377,6 +384,16 @@ export function TableScroll({
   readonly children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <Box sx={{ overflowX: "auto", mt: 1.25, WebkitOverflowScrolling: "touch" }}>{children}</Box>
+    <Box
+      sx={{
+        overflowX: "auto",
+        mt: 1.25,
+        WebkitOverflowScrolling: "touch",
+        minWidth: 0,
+        maxWidth: "100%",
+      }}
+    >
+      {children}
+    </Box>
   );
 }

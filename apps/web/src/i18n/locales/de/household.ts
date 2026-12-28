@@ -225,10 +225,16 @@ const household: Translation<typeof en> = {
       EUR: "Euro",
       DKK: "Dänischen Kronen",
     },
-    reviewPeriod: "{{start}} bis {{end}} prüfen",
-    categoriesTitle: "Aufschlüsselung nach Kategorie",
-    categoriesEmpty: "Kategoriesummen",
-    rollupLabel: "Einnahmen und Ausgaben des Haushalts nach Kategorie",
+    previousComparisonHidden:
+      "Vergleich mit dem gleich langen Vorzeitraum ausgeblendet, da die verfügbare Historie erst am {{date}} beginnt.",
+    previousComparisonUnavailable: "Vergleich mit dem gleich langen Vorzeitraum nicht verfügbar.",
+    periodRange: "{{start}} – {{end}}",
+    reviewPeriodLabel: "Zeitraum prüfen",
+    reviewPeriodPlaceholder: "Zeitraum mit Aktivität wählen…",
+    incomeTitle: "Einnahmen nach Kategorie",
+    incomeEmpty: "kategorisierte Einnahmen",
+    incomeTableLabel: "Einnahmen des Haushalts nach Kategorie",
+    unclassifiedIncome: "Einnahmen ohne Kategorie",
     transactionsTitle: "Passende Bankumsätze",
     transactionsState: "passende Bankumsätze des Haushalts",
     transactionsLabel: "Passende Bankumsätze des Haushalts",
@@ -249,17 +255,9 @@ const household: Translation<typeof en> = {
   drivers: {
     title: "Was treibt die Ausgaben?",
     subtitle:
-      "Vergleiche die mittelfristigen Monatsausgaben mit dem 12-Monats-Median, damit einzelne Ausreißer die Basis nicht verzerren.",
+      "Kategoriesummen und Monatsschnitt für den gewählten Zeitraum im Vergleich zum 12-Monats-Median, damit einzelne Ausreißer die Basis nicht verzerren.",
     loading: "Ausgaben-Treiber-Analyse",
     empty: "Ausgaben-Treiber für diesen Zeitraum",
-    modeLabel: "Vergleichszeitraum für Ausgaben-Treiber",
-    modes: {
-      rolling3m: "3M vs. 12M-Median",
-      selected: "Zeitraum vs. 12M-Median",
-      yoy12m: "12M vs. Vorjahr",
-    },
-    excludeLabel: "Kategorien ausblenden",
-    excludeNone: "Keine ausgeblendet",
     windowCaption:
       "Vergleich {{since}} bis {{until}} gegen {{months}} Referenzmonate ({{baseSince}} bis {{baseUntil}}).",
     windowCaptionNoBaseline:
@@ -281,7 +279,8 @@ const household: Translation<typeof en> = {
     tableLabel: "Ausgabenkategorien im Vergleich zum 12-Monats-Median",
     columns: {
       category: "Kategorie",
-      currentMonthly: "Aktuell / Mon.",
+      total: "Gesamt",
+      currentMonthly: "Schnitt / Mon.",
       baselineMedian: "Median (P25–P75)",
       delta: "Δ vs. Median",
       trend: "12M-Verlauf",
@@ -295,9 +294,12 @@ const household: Translation<typeof en> = {
       insufficient_history: "< 3 Mon. Historie",
     },
     oneOffDetail: "1 Buchung: {{share}} % ({{label}})",
+    unclassifiedTitle: "Ausgaben ohne Kategorie",
+    unclassifiedCount_one: "{{count}} Umsatz",
+    unclassifiedCount_other: "{{count}} Umsätze",
+    unclassifiedBadge: "Ohne Kategorie",
     expandCategory: "{{name}} aufklappen",
     collapseCategory: "{{name}} zuklappen",
-    reviewCategory: "Umsätze für Ausgaben-Treiber {{name}} prüfen",
     sparklineLabel: "12-Monats-Ausgabenverlauf für {{name}}",
   },
   reimbursements: {
@@ -587,10 +589,12 @@ const household: Translation<typeof en> = {
   filters: {
     label: "Filter für den Haushaltsbericht",
     timeframe: "Berichtszeitraum",
+    activeRange: "Aktiver Zeitraum: {{since}} – {{until}}",
     accounts: "Konten",
     members: "Personen",
     category: "Kategorie",
     allCategories: "Alle Kategorien",
+    hidePkv: "PKV & Beihilfe ausblenden",
     granularityLabel: "Zeitliche Auflösung des Berichts",
     granularity: {
       day: "Täglich",

@@ -263,10 +263,12 @@ def aggregate_bank_transactions(
     account_ids: frozenset[str] | None = None,
     entity_ids: frozenset[str] | None = None,
     category_id: str | None = None,
+    exclude_category_ids: frozenset[str] = frozenset(),
 ) -> HouseholdReport:
     """Aggregate selected bank allocations once, ignoring sidecar amounts.
 
     A category filter includes the selected category and its descendants.
+    Excluded categories (and their descendants) are omitted before aggregation.
     Each transaction is counted once even when multiple of its split lines
     match the filter.
     """
@@ -277,6 +279,7 @@ def aggregate_bank_transactions(
     if category_id is not None and category_id not in ancestors:
         raise HouseholdReportingError(f"unknown category id: {category_id}")
     selected_categories = _descendants(ancestors, category_id) if category_id is not None else None
+    excluded_categories = _excluded_descendants(ancestors, exclude_category_ids)
 
     totals = _TotalsAccumulator()
     unclassified_expenses = _MetricAccumulator()
@@ -307,6 +310,7 @@ def aggregate_bank_transactions(
         matched_allocations = _matching_allocations(
             transaction.allocations,
             selected_categories=selected_categories,
+            excluded_categories=excluded_categories,
         )
         if not matched_allocations:
             continue
@@ -353,12 +357,14 @@ def category_rollups(
     until: date,
     account_ids: frozenset[str] | None = None,
     entity_ids: frozenset[str] | None = None,
+    exclude_category_ids: frozenset[str] = frozenset(),
 ) -> dict[str, CategoryRollup]:
     """Aggregate leaf allocations once at each category and its ancestors."""
     _validate_window(since, until)
     category_list = tuple(categories)
     ancestors = _category_ancestors(category_list)
     category_kinds = {category.category_id: category.kind for category in category_list}
+    excluded_categories = _excluded_descendants(ancestors, exclude_category_ids)
     accumulators = {category.category_id: _TotalsAccumulator() for category in category_list}
     transaction_ids: dict[str, set[str]] = {
         category.category_id: set() for category in category_list
@@ -378,10 +384,15 @@ def category_rollups(
         if entity_ids is not None and transaction.entity_id not in entity_ids:
             continue
         for allocation in transaction.allocations:
-            if allocation.category_id is not None and allocation.treatment in (
-                AllocationTreatment.INCOME,
-                AllocationTreatment.EXPENSE,
-                AllocationTreatment.REFUND,
+            if (
+                allocation.category_id is not None
+                and allocation.category_id not in excluded_categories
+                and allocation.treatment
+                in (
+                    AllocationTreatment.INCOME,
+                    AllocationTreatment.EXPENSE,
+                    AllocationTreatment.REFUND,
+                )
             ):
                 for category_id in ancestors[allocation.category_id]:
                     if allocation.treatment is AllocationTreatment.INCOME:
@@ -488,15 +499,31 @@ def _matches_scope(
     )
 
 
+def _excluded_descendants(
+    ancestors: dict[str, tuple[str, ...]],
+    exclude_category_ids: frozenset[str],
+) -> frozenset[str]:
+    if not exclude_category_ids:
+        return frozenset()
+    excluded: set[str] = set()
+    for category_id in exclude_category_ids:
+        if category_id not in ancestors:
+            raise HouseholdReportingError(f"unknown category id: {category_id}")
+        excluded.update(_descendants(ancestors, category_id))
+    return frozenset(excluded)
+
+
 def _matching_allocations(
     allocations: tuple[BankAllocation, ...],
     *,
     selected_categories: frozenset[str] | None,
+    excluded_categories: frozenset[str] = frozenset(),
 ) -> list[BankAllocation]:
     return [
         allocation
         for allocation in allocations
-        if selected_categories is None or allocation.category_id in selected_categories
+        if (selected_categories is None or allocation.category_id in selected_categories)
+        and (allocation.category_id is None or allocation.category_id not in excluded_categories)
     ]
 
 

@@ -67,6 +67,8 @@ export type HouseholdReportFreshness = {
 export type HouseholdReportData = {
   readonly current: HouseholdReportTotals;
   readonly previous: HouseholdReportTotals;
+  readonly previousSince: string;
+  readonly previousUntil: string;
   readonly change: HouseholdReportTotals;
   readonly points: readonly HouseholdTrendPoint[];
   readonly categories: readonly HouseholdCategoryRollup[];
@@ -218,6 +220,8 @@ export function householdReportViewData(
   return {
     current: mapTotals(summary.current.totals),
     previous: mapTotals(summary.previous.totals),
+    previousSince: summary.previous.since,
+    previousUntil: summary.previous.until,
     change: mapTotals(summary.change),
     points: summary.points.map((point) => ({
       ...mapTotals(point.totals),

@@ -39,6 +39,10 @@ function reportParams(
     account_id: filters.accountIds,
     category_id: filters.categoryId ?? undefined,
     entity_id: filters.entityIds,
+    exclude_category_id:
+      filters.excludeCategoryIds !== undefined && filters.excludeCategoryIds.length > 0
+        ? filters.excludeCategoryIds
+        : undefined,
     granularity: filters.granularity,
     since: filters.since,
     until: filters.until,

@@ -592,3 +592,63 @@ def test_household_reimbursements_endpoint_tracks_payers_and_rejects_income_cate
         params={"category_id": "salary"},
     )
     assert invalid.status_code == 422
+
+
+def test_exclude_category_id_filters_summary_categories_and_transactions(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _mock_household_data(monkeypatch)
+    captured_excluded: list[list[str]] = []
+
+    def fake_page(**kwargs: object) -> tuple[list[dict[str, object]], int]:
+        excluded = kwargs.get("excluded_category_ids")
+        assert isinstance(excluded, list)
+        captured_excluded.append(excluded)
+        remaining = [row for row in _facts() if row["category_id"] not in set(excluded)]
+        return remaining, len(remaining)
+
+    monkeypatch.setattr(data, "fetch_household_transaction_page", fake_page)
+
+    summary = client.get(
+        "/household/reports/summary",
+        params={"since": "2025-07-01", "until": "2025-07-31", "exclude_category_id": "food"},
+    )
+    assert summary.status_code == 200
+    assert Decimal(summary.json()["current"]["totals"]["net_expenses"]["eur"]["amount"]) == 0
+    assert Decimal(summary.json()["current"]["totals"]["income"]["eur"]["amount"]) == Decimal(
+        "125.00"
+    )
+
+    categories = client.get(
+        "/household/reports/categories",
+        params={"since": "2025-07-01", "until": "2025-07-31", "exclude_category_id": "food"},
+    )
+    assert categories.status_code == 200
+    expenses_node = next(
+        node for node in categories.json()["categories"] if node["category_id"] == "expenses"
+    )
+    assert Decimal(expenses_node["totals"]["net_expenses"]["eur"]["amount"]) == 0
+
+    tx_response = client.get(
+        "/household/reports/transactions",
+        params={"since": "2025-07-01", "until": "2025-07-31", "exclude_category_id": "expenses"},
+    )
+    assert tx_response.status_code == 200
+    assert sorted(captured_excluded[0]) == ["dining", "expenses", "food"]
+    assert [item["transaction_id"] for item in tx_response.json()["items"]] == ["t2", "t3"]
+
+    for endpoint in (
+        "/household/reports/summary",
+        "/household/reports/categories",
+        "/household/reports/transactions",
+    ):
+        bad = client.get(
+            endpoint,
+            params={
+                "since": "2025-07-01",
+                "until": "2025-07-31",
+                "exclude_category_id": "does-not-exist",
+            },
+        )
+        assert bad.status_code == 422

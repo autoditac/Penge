@@ -1,13 +1,7 @@
 import { useMemo, useState } from "react";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
-import Checkbox from "@mui/material/Checkbox";
-import FormControl from "@mui/material/FormControl";
 import IconButton from "@mui/material/IconButton";
-import InputLabel from "@mui/material/InputLabel";
-import ListItemText from "@mui/material/ListItemText";
-import MenuItem from "@mui/material/MenuItem";
-import Select from "@mui/material/Select";
 import Stack from "@mui/material/Stack";
 import Table from "@mui/material/Table";
 import TableBody from "@mui/material/TableBody";
@@ -24,6 +18,7 @@ import type {
 } from "../../api/schemas";
 import { useDisplayCurrency } from "../../displayCurrency";
 import { householdCategoryDisplayName } from "../../household/defaultCategories";
+import type { ReportCurrencyPair } from "../../household/reporting";
 import { displayIsoDate, formatExactDecimal, numberFormat } from "../../i18n/format";
 import { formatCompact, formatMoney, parseDecimal } from "../../money";
 import type { Currency } from "../../money";
@@ -32,6 +27,7 @@ import { paletteTokens } from "../../theme/tokens";
 import type { EChartOption } from "../EChart";
 import { EChart } from "../EChart";
 import { LineIcon } from "../LineIcon";
+import { ReportingAmount } from "./ReportingAmount";
 import {
   EmptyState,
   ErrorState,
@@ -39,68 +35,28 @@ import {
   MetricCard,
   Panel,
   Pill,
-  SegmentedControl,
   TableScroll,
 } from "../primitives";
-import type { SegmentedOption, Tone } from "../primitives";
+import type { Tone } from "../primitives";
 
-export type DriverComparisonMode = "rolling3m" | "selected" | "yoy12m";
-
-export type DriverWindow = {
-  readonly since: string;
-  readonly until: string;
-  readonly baselineMonths: number;
-};
-
-const driverModes = [
-  "rolling3m",
-  "selected",
-  "yoy12m",
-] as const satisfies readonly DriverComparisonMode[];
-
-/** Compute exact calendar dates for each driver comparison preset. */
-export function driverWindowForMode(
-  mode: DriverComparisonMode,
-  selectedSince: string,
-  selectedUntil: string,
-  todayIso: string,
-): DriverWindow {
-  if (mode === "selected") {
-    return { since: selectedSince, until: selectedUntil, baselineMonths: 12 };
-  }
-  const [yearPart, monthPart] = todayIso.split("-");
-  const year = Number(yearPart);
-  const month = Number(monthPart); // 1-based
-  const span = mode === "yoy12m" ? 12 : 3;
-  // End on the last day of the previous completed calendar month so partial-month
-  // timing never distorts the comparison.
-  const endDate = new Date(Date.UTC(year, month - 1, 0));
-  const startDate = new Date(
-    Date.UTC(endDate.getUTCFullYear(), endDate.getUTCMonth() - span + 1, 1),
-  );
-  return {
-    since: startDate.toISOString().slice(0, 10),
-    until: endDate.toISOString().slice(0, 10),
-    baselineMonths: 12,
-  };
-}
-
-type ExcludeCategoryOption = {
-  readonly id: string;
-  readonly label: string;
+export type UnclassifiedExpensesSummary = {
+  readonly count: number;
+  readonly amount: ReportCurrencyPair;
 };
 
 type ExpenseDriversPanelProps = {
-  readonly mode: DriverComparisonMode;
-  readonly onModeChange: (mode: DriverComparisonMode) => void;
-  readonly excludeCategoryOptions: readonly ExcludeCategoryOption[];
-  readonly excludedCategoryIds: readonly string[];
-  readonly onExcludedCategoryIdsChange: (ids: readonly string[]) => void;
   readonly data: HouseholdExpenseDriversResponse | undefined;
   readonly loading: boolean;
   readonly error: Error | null;
   readonly onRetry: () => void;
   readonly onDrilldownCategory: (categoryId: string, since: string, until: string) => void;
+  /** Actual net expenses in the selected period, keyed by category id. */
+  readonly periodTotalsByCategory?: ReadonlyMap<string, ReportCurrencyPair> | undefined;
+  /** Optional global category filter to scope the displayed expense rows. */
+  readonly selectedCategoryId?: string | null | undefined;
+  /** Unclassified expenses in the active scope so totals reconcile with headline net expenses. */
+  readonly unclassifiedExpenses?: UnclassifiedExpensesSummary | null | undefined;
+  readonly onReviewUnclassified?: (() => void) | undefined;
 };
 
 type CurrencyKey = "eur" | "dkk";
@@ -164,6 +120,77 @@ function numericRate(
   return rate.complete && rate.amount !== null ? parseDecimal(rate.amount) : null;
 }
 
+function isRateNonZeroOrIncomplete(
+  pair: HouseholdExpenseDriversResponse["summary"]["current_monthly"],
+): boolean {
+  for (const leg of [pair.eur, pair.dkk]) {
+    if (!leg.complete) {
+      return true;
+    }
+    const parsed = leg.amount === null ? null : parseDecimal(leg.amount);
+    if (parsed !== null && parsed !== 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isPairNonZeroOrIncomplete(pair: ReportCurrencyPair | undefined): boolean {
+  if (pair === undefined) {
+    return false;
+  }
+  for (const leg of [pair.eur, pair.dkk]) {
+    if (!leg.complete) {
+      return true;
+    }
+    const parsed = leg.amount === null ? null : parseDecimal(leg.amount);
+    if (parsed !== null && parsed !== 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function findDriverNode(
+  nodes: readonly HouseholdExpenseDriverNode[],
+  categoryId: string,
+): HouseholdExpenseDriverNode | null {
+  for (const node of nodes) {
+    if (node.category_id === categoryId) {
+      return node;
+    }
+    const nested = findDriverNode(node.children, categoryId);
+    if (nested !== null) {
+      return nested;
+    }
+  }
+  return null;
+}
+
+function pruneZeroDrivers(
+  nodes: readonly HouseholdExpenseDriverNode[],
+  periodTotalsByCategory?: ReadonlyMap<string, ReportCurrencyPair>,
+): readonly HouseholdExpenseDriverNode[] {
+  const result: HouseholdExpenseDriverNode[] = [];
+  for (const node of nodes) {
+    const activeChildren = pruneZeroDrivers(node.children, periodTotalsByCategory);
+    const hasActivity =
+      node.transaction_count > 0 ||
+      isPairNonZeroOrIncomplete(periodTotalsByCategory?.get(node.category_id)) ||
+      isRateNonZeroOrIncomplete(node.current_monthly) ||
+      isRateNonZeroOrIncomplete(node.baseline_median) ||
+      activeChildren.length > 0;
+    if (hasActivity) {
+      result.push(
+        activeChildren.length === node.children.length
+          ? node
+          : { ...node, children: [...activeChildren] },
+      );
+    }
+  }
+  return result;
+}
+
 function statusTone(status: HouseholdExpenseDriverNode["status"]): Tone {
   switch (status) {
     case "one_off":
@@ -178,26 +205,42 @@ function statusTone(status: HouseholdExpenseDriverNode["status"]): Tone {
 }
 
 export function ExpenseDriversPanel({
-  mode,
-  onModeChange,
-  excludeCategoryOptions,
-  excludedCategoryIds,
-  onExcludedCategoryIdsChange,
   data,
   loading,
   error,
   onRetry,
   onDrilldownCategory,
+  periodTotalsByCategory,
+  selectedCategoryId = null,
+  unclassifiedExpenses = null,
+  onReviewUnclassified,
 }: ExpenseDriversPanelProps): React.JSX.Element {
   const { t } = useTranslation("household");
   const currency = useDisplayCurrency();
   const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set());
-  const modeOptions: readonly SegmentedOption<DriverComparisonMode>[] = driverModes.map(
-    (value) => ({
-      value,
-      label: t(`drivers.modes.${value}`),
-    }),
-  );
+
+  const scopedCategories = useMemo(() => {
+    if (data === undefined) {
+      return [];
+    }
+    if (selectedCategoryId !== null) {
+      const matched = findDriverNode(data.categories, selectedCategoryId);
+      return matched === null ? [] : pruneZeroDrivers([matched], periodTotalsByCategory);
+    }
+    return pruneZeroDrivers(data.categories, periodTotalsByCategory);
+  }, [data, periodTotalsByCategory, selectedCategoryId]);
+
+  const effectiveExpandedIds = useMemo(() => {
+    if (selectedCategoryId === null) {
+      return expandedIds;
+    }
+    const next = new Set(expandedIds);
+    next.add(selectedCategoryId);
+    return next;
+  }, [expandedIds, selectedCategoryId]);
+
+  const showUnclassifiedRow =
+    selectedCategoryId === null && unclassifiedExpenses !== null && unclassifiedExpenses.count > 0;
 
   function toggleExpanded(categoryId: string): void {
     setExpandedIds((current) => {
@@ -213,65 +256,19 @@ export function ExpenseDriversPanel({
 
   return (
     <Panel title={t("drivers.title")}>
-      <Stack spacing={2}>
+      <Stack spacing={2} sx={{ minWidth: 0 }}>
         <Typography variant="body2" color="text.secondary">
           {t("drivers.subtitle")}
         </Typography>
-        <Stack
-          direction={{ xs: "column", md: "row" }}
-          spacing={1.5}
-          sx={{ alignItems: { md: "center" }, justifyContent: "space-between", flexWrap: "wrap" }}
-        >
-          <SegmentedControl
-            options={modeOptions}
-            value={mode}
-            onChange={onModeChange}
-            ariaLabel={t("drivers.modeLabel")}
-          />
-          {excludeCategoryOptions.length > 0 ? (
-            <FormControl size="small" sx={{ minWidth: 220, maxWidth: 320 }}>
-              <InputLabel id="drivers-exclude-categories-label">
-                {t("drivers.excludeLabel")}
-              </InputLabel>
-              <Select
-                labelId="drivers-exclude-categories-label"
-                multiple
-                label={t("drivers.excludeLabel")}
-                value={[...excludedCategoryIds]}
-                onChange={(event) => {
-                  const next = event.target.value;
-                  onExcludedCategoryIdsChange(typeof next === "string" ? next.split(",") : next);
-                }}
-                renderValue={(selected) =>
-                  selected.length === 0
-                    ? t("drivers.excludeNone")
-                    : selected
-                        .map(
-                          (id) =>
-                            excludeCategoryOptions.find((option) => option.id === id)?.label ?? id,
-                        )
-                        .join(", ")
-                }
-              >
-                {excludeCategoryOptions.map((option) => (
-                  <MenuItem key={option.id} value={option.id}>
-                    <Checkbox checked={excludedCategoryIds.includes(option.id)} size="small" />
-                    <ListItemText primary={option.label} />
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-          ) : null}
-        </Stack>
 
         {loading ? (
           <LoadingState label={t("drivers.loading")} />
         ) : error !== null ? (
           <ErrorState label={t("drivers.loading")} error={error} onRetry={onRetry} />
-        ) : data === undefined || data.categories.length === 0 ? (
+        ) : data === undefined || (scopedCategories.length === 0 && !showUnclassifiedRow) ? (
           <EmptyState label={t("drivers.empty")} />
         ) : (
-          <Stack spacing={2}>
+          <Stack spacing={2} sx={{ minWidth: 0 }}>
             <Typography variant="body2" color="text.secondary">
               {data.baseline_since !== null && data.baseline_until !== null
                 ? t("drivers.windowCaption", {
@@ -286,22 +283,27 @@ export function ExpenseDriversPanel({
                     until: displayIsoDate(data.filters.until),
                   })}
             </Typography>
-            <DriversSummaryStrip data={data} currency={currency} />
+            {selectedCategoryId === null ? (
+              <DriversSummaryStrip data={data} currency={currency} />
+            ) : null}
             <DriversDivergingChart
-              categories={data.categories}
+              categories={scopedCategories}
               currency={currency}
               onSelectCategory={(categoryId) =>
                 onDrilldownCategory(categoryId, data.filters.since, data.filters.until)
               }
             />
             <DriversCategoryTable
-              categories={data.categories}
+              categories={scopedCategories}
               currency={currency}
-              expandedIds={expandedIds}
+              expandedIds={effectiveExpandedIds}
               onToggleExpanded={toggleExpanded}
               onSelectCategory={(categoryId) =>
                 onDrilldownCategory(categoryId, data.filters.since, data.filters.until)
               }
+              periodTotalsByCategory={periodTotalsByCategory}
+              unclassifiedExpenses={showUnclassifiedRow ? unclassifiedExpenses : null}
+              onReviewUnclassified={onReviewUnclassified}
             />
           </Stack>
         )}
@@ -435,12 +437,11 @@ function DriversDivergingChart({
       trigger: "axis",
       axisPointer: { type: "shadow" },
       valueFormatter: (value) => {
-        const numeric = typeof value === "number" ? value : Number(value);
-        if (!Number.isFinite(numeric)) {
+        if (typeof value !== "number" || !Number.isFinite(value)) {
           return "—";
         }
-        const sign = numeric > 0 ? "+" : numeric < 0 ? "−" : "";
-        return `${sign}${formatMoney(Math.abs(numeric), currency)}`;
+        const sign = value > 0 ? "+" : value < 0 ? "−" : "";
+        return `${sign}${formatMoney(Math.abs(value), currency)}`;
       },
     },
     grid: { left: 130, right: 24, top: 12, bottom: 28 },
@@ -476,7 +477,7 @@ function DriversDivergingChart({
   const chartHeight = Math.max(180, ranked.length * 32 + 44);
 
   return (
-    <Box>
+    <Box sx={{ minWidth: 0, maxWidth: "100%", overflow: "hidden" }}>
       <Stack direction="row" spacing={1.5} sx={{ mb: 0.75, flexWrap: "wrap" }}>
         <LegendSwatch color={tokens.critical} label={t("drivers.chartLegendAbove")} />
         <LegendSwatch color={tokens.watch} label={t("drivers.chartLegendOneOff")} />
@@ -540,12 +541,18 @@ function DriversCategoryTable({
   expandedIds,
   onToggleExpanded,
   onSelectCategory,
+  periodTotalsByCategory,
+  unclassifiedExpenses,
+  onReviewUnclassified,
 }: {
   readonly categories: readonly HouseholdExpenseDriverNode[];
   readonly currency: Currency;
   readonly expandedIds: ReadonlySet<string>;
   readonly onToggleExpanded: (categoryId: string) => void;
   readonly onSelectCategory: (categoryId: string) => void;
+  readonly periodTotalsByCategory?: ReadonlyMap<string, ReportCurrencyPair> | undefined;
+  readonly unclassifiedExpenses?: UnclassifiedExpensesSummary | null | undefined;
+  readonly onReviewUnclassified?: (() => void) | undefined;
 }): React.JSX.Element {
   const { t } = useTranslation("household");
   const unavailable = t("drivers.metrics.unavailable");
@@ -557,6 +564,7 @@ function DriversCategoryTable({
         <TableHead>
           <TableRow>
             <TableCell>{t("drivers.columns.category")}</TableCell>
+            <TableCell align="right">{t("drivers.columns.total")}</TableCell>
             <TableCell align="right">{t("drivers.columns.currentMonthly")}</TableCell>
             <TableCell align="right">{t("drivers.columns.baselineMedian")}</TableCell>
             <TableCell align="right">{t("drivers.columns.delta")}</TableCell>
@@ -568,6 +576,7 @@ function DriversCategoryTable({
           {rows.map(({ node, depth }) => {
             const label = householdCategoryDisplayName(node.category_id, node.name);
             const expanded = expandedIds.has(node.category_id);
+            const periodTotal = periodTotalsByCategory?.get(node.category_id);
             const deltaNumeric = numericRate(node.delta_monthly, currency);
             const deltaPct = formatPercent(node.delta_pct, currency);
             const p25Text = formatRate(node.baseline_p25, currency, unavailable);
@@ -605,7 +614,6 @@ function DriversCategoryTable({
                     <Button
                       variant="text"
                       size="small"
-                      aria-label={t("drivers.reviewCategory", { name: label })}
                       onClick={() => onSelectCategory(node.category_id)}
                       sx={{
                         textTransform: "none",
@@ -618,6 +626,13 @@ function DriversCategoryTable({
                       {label}
                     </Button>
                   </Stack>
+                </TableCell>
+                <TableCell align="right" sx={{ fontWeight: depth === 0 ? 600 : 400 }}>
+                  {periodTotal !== undefined ? (
+                    <ReportingAmount eur={periodTotal.eur} dkk={periodTotal.dkk} />
+                  ) : (
+                    "—"
+                  )}
                 </TableCell>
                 <TableCell align="right">
                   {formatRate(node.current_monthly, currency, unavailable)}
@@ -677,6 +692,57 @@ function DriversCategoryTable({
               </TableRow>
             );
           })}
+          {unclassifiedExpenses !== null && unclassifiedExpenses !== undefined ? (
+            <TableRow hover>
+              <TableCell sx={{ pl: 1.5 }}>
+                <Stack direction="row" spacing={0.25} sx={{ alignItems: "center" }}>
+                  <Box sx={{ width: 28, flexShrink: 0 }} />
+                  <Box>
+                    {onReviewUnclassified !== undefined ? (
+                      <Button
+                        variant="text"
+                        size="small"
+                        onClick={onReviewUnclassified}
+                        sx={{
+                          textTransform: "none",
+                          fontWeight: 600,
+                          justifyContent: "flex-start",
+                          textAlign: "left",
+                          minWidth: 0,
+                        }}
+                      >
+                        {t("drivers.unclassifiedTitle")}
+                      </Button>
+                    ) : (
+                      <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                        {t("drivers.unclassifiedTitle")}
+                      </Typography>
+                    )}
+                    <Typography
+                      variant="caption"
+                      color="text.secondary"
+                      sx={{ display: "block", pl: onReviewUnclassified !== undefined ? 1 : 0 }}
+                    >
+                      {t("drivers.unclassifiedCount", { count: unclassifiedExpenses.count })}
+                    </Typography>
+                  </Box>
+                </Stack>
+              </TableCell>
+              <TableCell align="right" sx={{ fontWeight: 600 }}>
+                <ReportingAmount
+                  eur={unclassifiedExpenses.amount.eur}
+                  dkk={unclassifiedExpenses.amount.dkk}
+                />
+              </TableCell>
+              <TableCell align="right">—</TableCell>
+              <TableCell align="right">—</TableCell>
+              <TableCell align="right">—</TableCell>
+              <TableCell>—</TableCell>
+              <TableCell>
+                <Pill tone="watch">{t("drivers.unclassifiedBadge")}</Pill>
+              </TableCell>
+            </TableRow>
+          ) : null}
         </TableBody>
       </Table>
     </TableScroll>

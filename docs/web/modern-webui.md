@@ -129,27 +129,39 @@ adapt to the available space, and tables keep their columns for comparison.
 
   ![Performance dashboard v1 rendering synthetic demo data](img/performance-dashboard-v1.png)
 
-- **Spending** — household income and expense report. Its timeframe selector
-  sets both range and trend buckets: **This month** (default) and
-  **Last month** use daily buckets, **This year** uses monthly buckets, and
-  **Custom** keeps the chosen granularity. Opening a trend period selects
-  **Custom** with that period's dates; a category drilldown keeps the
-  timeframe. Amounts follow the display currency; an incomplete conversion
-  shows a labelled known subtotal. The **What is driving expenses?** panel
-  compares medium-term monthly spending (default: last 3 completed calendar
-  months, or the selected period / last 12 completed months) against the
-  preceding 12-month median and P25–P75 normal range, highlights single-booking
-  one-off spikes separately from structural drift, lets pass-through categories
-  be excluded, and expands parent categories (such as Transport → Car / Train /
-  Bike) alongside 12-month sparklines. Under **Reimbursements**
-  (`/household/reimbursements`), pass-through medical categories (such as PKV
-  & Beihilfe) can be tracked cumulatively and by calendar year, comparing gross
-  expenses against payer-grouped reimbursements, running open advance, and
-  reimbursement rate. Under **Transactions**, every row exposes
-  an inline category dropdown offering sign-compatible active categories
-  (expense categories for debits; income and refund expense categories for
-  credits) and non-category treatments (own-account transfer, excluded,
-  unclassified), saving audited single-transaction corrections while
+- **Spending** — household income and expense report. One global filter bar
+  governs every block on `/household/report` (headline cashflow, cash flow over
+  time, expense drivers, income breakdown, and transaction drilldowns). Its
+  timeframe selector always displays the active inclusive date range and offers
+  **This month**, **Last month**, **Last 3 months** (default: last 3 completed
+  calendar months), **This year**, **Last 12 months** (last 12 completed
+  calendar months), and **Custom**; **This month** and **Last month** default
+  to daily trend buckets while multi-month presets default to monthly buckets,
+  and the `Daily | Monthly | Yearly` granularity selector sits in the **Cash
+  flow over time** header. A 1-click **Hide PKV & Beihilfe** toggle in the
+  global filter bar defaults to on when the seeded PKV & Beihilfe subcategory
+  exists, passing `exclude_category_id` consistently to summary, categories,
+  drivers, and drilldowns. Opening a trend period selects **Custom** with that
+  period's dates (the compact **Review period** dropdown lists only periods
+  with activity); a category drilldown keeps the timeframe. Prior equal-length
+  comparison bars and deltas are shown only when `history_start` covers the
+  full preceding window. Amounts follow the display currency; an incomplete
+  conversion shows a labelled known subtotal. The unified **What is driving
+  expenses?** panel pairs each category's selected-period **Total** with its
+  monthly pace, 12-month median and P25–P75 normal range, single-booking
+  one-off flags, expandable subcategories (such as Transport → Car / Train /
+  Bike), 12-month sparklines, and a clickable **Unclassified expenses** row
+  that links straight to unclassified review under **Transactions**, while the
+  compact **Income breakdown** table shows non-zero income categories plus an
+  **Unclassified income** row so headline totals reconcile transparently. Under
+  **Reimbursements** (`/household/reimbursements`), pass-through medical
+  categories (such as PKV & Beihilfe) can be tracked cumulatively and by
+  calendar year, comparing gross expenses against payer-grouped reimbursements,
+  running open advance, and reimbursement rate. Under **Transactions**, every
+  row exposes an inline category dropdown offering sign-compatible active
+  categories (expense categories for debits; income and refund expense
+  categories for credits) and non-category treatments (own-account transfer,
+  excluded, unclassified), saving audited single-transaction corrections while
   preserving existing merchant identity evidence, links, and revision checks.
 - **Imports** — guided import wizard (#208) over the staged import-sessions
   API (#207). Three keyboard-accessible steps: upload (drop zone or file

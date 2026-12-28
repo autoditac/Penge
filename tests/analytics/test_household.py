@@ -353,3 +353,55 @@ def test_report_bucket_and_previous_window_boundaries_are_explicit() -> None:
         date(2026, 5, 31),
         date(2026, 6, 9),
     )
+
+
+def test_exclude_category_ids_omits_category_and_descendants_from_totals_and_rollups() -> None:
+    transactions = _golden_transactions()
+
+    # Excluding `groceries` drops the 80 EUR expense and 10 EUR refund split,
+    # leaving 40 EUR dining + 5 EUR unclassified expense = 45 EUR net expenses.
+    report = aggregate_bank_transactions(
+        transactions,
+        _CATEGORIES,
+        since=date(2026, 6, 1),
+        until=date(2026, 6, 30),
+        exclude_category_ids=frozenset({"groceries"}),
+    )
+    assert report.totals.gross_expenses.eur.amount == Decimal("45")
+    assert report.totals.refunds.eur.amount == Decimal("0")
+    assert report.totals.net_expenses.eur.amount == Decimal("45")
+    assert report.totals.income.eur.amount == Decimal("1500")
+    assert report.unclassified_expense_count == 1
+    assert report.unclassified_expense_amount.eur.amount == Decimal("5")
+
+    # Excluding parent `food` omits both `groceries` and `dining` descendants.
+    parent_excluded = aggregate_bank_transactions(
+        transactions,
+        _CATEGORIES,
+        since=date(2026, 6, 1),
+        until=date(2026, 6, 30),
+        exclude_category_ids=frozenset({"food"}),
+    )
+    assert parent_excluded.totals.net_expenses.eur.amount == Decimal("5")
+
+    rollups = category_rollups(
+        transactions,
+        _CATEGORIES,
+        since=date(2026, 6, 1),
+        until=date(2026, 6, 30),
+        exclude_category_ids=frozenset({"groceries"}),
+    )
+    assert rollups["groceries"].totals.net_expenses.eur.amount == Decimal("0")
+    assert rollups["groceries"].transaction_count == 0
+    assert rollups["dining"].totals.net_expenses.eur.amount == Decimal("40")
+    assert rollups["food"].totals.net_expenses.eur.amount == Decimal("40")
+    assert rollups["expenses"].totals.net_expenses.eur.amount == Decimal("40")
+
+    with pytest.raises(HouseholdReportingError, match="unknown category id"):
+        aggregate_bank_transactions(
+            transactions,
+            _CATEGORIES,
+            since=date(2026, 6, 1),
+            until=date(2026, 6, 30),
+            exclude_category_ids=frozenset({"missing-cat"}),
+        )

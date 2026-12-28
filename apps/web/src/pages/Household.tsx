@@ -1,7 +1,7 @@
 /** Live household review and correction surfaces backed by `/household` APIs. */
 
 import { useState } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { useLocation, useNavigate, useSearchParams } from "react-router";
 import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
 import Tab from "@mui/material/Tab";
@@ -46,14 +46,15 @@ import type { components } from "../api/schema";
 import type { HouseholdTransactionResponse } from "../api/schemas";
 import { useNotify } from "../components/Notifications";
 import { CategoryManagementPanel } from "../components/household/CategoryManagementPanel";
-import { driverWindowForMode } from "../components/household/ExpenseDriversPanel";
-import type { DriverComparisonMode } from "../components/household/ExpenseDriversPanel";
 import { HouseholdDashboardView } from "../components/household/HouseholdDashboardView";
+import { householdPresetRange } from "../components/household/HouseholdFilters";
 import { MerchantManagementPanel } from "../components/household/MerchantManagementPanel";
 import { ReimbursementReportView } from "../components/household/ReimbursementReportView";
 import { RuleManagementPanel } from "../components/household/RuleManagementPanel";
 import { TransactionDetailPanel } from "../components/household/TransactionDetailPanel";
 import { TransactionReviewList } from "../components/household/TransactionReviewList";
+import type { ReviewStateFilter } from "../components/household/TransactionReviewList";
+import { PKV_CATEGORY_ID } from "../household/defaultCategories";
 import {
   householdCategoryTree,
   mapHouseholdTransactionDetail,
@@ -73,7 +74,7 @@ import {
 } from "../household/money";
 import { householdReportViewData } from "../household/reporting";
 import { i18n } from "../i18n";
-import { timeframeRange, timeframeToday } from "../timeframe";
+import { timeframeToday } from "../timeframe";
 import type { TimeframeChoice } from "../timeframe";
 import { EmptyState, ErrorState, LoadingState, PageHeader, Panel } from "../components/primitives";
 import type {
@@ -136,26 +137,23 @@ export function HouseholdPage(): React.JSX.Element {
   );
 }
 
-const excludedDriverCategoriesStorageKey = "penge.household.excludedDriverCategories";
+const hidePkvReportStorageKey = "penge.household.hidePkvReport";
 
-function readExcludedDriverCategories(): readonly string[] {
+function readHidePkvReport(): boolean {
   try {
-    const raw = window.localStorage.getItem(excludedDriverCategoriesStorageKey);
+    const raw = window.localStorage.getItem(hidePkvReportStorageKey);
     if (raw === null) {
-      return [];
+      return true;
     }
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed)
-      ? parsed.filter((item): item is string => typeof item === "string")
-      : [];
+    return raw !== "false";
   } catch {
-    return [];
+    return true;
   }
 }
 
-function writeExcludedDriverCategories(ids: readonly string[]): void {
+function writeHidePkvReport(hide: boolean): void {
   try {
-    window.localStorage.setItem(excludedDriverCategoriesStorageKey, JSON.stringify(ids));
+    window.localStorage.setItem(hidePkvReportStorageKey, hide ? "true" : "false");
   } catch {
     // Ignore storage quota / private-mode errors.
   }
@@ -163,70 +161,75 @@ function writeExcludedDriverCategories(ids: readonly string[]): void {
 
 function HouseholdDashboardPage(): React.JSX.Element {
   const { t } = useTranslation("household");
+  const navigate = useNavigate();
   const accounts = useAccounts();
   const categoriesQuery = useHouseholdCategories();
   const [filters, setFilters] = useState<HouseholdFilters>(() => initialHouseholdFilters());
-  const [timeframePreset, setTimeframePreset] = useState<TimeframeChoice>("this-month");
+  const [timeframePreset, setTimeframePreset] = useState<TimeframeChoice>("last-3-months");
   const [drilldownFilters, setDrilldownFilters] = useState<HouseholdFilters | null>(null);
-  const [driversMode, setDriversMode] = useState<DriverComparisonMode>("rolling3m");
-  const [excludedDriverCategoryIds, setExcludedDriverCategoryIds] = useState<readonly string[]>(
-    () => readExcludedDriverCategories(),
-  );
+  const [hidePkv, setHidePkv] = useState<boolean>(() => readHidePkvReport());
   const transactionLimit = 100;
-  const report = useHouseholdReportSummary(filters);
-  const categoryReport = useHouseholdReportCategories(filters);
-  const loadedCategoryIds = new Set((categoriesQuery.data ?? []).map(({ id }) => id));
-  const validExcludedCategoryIds =
-    categoriesQuery.data === undefined
-      ? []
-      : excludedDriverCategoryIds.filter((id) => loadedCategoryIds.has(id));
-  const driversWindow = driverWindowForMode(
-    driversMode,
-    filters.since,
-    filters.until,
-    timeframeToday(),
-  );
+  const hasPkvCategory = (categoriesQuery.data ?? []).some(({ id }) => id === PKV_CATEGORY_ID);
+  const effectiveExcludeCategoryIds = hidePkv && hasPkvCategory ? [PKV_CATEGORY_ID] : [];
+  const effectiveFilters: HouseholdFilters = {
+    ...filters,
+    excludeCategoryIds: effectiveExcludeCategoryIds,
+  };
+  const categoriesReady = categoriesQuery.data !== undefined;
+  const report = useHouseholdReportSummary(effectiveFilters, categoriesReady);
+  const categoryReport = useHouseholdReportCategories(effectiveFilters, categoriesReady);
   const driversReport = useHouseholdExpenseDrivers(
     {
-      since: driversWindow.since,
-      until: driversWindow.until,
+      since: filters.since,
+      until: filters.until,
       accountIds: filters.accountIds,
       entityIds: filters.entityIds,
-      excludeCategoryIds: validExcludedCategoryIds,
-      baselineMonths: driversWindow.baselineMonths,
+      excludeCategoryIds: effectiveExcludeCategoryIds,
+      baselineMonths: 12,
     },
-    categoriesQuery.data !== undefined,
+    categoriesReady,
   );
-  const activeDrilldown = drilldownFilters ?? filters;
+  const activeDrilldown: HouseholdFilters =
+    drilldownFilters !== null
+      ? { ...drilldownFilters, excludeCategoryIds: effectiveExcludeCategoryIds }
+      : effectiveFilters;
   const reportTransactions = useHouseholdReportTransactions(
     activeDrilldown,
     transactionLimit,
-    drilldownFilters !== null,
+    categoriesReady && drilldownFilters !== null,
   );
 
-  const queryError =
-    accounts.error ?? categoriesQuery.error ?? report.error ?? categoryReport.error ?? null;
-  if (
-    accounts.isPending ||
-    categoriesQuery.isPending ||
-    report.isPending ||
-    categoryReport.isPending
-  ) {
-    return <LoadingState label={t("labels.report")} />;
-  }
-  if (queryError !== null) {
+  const prerequisiteError = accounts.error ?? categoriesQuery.error ?? null;
+  if (prerequisiteError !== null) {
     return (
       <ErrorState
         label={t("labels.report")}
-        error={queryError}
+        error={prerequisiteError}
         onRetry={() => {
           void accounts.refetch();
           void categoriesQuery.refetch();
+        }}
+      />
+    );
+  }
+  if (accounts.isPending || categoriesQuery.isPending) {
+    return <LoadingState label={t("labels.report")} />;
+  }
+  const reportError = report.error ?? categoryReport.error ?? null;
+  if (reportError !== null) {
+    return (
+      <ErrorState
+        label={t("labels.report")}
+        error={reportError}
+        onRetry={() => {
           void report.refetch();
           void categoryReport.refetch();
         }}
       />
     );
+  }
+  if (report.isPending || categoryReport.isPending) {
+    return <LoadingState label={t("labels.report")} />;
   }
   if (
     accounts.data === undefined ||
@@ -268,15 +271,6 @@ function HouseholdDashboardPage(): React.JSX.Element {
       label: path,
     })),
   };
-  const validExcludedSet = new Set(validExcludedCategoryIds);
-  const driversExcludeOptions = flatCategories
-    .filter(
-      ({ id, kind, archived }) => kind === "expense" && (!archived || validExcludedSet.has(id)),
-    )
-    .map(({ id, path, archived }) => ({
-      id,
-      label: archived ? `${path}${t("archivedSuffix")}` : path,
-    }));
   const viewData = householdReportViewData(report.data, categoryReport.data);
   const onDrilldown = (next: HouseholdFilters): void => {
     if (next.since !== filters.since || next.until !== filters.until) {
@@ -287,24 +281,31 @@ function HouseholdDashboardPage(): React.JSX.Element {
   };
   return (
     <HouseholdDashboardView
-      filters={filters}
+      filters={effectiveFilters}
       timeframePreset={timeframePreset}
       filterOptions={filterOptions}
       report={viewData}
+      showPkvToggle={hasPkvCategory}
+      hidePkv={hidePkv}
+      onHidePkvChange={(nextHide) => {
+        setHidePkv(nextHide);
+        writeHidePkvReport(nextHide);
+        if (nextHide && filters.categoryId === PKV_CATEGORY_ID) {
+          setFilters({ ...filters, categoryId: null });
+          setDrilldownFilters(null);
+        }
+      }}
+      onReviewUnclassified={() => navigate("/household?status=unclassified")}
       onFiltersChange={(next, preset) => {
+        if (next.categoryId === PKV_CATEGORY_ID && hidePkv) {
+          setHidePkv(false);
+          writeHidePkvReport(false);
+        }
         setFilters(next);
         setTimeframePreset(preset);
         setDrilldownFilters(null);
       }}
       onDrilldown={onDrilldown}
-      driversMode={driversMode}
-      onDriversModeChange={setDriversMode}
-      driversExcludeOptions={driversExcludeOptions}
-      driversExcludedCategoryIds={validExcludedCategoryIds}
-      onDriversExcludedCategoryIdsChange={(ids) => {
-        setExcludedDriverCategoryIds(ids);
-        writeExcludedDriverCategories(ids);
-      }}
       driversData={driversReport.data}
       driversLoading={driversReport.isPending}
       driversError={driversReport.error}
@@ -329,8 +330,8 @@ function HouseholdDashboardPage(): React.JSX.Element {
 
 function initialHouseholdFilters(): HouseholdFilters {
   return {
-    ...timeframeRange("this-month", timeframeToday()),
-    granularity: "day",
+    ...householdPresetRange("last-3-months", timeframeToday()),
+    granularity: "month",
     accountIds: [],
     entityIds: [],
     categoryId: null,
@@ -891,6 +892,10 @@ function HouseholdRulesPage(): React.JSX.Element {
 function HouseholdReviewPage(): React.JSX.Element {
   const { t } = useTranslation(["household", "common"]);
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const statusParam = searchParams.get("status");
+  const initialReviewState: ReviewStateFilter =
+    statusParam === "unclassified" || statusParam === "needs_review" ? statusParam : "all";
   const [search, setSearch] = useState("");
   const [selectedTransactionId, setSelectedTransactionId] = useState<string | null>(null);
   const [savingTransactionIds, setSavingTransactionIds] = useState<ReadonlySet<string>>(
@@ -1247,6 +1252,7 @@ function HouseholdReviewPage(): React.JSX.Element {
           }}
           searchValue={search}
           onSearchChange={setSearch}
+          initialReviewState={initialReviewState}
           onLoadMore={() => void transactions.fetchNextPage()}
           hasMore={transactions.hasNextPage}
           loadingMore={transactions.isFetchingNextPage}

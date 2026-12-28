@@ -215,10 +215,16 @@ const household = {
       EUR: "euros",
       DKK: "Danish kroner",
     },
-    reviewPeriod: "Review {{start}} to {{end}}",
-    categoriesTitle: "Category breakdown",
-    categoriesEmpty: "category rollups",
-    rollupLabel: "Household income and expense category rollups",
+    previousComparisonHidden:
+      "Prior equal-length comparison hidden because available history starts {{date}}.",
+    previousComparisonUnavailable: "Prior equal-length comparison unavailable.",
+    periodRange: "{{start}} – {{end}}",
+    reviewPeriodLabel: "Review period",
+    reviewPeriodPlaceholder: "Select a period with activity…",
+    incomeTitle: "Income breakdown",
+    incomeEmpty: "categorized income",
+    incomeTableLabel: "Household income by category",
+    unclassifiedIncome: "Unclassified income",
     transactionsTitle: "Matching bank transactions",
     transactionsState: "matching household bank transactions",
     transactionsLabel: "Matching household bank transactions",
@@ -239,17 +245,9 @@ const household = {
   drivers: {
     title: "What is driving expenses?",
     subtitle:
-      "Compare medium-term monthly spending against your 12-month median so single outliers do not distort the baseline.",
+      "Category totals and monthly pace for the selected period, compared against your 12-month median so single outliers do not distort the baseline.",
     loading: "expense driver analysis",
     empty: "expense drivers for this period",
-    modeLabel: "Expense comparison window",
-    modes: {
-      rolling3m: "3M vs. 12M median",
-      selected: "Selected vs. 12M median",
-      yoy12m: "12M vs. prior 12M",
-    },
-    excludeLabel: "Exclude categories",
-    excludeNone: "None excluded",
     windowCaption:
       "Comparing {{since}} to {{until}} against {{months}} baseline months ({{baseSince}} to {{baseUntil}}).",
     windowCaptionNoBaseline:
@@ -271,7 +269,8 @@ const household = {
     tableLabel: "Expense categories versus 12-month median",
     columns: {
       category: "Category",
-      currentMonthly: "Current / mo",
+      total: "Total",
+      currentMonthly: "Pace / mo",
       baselineMedian: "Median (P25–P75)",
       delta: "Δ vs. median",
       trend: "12M trend",
@@ -285,9 +284,12 @@ const household = {
       insufficient_history: "< 3 mo history",
     },
     oneOffDetail: "1 tx: {{share}}% ({{label}})",
+    unclassifiedTitle: "Unclassified expenses",
+    unclassifiedCount_one: "{{count}} transaction",
+    unclassifiedCount_other: "{{count}} transactions",
+    unclassifiedBadge: "Needs category",
     expandCategory: "Expand {{name}}",
     collapseCategory: "Collapse {{name}}",
-    reviewCategory: "Review driver transactions for {{name}}",
     sparklineLabel: "12-month monthly expense trend for {{name}}",
   },
   reimbursements: {
@@ -574,10 +576,12 @@ const household = {
   filters: {
     label: "Household report filters",
     timeframe: "Report timeframe",
+    activeRange: "Active period: {{since}} – {{until}}",
     accounts: "Accounts",
     members: "Household members",
     category: "Category",
     allCategories: "All categories",
+    hidePkv: "Hide PKV & Beihilfe",
     granularityLabel: "Report time granularity",
     granularity: {
       day: "Daily",

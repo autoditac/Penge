@@ -36,7 +36,7 @@ import { EmptyState, Pill, SegmentedControl, TableScroll } from "../primitives";
 import { LineIcon } from "../LineIcon";
 import type { SegmentedOption } from "../primitives";
 
-type ReviewStateFilter = "all" | "unclassified" | "needs_review";
+export type ReviewStateFilter = "all" | "unclassified" | "needs_review";
 
 const reviewStateFilters = [
   "all",
@@ -99,6 +99,7 @@ type TransactionReviewListProps = {
   readonly disableCategoryAssignment?: boolean | undefined;
   readonly searchValue?: string | undefined;
   readonly onSearchChange?: ((value: string) => void) | undefined;
+  readonly initialReviewState?: ReviewStateFilter | undefined;
   readonly onLoadMore?: (() => void) | undefined;
   readonly hasMore?: boolean | undefined;
   readonly loadingMore?: boolean | undefined;
@@ -114,6 +115,7 @@ export function TransactionReviewList({
   disableCategoryAssignment = false,
   searchValue,
   onSearchChange,
+  initialReviewState = "all",
   onLoadMore,
   hasMore = false,
   loadingMore = false,
@@ -124,7 +126,7 @@ export function TransactionReviewList({
   );
   const [internalSearch, setInternalSearch] = useState("");
   const search = searchValue ?? internalSearch;
-  const [reviewState, setReviewState] = useState<ReviewStateFilter>("all");
+  const [reviewState, setReviewState] = useState<ReviewStateFilter>(initialReviewState);
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [bulkCategoryId, setBulkCategoryId] = useState("");
   const visibleTransactions = useMemo(() => {

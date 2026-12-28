@@ -497,6 +497,7 @@ def household_report_summary(
     account_id: _HouseholdAccountParam = None,
     entity_id: _HouseholdEntityParam = None,
     category_id: _HouseholdCategoryParam = None,
+    exclude_category_id: _HouseholdExcludeCategoryParam = None,
     granularity: HouseholdGranularity = HouseholdGranularity.MONTH,
 ) -> HouseholdReportSummaryResponse:
     """Return household totals, comparison, trend, coverage, and freshness."""
@@ -516,6 +517,9 @@ def household_report_summary(
     )
     categories = categories_from_rows(data.fetch_household_categories())
     _validate_household_category(categories, category_id)
+    excluded_ids = frozenset(exclude_category_id or ())
+    for excluded in excluded_ids:
+        _validate_household_category(categories, excluded)
     previous_since, _ = previous_window(resolved_since, resolved_until)
     transactions = _household_category_transactions(
         rows=data.fetch_household_report_facts(
@@ -544,6 +548,7 @@ def household_report_summary(
             until=resolved_until,
             entity_ids=entity_ids,
         ),
+        exclude_category_ids=excluded_ids,
     )
     return build_summary_response(
         transactions=transactions,
@@ -551,6 +556,7 @@ def household_report_summary(
         filters=filters,
         coverage=coverage,
         freshness=freshness,
+        exclude_category_ids=excluded_ids,
     )
 
 
@@ -564,6 +570,7 @@ def household_report_categories(
     account_id: _HouseholdAccountParam = None,
     entity_id: _HouseholdEntityParam = None,
     category_id: _HouseholdCategoryParam = None,
+    exclude_category_id: _HouseholdExcludeCategoryParam = None,
     granularity: HouseholdGranularity = HouseholdGranularity.MONTH,
 ) -> HouseholdCategoryReportResponse:
     """Return descendant-inclusive category rollups and report coverage."""
@@ -588,6 +595,9 @@ def household_report_categories(
         entity_ids=entity_ids,
     )
     _validate_household_category(categories, category_id)
+    excluded_ids = frozenset(exclude_category_id or ())
+    for excluded in excluded_ids:
+        _validate_household_category(categories, excluded)
     freshness, history_start = _household_freshness(
         account_ids=account_ids,
         entity_ids=entity_ids,
@@ -607,6 +617,7 @@ def household_report_categories(
             until=resolved_until,
             entity_ids=entity_ids,
         ),
+        exclude_category_ids=excluded_ids,
     )
     return build_category_response(
         transactions=transactions,
@@ -614,6 +625,7 @@ def household_report_categories(
         filters=filters,
         coverage=coverage,
         freshness=freshness,
+        exclude_category_ids=excluded_ids,
     )
 
 
@@ -682,6 +694,7 @@ def household_report_drivers(
             until=resolved_until,
             entity_ids=entity_ids,
         ),
+        exclude_category_ids=frozenset(excluded_ids),
     )
     return build_drivers_response(
         transactions=transactions,
@@ -794,6 +807,7 @@ def household_report_transactions(
     account_id: _HouseholdAccountParam = None,
     entity_id: _HouseholdEntityParam = None,
     category_id: _HouseholdCategoryParam = None,
+    exclude_category_id: _HouseholdExcludeCategoryParam = None,
     granularity: HouseholdGranularity = HouseholdGranularity.MONTH,
     search: Annotated[str | None, Query(min_length=1, max_length=200)] = None,
     limit: _LimitParam = DEFAULT_LIMIT,
@@ -816,9 +830,15 @@ def household_report_transactions(
     )
     categories = categories_from_rows(data.fetch_household_categories())
     _validate_household_category(categories, category_id)
+    excluded_ids = frozenset(exclude_category_id or ())
+    for excluded in excluded_ids:
+        _validate_household_category(categories, excluded)
     selected_category_ids = (
         category_descendant_ids(categories, category_id) if category_id is not None else frozenset()
     )
+    excluded_descendant_ids: set[str] = set()
+    for excluded in excluded_ids:
+        excluded_descendant_ids.update(category_descendant_ids(categories, excluded))
     rows, total = data.fetch_household_transaction_page(
         since=resolved_since,
         until=resolved_until,
@@ -826,6 +846,7 @@ def household_report_transactions(
         entity_ids=entity_ids,
         category_ids=sorted(selected_category_ids),
         category_filter=category_id is not None,
+        excluded_category_ids=sorted(excluded_descendant_ids),
         search=search,
         limit=limit,
         offset=offset,
@@ -841,6 +862,7 @@ def household_report_transactions(
         limit=limit,
         offset=offset,
         total=total,
+        exclude_category_ids=excluded_ids,
     )
 
 

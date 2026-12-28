@@ -41,28 +41,10 @@ _TENTH = Decimal("0.1")
 _HUNDRED = Decimal(100)
 _UNKNOWN_LABEL = "Unknown"
 _DEFAULT_LEDGER_LIMIT = 500
-_LEGAL_SUFFIX_RE = re.compile(
-    r"""
-    (?:[\s,-]+
-        (?:
-            a\.?\s*g\.?
-            |v\.?\s*v\.?\s*a\.?\s*g\.?
-            |e\.?\s*v\.?
-            |gmbh(?:\s*&\s*co\.?\s*kg)?
-            |mbh
-            |ag
-            |se
-            |ohg
-            |kg
-            |a/s
-            |aps
-        )
-    )+\s*$
-    """,
-    re.IGNORECASE | re.VERBOSE,
-)
-_COMPOUND_FUGEN_S_RE = re.compile(r"versicherung[\s-]*s?[\s-]*verein")
-_NON_ALNUM_RE = re.compile(r"[^\w]+")
+_SEPARATOR_RE = re.compile(r"[\W_]+")
+_HYPHEN_RE = re.compile(r"[-\u2010-\u2015]")
+_WORD_RE = re.compile(r"[^\W\d_]+")
+_MIN_ALL_CAPS_WORD_LEN = 3
 
 
 @dataclass(frozen=True)
@@ -442,17 +424,18 @@ def _normalize_label(counterparty: str | None, description: str | None) -> str:
 
 
 def _payer_key(label: str) -> str:
-    """Canonical grouping key folding punctuation, hyphens, and legal-form variants."""
+    """Canonical grouping key folding case, separators, and insurance compound Fugen-s."""
     text = unicodedata.normalize("NFKC", label).casefold()
-    text = _LEGAL_SUFFIX_RE.sub("", text)
-    text = _COMPOUND_FUGEN_S_RE.sub("versicherungsverein", text)
-    compact = _NON_ALNUM_RE.sub("", text)
+    compact = _SEPARATOR_RE.sub("", text).replace("versicherungverein", "versicherungsverein")
     return compact or label.casefold()
 
 
-def _label_rank(label: str) -> tuple[int, int, str]:
-    """Prefer mixed-case and non-hyphenated compound spellings deterministically."""
-    return (int(label.isupper()), label.count("-"), label.casefold())
+def _label_rank(label: str) -> tuple[int, int, str, str]:
+    """Prefer mixed-case and non-hyphenated spellings deterministically."""
+    has_all_caps_word = any(
+        len(word) >= _MIN_ALL_CAPS_WORD_LEN and word.isupper() for word in _WORD_RE.findall(label)
+    )
+    return (int(has_all_caps_word), len(_HYPHEN_RE.findall(label)), label.casefold(), label)
 
 
 def _single_pair(eur: Decimal | None, dkk: Decimal | None) -> CurrencyPair:

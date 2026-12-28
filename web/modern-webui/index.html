@@ -4619,27 +4619,39 @@ adapt to the available space, and tables keep their columns for comparison.</p>
 </ul>
 <p><img alt="Performance dashboard v1 rendering synthetic demo data" src="../img/performance-dashboard-v1.png" /></p>
 <ul>
-<li><strong>Spending</strong> — household income and expense report. Its timeframe selector
-  sets both range and trend buckets: <strong>This month</strong> (default) and
-  <strong>Last month</strong> use daily buckets, <strong>This year</strong> uses monthly buckets, and
-  <strong>Custom</strong> keeps the chosen granularity. Opening a trend period selects
-  <strong>Custom</strong> with that period's dates; a category drilldown keeps the
-  timeframe. Amounts follow the display currency; an incomplete conversion
-  shows a labelled known subtotal. The <strong>What is driving expenses?</strong> panel
-  compares medium-term monthly spending (default: last 3 completed calendar
-  months, or the selected period / last 12 completed months) against the
-  preceding 12-month median and P25–P75 normal range, highlights single-booking
-  one-off spikes separately from structural drift, lets pass-through categories
-  be excluded, and expands parent categories (such as Transport → Car / Train /
-  Bike) alongside 12-month sparklines. Under <strong>Reimbursements</strong>
-  (<code>/household/reimbursements</code>), pass-through medical categories (such as PKV
-  &amp; Beihilfe) can be tracked cumulatively and by calendar year, comparing gross
-  expenses against payer-grouped reimbursements, running open advance, and
-  reimbursement rate. Under <strong>Transactions</strong>, every row exposes
-  an inline category dropdown offering sign-compatible active categories
-  (expense categories for debits; income and refund expense categories for
-  credits) and non-category treatments (own-account transfer, excluded,
-  unclassified), saving audited single-transaction corrections while
+<li><strong>Spending</strong> — household income and expense report. One global filter bar
+  governs every block on <code>/household/report</code> (headline cashflow, cash flow over
+  time, expense drivers, income breakdown, and transaction drilldowns). Its
+  timeframe selector always displays the active inclusive date range and offers
+  <strong>This month</strong>, <strong>Last month</strong>, <strong>Last 3 months</strong> (default: last 3 completed
+  calendar months), <strong>This year</strong>, <strong>Last 12 months</strong> (last 12 completed
+  calendar months), and <strong>Custom</strong>; <strong>This month</strong> and <strong>Last month</strong> default
+  to daily trend buckets while multi-month presets default to monthly buckets,
+  and the <code>Daily | Monthly | Yearly</code> granularity selector sits in the <strong>Cash
+  flow over time</strong> header. A 1-click <strong>Hide PKV &amp; Beihilfe</strong> toggle in the
+  global filter bar defaults to on when the seeded PKV &amp; Beihilfe subcategory
+  exists, passing <code>exclude_category_id</code> consistently to summary, categories,
+  drivers, and drilldowns. Opening a trend period selects <strong>Custom</strong> with that
+  period's dates (the compact <strong>Review period</strong> dropdown lists only periods
+  with activity); a category drilldown keeps the timeframe. Prior equal-length
+  comparison bars and deltas are shown only when <code>history_start</code> covers the
+  full preceding window. Amounts follow the display currency; an incomplete
+  conversion shows a labelled known subtotal. The unified <strong>What is driving
+  expenses?</strong> panel pairs each category's selected-period <strong>Total</strong> with its
+  monthly pace, 12-month median and P25–P75 normal range, single-booking
+  one-off flags, expandable subcategories (such as Transport → Car / Train /
+  Bike), 12-month sparklines, and a clickable <strong>Unclassified expenses</strong> row
+  that links straight to unclassified review under <strong>Transactions</strong>, while the
+  compact <strong>Income breakdown</strong> table shows non-zero income categories plus an
+  <strong>Unclassified income</strong> row so headline totals reconcile transparently. Under
+  <strong>Reimbursements</strong> (<code>/household/reimbursements</code>), pass-through medical
+  categories (such as PKV &amp; Beihilfe) can be tracked cumulatively and by
+  calendar year, comparing gross expenses against payer-grouped reimbursements,
+  running open advance, and reimbursement rate. Under <strong>Transactions</strong>, every
+  row exposes an inline category dropdown offering sign-compatible active
+  categories (expense categories for debits; income and refund expense
+  categories for credits) and non-category treatments (own-account transfer,
+  excluded, unclassified), saving audited single-transaction corrections while
   preserving existing merchant identity evidence, links, and revision checks.</li>
 <li><strong>Imports</strong> — guided import wizard (#208) over the staged import-sessions
   API (#207). Three keyboard-accessible steps: upload (drop zone or file

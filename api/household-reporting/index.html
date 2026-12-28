@@ -4442,6 +4442,10 @@ transaction reads:</p>
 <td><code>category_id</code></td>
 <td>Filter allocation lines to this category and its descendants.</td>
 </tr>
+<tr>
+<td>repeated <code>exclude_category_id</code></td>
+<td>Omit allocations in these categories and their descendants across summary, categories, drivers, and transaction drilldowns (for example, pass-through PKV &amp; Beihilfe medical costs).</td>
+</tr>
 </tbody>
 </table>
 <p><code>entity_id</code> is the API's canonical member identifier, matching the existing

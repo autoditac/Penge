@@ -218,6 +218,51 @@ def test_merges_payer_case_variants_and_propagates_missing_fx() -> None:
     assert report.totals.reimbursement_rate_pct.eur is None
 
 
+def test_merges_payer_hyphenation_fugen_s_and_legal_suffix_variants() -> None:
+    categories = _categories()
+    txs = [
+        _tx(
+            "exp-1",
+            date(2026, 2, 1),
+            "pkv",
+            Decimal("-2000.00"),
+            treatment=AllocationTreatment.EXPENSE,
+            counterparty="Arztpraxis",
+        ),
+        _tx(
+            "r-hyphen",
+            date(2026, 2, 10),
+            "pkv",
+            Decimal("800.00"),
+            treatment=AllocationTreatment.REFUND,
+            counterparty="Debeka Kranken-Versicherung-Verein a.G",
+        ),
+        _tx(
+            "r-compound",
+            date(2026, 2, 18),
+            "pkv",
+            Decimal("200.00"),
+            treatment=AllocationTreatment.REFUND,
+            counterparty="Debeka Krankenversicherungsverein a. G.",
+        ),
+    ]
+
+    report = compute_reimbursements(
+        txs,
+        categories,
+        category_ids=["pkv"],
+        since=date(2026, 1, 1),
+        until=date(2026, 2, 28),
+    )
+
+    assert len(report.totals.payers) == 1
+    payer = report.totals.payers[0]
+    assert payer.payer == "Debeka Krankenversicherungsverein a. G."
+    assert payer.amount.eur.amount == Decimal("1000.00")
+    assert payer.share_of_expenses_pct.eur == Decimal("50.0")
+    assert payer.transaction_count == 2
+
+
 def test_rejects_income_or_missing_categories() -> None:
     with pytest.raises(HouseholdReportingError, match="at least one expense category_id"):
         compute_reimbursements(

@@ -8,6 +8,8 @@ often land weeks or months apart and across calendar-year boundaries.
 
 from __future__ import annotations
 
+import re
+import unicodedata
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
@@ -39,6 +41,28 @@ _TENTH = Decimal("0.1")
 _HUNDRED = Decimal(100)
 _UNKNOWN_LABEL = "Unknown"
 _DEFAULT_LEDGER_LIMIT = 500
+_LEGAL_SUFFIX_RE = re.compile(
+    r"""
+    (?:[\s,-]+
+        (?:
+            a\.?\s*g\.?
+            |v\.?\s*v\.?\s*a\.?\s*g\.?
+            |e\.?\s*v\.?
+            |gmbh(?:\s*&\s*co\.?\s*kg)?
+            |mbh
+            |ag
+            |se
+            |ohg
+            |kg
+            |a/s
+            |aps
+        )
+    )+\s*$
+    """,
+    re.IGNORECASE | re.VERBOSE,
+)
+_COMPOUND_FUGEN_S_RE = re.compile(r"versicherung[\s-]*s?[\s-]*verein")
+_NON_ALNUM_RE = re.compile(r"[^\w]+")
 
 
 @dataclass(frozen=True)
@@ -154,7 +178,7 @@ class _PeriodAccumulator:
         if payer is None:
             payer = _PayerAccumulator(display_name=payer_label)
             self.payers[payer_key] = payer
-        elif payer.display_name.isupper() and not payer_label.isupper():
+        elif _label_rank(payer_label) < _label_rank(payer.display_name):
             payer.display_name = payer_label
         payer.amount.add(eur, dkk)
         payer.transaction_ids.add(transaction_id)
@@ -311,7 +335,7 @@ def _record_reimbursement_transaction(
     tx_year = transaction.value_date.year
     tx_month = transaction.value_date.replace(day=1)
     payer_label = _normalize_label(transaction.counterparty, transaction.description)
-    payer_key = payer_label.casefold()
+    payer_key = _payer_key(payer_label)
 
     for allocation in allocations:
         category_id = allocation.category_id
@@ -415,6 +439,20 @@ def _normalize_label(counterparty: str | None, description: str | None) -> str:
             if cleaned:
                 return cleaned
     return _UNKNOWN_LABEL
+
+
+def _payer_key(label: str) -> str:
+    """Canonical grouping key folding punctuation, hyphens, and legal-form variants."""
+    text = unicodedata.normalize("NFKC", label).casefold()
+    text = _LEGAL_SUFFIX_RE.sub("", text)
+    text = _COMPOUND_FUGEN_S_RE.sub("versicherungsverein", text)
+    compact = _NON_ALNUM_RE.sub("", text)
+    return compact or label.casefold()
+
+
+def _label_rank(label: str) -> tuple[int, int, str]:
+    """Prefer mixed-case and non-hyphenated compound spellings deterministically."""
+    return (int(label.isupper()), label.count("-"), label.casefold())
 
 
 def _single_pair(eur: Decimal | None, dkk: Decimal | None) -> CurrencyPair:

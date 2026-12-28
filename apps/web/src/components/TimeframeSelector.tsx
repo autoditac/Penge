@@ -36,7 +36,7 @@ export function TimeframeSelector({
   ];
 
   return (
-    <Stack spacing={1.25} sx={{ minWidth: 0 }}>
+    <Stack spacing={1.25} sx={{ minWidth: 0, maxWidth: "100%" }}>
       <SegmentedControl
         options={options}
         value={value.preset}

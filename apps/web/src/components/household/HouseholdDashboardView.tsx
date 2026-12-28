@@ -532,7 +532,7 @@ function SummaryChart({
   }, [current, previous, previousPeriodCovered, currency, t, textColor, tokens]);
 
   return (
-    <Stack spacing={1.5}>
+    <Stack spacing={1.5} sx={{ minWidth: 0 }}>
       <Box
         sx={{
           display: "grid",
@@ -627,7 +627,7 @@ function TrendCharts({
         });
 
   return (
-    <Box>
+    <Box sx={{ minWidth: 0 }}>
       <Typography color="text.secondary" sx={{ mb: 1 }}>
         {t("dashboard.trendHint")}
       </Typography>

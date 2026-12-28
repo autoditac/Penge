@@ -256,7 +256,7 @@ export function ExpenseDriversPanel({
 
   return (
     <Panel title={t("drivers.title")}>
-      <Stack spacing={2}>
+      <Stack spacing={2} sx={{ minWidth: 0 }}>
         <Typography variant="body2" color="text.secondary">
           {t("drivers.subtitle")}
         </Typography>
@@ -268,7 +268,7 @@ export function ExpenseDriversPanel({
         ) : data === undefined || (scopedCategories.length === 0 && !showUnclassifiedRow) ? (
           <EmptyState label={t("drivers.empty")} />
         ) : (
-          <Stack spacing={2}>
+          <Stack spacing={2} sx={{ minWidth: 0 }}>
             <Typography variant="body2" color="text.secondary">
               {data.baseline_since !== null && data.baseline_until !== null
                 ? t("drivers.windowCaption", {
@@ -477,7 +477,7 @@ function DriversDivergingChart({
   const chartHeight = Math.max(180, ranked.length * 32 + 44);
 
   return (
-    <Box>
+    <Box sx={{ minWidth: 0, maxWidth: "100%", overflow: "hidden" }}>
       <Stack direction="row" spacing={1.5} sx={{ mb: 0.75, flexWrap: "wrap" }}>
         <LegendSwatch color={tokens.critical} label={t("drivers.chartLegendAbove")} />
         <LegendSwatch color={tokens.watch} label={t("drivers.chartLegendOneOff")} />

@@ -112,7 +112,13 @@ export function HouseholdFilters({
         <Stack
           direction={{ xs: "column", md: "row" }}
           spacing={1.5}
-          sx={{ alignItems: { md: "center" }, justifyContent: "space-between", flexWrap: "wrap" }}
+          sx={{
+            minWidth: 0,
+            maxWidth: "100%",
+            alignItems: { md: "center" },
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+          }}
         >
           <TimeframeSelector
             value={timeframe}

@@ -278,18 +278,21 @@ function SummaryChart({
       key: "income",
       label: t("metrics.income"),
       current: current.income,
+      previous: previous.income,
       change: change.income,
     },
     {
       key: "netExpenses",
       label: t("metrics.netExpenses"),
       current: current.netExpenses,
+      previous: previous.netExpenses,
       change: change.netExpenses,
     },
     {
       key: "surplus",
       label: t("metrics.surplus"),
       current: current.surplus,
+      previous: previous.surplus,
       change: change.surplus,
     },
   ] as const;
@@ -313,8 +316,6 @@ function SummaryChart({
     const styledPrevious = series.previous.map((value) => ({
       value,
       itemStyle: {
-        color: tokens.textMuted,
-        opacity: 0.45,
         borderRadius: value !== null && value < 0 ? [0, 0, 3, 3] : [3, 3, 0, 0],
       },
     }));
@@ -323,10 +324,8 @@ function SummaryChart({
       tooltip: {
         trigger: "axis",
         axisPointer: { type: "shadow" },
-        valueFormatter: (value) => {
-          const numeric = typeof value === "number" ? value : Number(value);
-          return Number.isFinite(numeric) ? formatMoney(numeric, currency) : "—";
-        },
+        valueFormatter: (value) =>
+          typeof value === "number" && Number.isFinite(value) ? formatMoney(value, currency) : "—",
       },
       legend: {
         top: 0,
@@ -352,12 +351,14 @@ function SummaryChart({
           name: t("metrics.currentPeriod"),
           type: "bar",
           barMaxWidth: 36,
+          itemStyle: { color: tokens.good },
           data: styledCurrent,
         },
         {
           name: t("metrics.previous"),
           type: "bar",
           barMaxWidth: 36,
+          itemStyle: { color: tokens.textMuted, opacity: 0.45 },
           data: styledPrevious,
         },
       ],
@@ -396,6 +397,10 @@ function SummaryChart({
               sx={{ display: "block", mt: 0.25 }}
             >
               {t("metrics.change")}: <ReportingAmount eur={item.change.eur} dkk={item.change.dkk} />
+            </Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
+              {t("metrics.previous")}:{" "}
+              <ReportingAmount eur={item.previous.eur} dkk={item.previous.dkk} />
             </Typography>
           </Box>
         ))}

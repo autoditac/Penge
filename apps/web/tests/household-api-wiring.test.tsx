@@ -819,6 +819,7 @@ describe("household live API wiring", () => {
         name: "Household income, net expenses and surplus comparison in euros",
       }),
     ).toBeInTheDocument();
+    expect(screen.getAllByText(/Previous equal-length period:/)).toHaveLength(3);
     expect(screen.queryByText("Coverage is partial")).not.toBeInTheDocument();
     expect(screen.queryByText(/cannot certify complete history coverage/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Report generated:/)).not.toBeInTheDocument();

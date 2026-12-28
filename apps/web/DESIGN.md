@@ -129,7 +129,8 @@ meaningful states; don't add colorful decoration to neutral controls.
 Charter, Sitka Text, Cambria, Georgia, then any serif); never downloaded
 **Wordmark Font:** Chomsky, a bundled OFL blackletter nameplate face
 ([ADR-0068](../../docs/decisions/0068-blackletter-wordmark-font.md)); the only
-downloaded font, used for nothing else
+downloaded font, used exclusively for the nameplate wordmark and derived Fraktur
+`P` favicon (`public/favicon.svg`, `favicon.ico`, `apple-touch-icon.png`)
 **Body Font:** system UI stack
 **Label/Mono Font:** system UI stack for labels; monospace only for code and
 machine-like identifiers.

@@ -213,6 +213,8 @@ const household: Translation<typeof en> = {
   dashboard: {
     filtersTitle: "Berichtsfilter",
     summaryTitle: "Einnahmen, Ausgaben und Überschuss",
+    summaryChartLabel:
+      "Vergleich von Einnahmen, Nettoausgaben und Überschuss des Haushalts in {{currency}}",
     trendTitle: "Cashflow im Zeitverlauf",
     trendEmpty: "Cashflow-Verlauf des Haushalts",
     trendHint:

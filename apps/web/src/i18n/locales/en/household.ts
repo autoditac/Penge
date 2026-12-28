@@ -205,6 +205,7 @@ const household = {
   dashboard: {
     filtersTitle: "Report filters",
     summaryTitle: "Income, expenses and surplus",
+    summaryChartLabel: "Household income, net expenses and surplus comparison in {{currency}}",
     trendTitle: "Cash flow over time",
     trendEmpty: "household cash-flow history",
     trendHint:

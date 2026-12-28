@@ -4469,7 +4469,7 @@ category or transaction drilldown.</p>
 </tr>
 <tr>
 <td><code>GET /household/reports/reimbursements</code></td>
-<td>Cumulative, annual, and monthly reimbursement tracking for one or more selected expense categories (descendant-inclusive), separating gross expenses, reimbursements grouped by payer (e.g. Beihilfe and private health insurance), running open advance (<code>gross_expenses - total_reimbursements</code>), reimbursement rate, and a bounded ledger view.</td>
+<td>Cumulative, annual, and monthly reimbursement tracking for one or more selected expense categories (descendant-inclusive), separating gross expenses, reimbursements grouped by normalized payer (folding casing, whitespace/underscore/hyphen punctuation including legal-form punctuation such as <code>a.G</code> vs <code>a. G.</code>, and German <code>Versicherung-Verein</code>/<code>Versicherungsverein</code> compound Fugen-s while keeping distinct legal forms separate), running open advance (<code>gross_expenses - total_reimbursements</code>), reimbursement rate, and a bounded ledger view.</td>
 </tr>
 <tr>
 <td><code>GET /household/reports/transactions</code></td>

@@ -1987,6 +1987,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Registering the redirect URL">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#restricted-mode-applications-linked-accounts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Restricted-mode applications (Linked accounts)
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -4417,6 +4434,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Registering the redirect URL">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#restricted-mode-applications-linked-accounts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Restricted-mode applications (Linked accounts)
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -4582,6 +4616,17 @@ value to the allowed redirect URLs:</p>
 </code></pre></div>
 <p>The Enable Banking application is shared across all PSD2 connectors, so
 this single redirect URL covers GLS, Evangelische Bank, Lunar, and Wise.</p>
+<h3 id="restricted-mode-applications-linked-accounts">Restricted-mode applications (<code>Linked accounts</code>)<a class="headerlink" href="#restricted-mode-applications-linked-accounts" title="Permanent link">&para;</a></h3>
+<p>Owner-operated Enable Banking production applications run in
+<strong>Restricted</strong> mode (<em>"Only linked accounts can be accessed"</em>). Before
+authorizing a newly added bank account in Penge, link it once in the
+Enable Banking Control Panel under <strong>Linked accounts</strong> using the same
+ASPSP country registered in Penge (<code>Germany</code> for GLS, Evangelische
+Bank, Wise, and PayPal; <code>Denmark</code> for Lunar). If an account is not
+listed under <strong>Linked accounts</strong>, Enable Banking still returns
+<code>status: "AUTHORIZED"</code> after bank approval, but strips the account from
+the session (<code>accounts: []</code>), causing sync to fail with
+<code>no accounts to sync on this session</code>.</p>
 <h2 id="running-the-consent-flow">Running the consent flow<a class="headerlink" href="#running-the-consent-flow" title="Permanent link">&para;</a></h2>
 <p>Run the connector CLI from the machine that holds the Enable Banking
 private key (the workstation), passing the hosted callback:</p>

@@ -4445,6 +4445,13 @@ the Wise-specific multi-currency glue.</p>
 <li>Reuse the shared Enable Banking <strong>Application</strong> already configured
    for GLS / Evangelische Bank / Lunar (you do <strong>not</strong> need a separate
    Enable Banking app for Wise).</li>
+<li>If your Enable Banking production application runs in <strong>Restricted
+   mode</strong> (<em>Account Information · Restricted</em>), first whitelist the Wise
+   account in the Enable Banking Control Panel
+   (<code>https://enablebanking.com/cp/applications</code> → <strong>Linked accounts</strong> →
+   <code>Germany</code> · <code>Wise</code> · <code>personal</code> → <strong>Link</strong>). Without this step,
+   Enable Banking silently strips unlinked accounts and returns an
+   <code>AUTHORIZED</code> session with <code>accounts: []</code>.</li>
 <li>In production, link directly from the Penge WebUI (<strong>Connections →
    Connect bank → Wise</strong>), or use the CLI with your hosted callback
    <code>https://penge.example.test/eb/callback</code>. For local sandbox testing,
@@ -4566,7 +4573,8 @@ module:</p>
 </table>
 <p><code>holding_snapshot</code> rows are produced from <code>GET /accounts/{uid}/balances</code>,
 preferring balance types in this order: <code>CLBD</code> (closing booked) → <code>ITBD</code>
-(interim booked) → <code>CLAV</code> (closing available) → <code>XPCD</code> (expected).
+(interim booked) → <code>CLAV</code> (closing available) → <code>ITAV</code> (interim
+available, as returned by Wise) → <code>XPCD</code> (expected).
 Dateless balances are stamped with the UTC sync date per
 <a href="../../decisions/0043-enable-banking-dateless-balance-fallback/">ADR-0043</a>.</p>
 <h2 id="idempotency">Idempotency<a class="headerlink" href="#idempotency" title="Permanent link">&para;</a></h2>

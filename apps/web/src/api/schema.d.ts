@@ -2470,7 +2470,7 @@ export interface components {
       entity_name: string;
       /**
        * Provider
-       * @description Penge provider slug: gls | ebank | lunar | paypal.
+       * @description Penge provider slug: gls | ebank | lunar | wise | paypal.
        */
       provider: string;
     };

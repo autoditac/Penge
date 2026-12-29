@@ -18,6 +18,7 @@ from penge.ingest.enablebanking.loader import stable_account_key
 from penge.ingest.gls import loader as gls_loader
 from penge.ingest.lunar import loader as lunar_loader
 from penge.ingest.paypal import loader as paypal_loader
+from penge.ingest.wise import loader as wise_loader
 
 if TYPE_CHECKING:
     from datetime import date
@@ -148,6 +149,36 @@ def _lunar_sync(
     )
 
 
+def _wise_sync(
+    engine: Engine,
+    *,
+    client: Client,
+    account: AccountResource,
+    connection_id: uuid.UUID,
+    entity_name: str,
+    date_from: date,
+    date_to: date,
+    session_uids: frozenset[str] = frozenset(),
+) -> LoadResult:
+    _ = connection_id
+    if account.uid is None:  # pragma: no cover - filtered upstream
+        raise ValueError("account has no uid")
+    currency = (account.currency or "EUR").upper()
+    return wise_loader.load_account(
+        engine,
+        client=client,
+        account_uid=account.uid,
+        entity_name=entity_name,
+        account_name=wise_loader.wise_account_name(account.name, account.product, currency),
+        currency=currency,
+        iban=account.account_id.iban if account.account_id else None,
+        date_from=date_from,
+        date_to=date_to,
+        stable_key=wise_loader.wise_stable_key("DE", account.identification_hash, currency),
+        session_uids=session_uids,
+    )
+
+
 def _paypal_sync(
     engine: Engine,
     *,
@@ -206,6 +237,18 @@ _PROVIDERS: dict[str, Provider] = {
         request_balances=True,
         request_transactions=True,
         sync_account=_lunar_sync,
+    ),
+    "wise": Provider(
+        slug="wise",
+        aspsp_name="Wise",
+        aspsp_country="DE",
+        default_currency="EUR",
+        account_fallback="Wise account",
+        psu_type="personal",
+        data_role="cash_account",
+        request_balances=True,
+        request_transactions=True,
+        sync_account=_wise_sync,
     ),
     "paypal": Provider(
         slug="paypal",

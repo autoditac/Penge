@@ -125,6 +125,7 @@ describe("connections demo store", () => {
       "gls",
       "ebank",
       "lunar",
+      "wise",
       "paypal",
     ]);
 

@@ -211,7 +211,7 @@ flows_raw as (
         -- Enable Banking balances move on booking date (`ts` UTC); keep
         -- `value_date` precedence for non-Enable-Banking providers (ADR-0071).
         case
-            when a.provider in ('gls', 'ebank', 'lunar')
+            when a.provider in ('gls', 'ebank', 'lunar', 'wise')
                 then (t.ts at time zone 'UTC')::date
             else coalesce(t.value_date, (t.ts at time zone 'UTC')::date)
         end as as_of

@@ -43,7 +43,15 @@ def test_list_aspsps(client: TestClient) -> None:
     resp = client.get("/connections/aspsps")
     assert resp.status_code == 200
     providers = {p["provider"]: p for p in resp.json()["providers"]}
-    assert set(providers) == {"gls", "ebank", "lunar", "paypal"}
+    assert set(providers) == {"gls", "ebank", "lunar", "wise", "paypal"}
+    assert providers["wise"] == {
+        "provider": "wise",
+        "aspsp_name": "Wise",
+        "aspsp_country": "DE",
+        "default_currency": "EUR",
+        "psu_type": "personal",
+        "data_role": "cash_account",
+    }
     assert providers["paypal"] == {
         "provider": "paypal",
         "aspsp_name": "PayPal",

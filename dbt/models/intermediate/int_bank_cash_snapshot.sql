@@ -1,8 +1,8 @@
 {{ config(materialized='table') }}
 
 -- Reconstructed pre-snapshot cash balances for Enable Banking bank accounts
--- (`gls`, `ebank`, `lunar`), derived by walking backwards from a reconciled
--- observed balance anchor using booked transactions (ADR-0071).
+-- (`gls`, `ebank`, `lunar`, `wise`), derived by walking backwards from a
+-- reconciled observed balance anchor using booked transactions (ADR-0071).
 --
 -- Emits rows strictly before each account's earliest observed
 -- `holding_snapshot` (including null-valued snapshots so reconstructed rows
@@ -26,7 +26,7 @@ account_instrument_counts as (
     from {{ source('raw', 'holding_snapshot') }} as hs
     inner join {{ source('raw', 'account') }} as a on hs.account_id = a.id
     inner join {{ source('raw', 'instrument') }} as i on hs.instrument_id = i.id
-    where a.provider in ('gls', 'ebank', 'lunar')
+    where a.provider in ('gls', 'ebank', 'lunar', 'wise')
     group by hs.account_id
 ),
 

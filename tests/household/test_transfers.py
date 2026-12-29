@@ -116,6 +116,63 @@ def test_same_currency_bank_pair_matches_danish_transfer_keyword_and_minus_one_d
     assert "lag -1d" in matches[debit.transaction_id].evidence
 
 
+def test_wise_multi_currency_legs_pair_with_ebank_and_lunar() -> None:
+    """Wise EUR and DKK subaccounts pair with DE and DK banks via transfer_pair."""
+    account_wise_eur = uuid.UUID("00000000-0000-0000-0000-000000000011")
+    account_wise_dkk = uuid.UUID("00000000-0000-0000-0000-000000000012")
+    ebank_out = _leg(
+        account_id=ACCOUNT_A,
+        provider="ebank",
+        currency="EUR",
+        day=date(2026, 10, 12),
+        amount="-10000.00",
+        counterparty="Wise Europe SA",
+        description="Transfer",
+    )
+    wise_eur_in = _leg(
+        account_id=account_wise_eur,
+        provider="wise",
+        currency="EUR",
+        day=date(2026, 10, 12),
+        amount="10000.00",
+        kind="deposit",
+        counterparty="Synthetic Person Alpha",
+        description="Top up",
+    )
+    wise_dkk_out = _leg(
+        account_id=account_wise_dkk,
+        provider="wise",
+        currency="DKK",
+        day=date(2026, 10, 14),
+        amount="-74500.00",
+        counterparty="Synthetic Person Alpha",
+        description="Transfer",
+    )
+    lunar_dkk_in = _leg(
+        account_id=ACCOUNT_B,
+        provider="lunar",
+        currency="DKK",
+        day=date(2026, 10, 14),
+        amount="74500.00",
+        kind="deposit",
+        counterparty=None,
+        description="Transfer Synthetic Person Alpha",
+    )
+
+    matches = match_transfer_pairs(
+        [ebank_out, wise_eur_in, wise_dkk_out, lunar_dkk_in],
+        entity_names=["Synthetic Person Alpha"],
+    )
+    assert matches[ebank_out.transaction_id].related_transaction_id == wise_eur_in.transaction_id
+    assert matches[wise_eur_in.transaction_id].related_transaction_id == ebank_out.transaction_id
+    assert (
+        matches[wise_dkk_out.transaction_id].related_transaction_id == lunar_dkk_in.transaction_id
+    )
+    assert (
+        matches[lunar_dkk_in.transaction_id].related_transaction_id == wise_dkk_out.transaction_id
+    )
+
+
 def test_same_currency_bank_pair_rejects_missing_clues_cards_paypal_and_non_transfer_codes() -> (
     None
 ):

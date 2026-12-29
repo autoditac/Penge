@@ -21,7 +21,7 @@ from penge.household import defaults, transfers
 from penge.household import models as m
 from penge.household import schemas as s
 
-BANK_PROVIDERS = ("gls", "ebank", "lunar")
+BANK_PROVIDERS = ("gls", "ebank", "lunar", "wise")
 CORRECTIONS_REQUIRED = 2
 
 

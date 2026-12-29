@@ -4,7 +4,7 @@ models:
   - name: int_bank_cash_snapshot
     description: >
       Reconstructed pre-snapshot cash balances for Enable Banking bank
-      accounts (`gls`, `ebank`, `lunar`), walked backwards from a quiet
+      accounts (`gls`, `ebank`, `lunar`, `wise`), walked backwards from a quiet
       observed `holding_snapshot` anchor using booked transactions
       (ADR-0071). Emits rows strictly before each account's earliest
       observed snapshot so newly connected accounts contribute truthful

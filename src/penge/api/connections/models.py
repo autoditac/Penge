@@ -38,7 +38,7 @@ class AspspListResponse(_Frozen):
 class LinkRequest(_Frozen):
     """Start a consent for one provider."""
 
-    provider: str = Field(description="Penge provider slug: gls | ebank | lunar | paypal.")
+    provider: str = Field(description="Penge provider slug: gls | ebank | lunar | wise | paypal.")
     entity_name: str = Field(
         min_length=1,
         max_length=200,

@@ -16,6 +16,7 @@ from penge.api.connections.routes import list_aspsps
 from penge.ingest.enablebanking.loader import LoadResult
 from penge.ingest.enablebanking.models import AccountResource, GetSessionResponse
 from penge.ingest.paypal import loader as paypal_loader
+from penge.ingest.wise import loader as wise_loader
 from tests.api.connections.fakes import FakeClient
 
 if TYPE_CHECKING:
@@ -26,7 +27,7 @@ if TYPE_CHECKING:
 
 def test_known_providers() -> None:
     slugs = {p.slug for p in all_providers()}
-    assert slugs == {"gls", "ebank", "lunar", "paypal"}
+    assert slugs == {"gls", "ebank", "lunar", "wise", "paypal"}
 
 
 def test_gls_aspsp_name_matches_production_catalogue() -> None:
@@ -248,6 +249,54 @@ def test_paypal_link_requests_personal_psu_type(monkeypatch: pytest.MonkeyPatch)
     assert fake_client.requested_balances == [False]
     assert fake_client.requested_transactions == [True]
     assert fake_client.aspsp_name == "PayPal"
+
+
+def test_wise_is_multi_currency_cash_account(monkeypatch: pytest.MonkeyPatch) -> None:
+    wise = get_provider("wise")
+    assert wise is not None
+    assert wise.aspsp_name == "Wise"
+    assert wise.aspsp_country == "DE"
+    assert wise.default_currency == "EUR"
+    assert wise.psu_type == "personal"
+    assert wise.data_role == "cash_account"
+    assert wise.request_balances
+    assert wise.request_transactions
+    assert wise.sync_account is not None
+
+    calls: list[dict[str, object]] = []
+
+    def fake_load(engine: Engine, **kwargs: object) -> LoadResult:
+        _ = engine
+        calls.append(kwargs)
+        return LoadResult(transactions=1, holding_snapshots=1, writes=2)
+
+    monkeypatch.setattr(wise_loader, "load_account", fake_load)
+    fake_client = FakeClient()
+    connection_id = uuid.UUID("00000000-0000-0000-0000-000000000332")
+
+    for uid, currency in (("uid-eur", "EUR"), ("uid-dkk", "DKK")):
+        wise.sync_account(
+            cast("Engine", object()),
+            client=cast("Client", fake_client),
+            account=AccountResource(
+                uid=uid,
+                name="Wise",
+                currency=currency,
+                identification_hash="shared-wise-hash",
+            ),
+            connection_id=connection_id,
+            entity_name="Synthetic owner",
+            date_from=date(2026, 1, 1),
+            date_to=date(2026, 10, 3),
+        )
+
+    assert len(calls) == 2
+    assert calls[0]["currency"] == "EUR"
+    assert calls[0]["stable_key"] == "DE:shared-wise-hash:EUR"
+    assert calls[0]["account_name"] == "Wise (EUR)"
+    assert calls[1]["currency"] == "DKK"
+    assert calls[1]["stable_key"] == "DE:shared-wise-hash:DKK"
+    assert calls[1]["account_name"] == "Wise (DKK)"
 
 
 def test_unknown_provider_returns_none() -> None:

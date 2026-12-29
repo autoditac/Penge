@@ -2,7 +2,8 @@
 
 The PSD2 connectors ([GLS](../connectors/gls.md),
 [Evangelische Bank](../connectors/evangelische-bank.md),
-[Lunar](../connectors/lunar.md)) obtain account access through Enable
+[Lunar](../connectors/lunar.md),
+[Wise](../connectors/wise.md)) obtain account access through Enable
 Banking's PSU-driven consent flow.
 Enable Banking's **production** application rejects
 `http://localhost:8765/callback` because production redirect URLs must
@@ -48,7 +49,7 @@ https://penge.example.test/eb/callback
 ```
 
 The Enable Banking application is shared across all PSD2 connectors, so
-this single redirect URL covers GLS, Evangelische Bank, and Lunar.
+this single redirect URL covers GLS, Evangelische Bank, Lunar, and Wise.
 
 ## Running the consent flow
 
@@ -76,7 +77,7 @@ penge-gls link --redirect-url https://penge.example.test/eb/callback --days 180
    penge-gls sync --entity-name "Your Name" --days 365
    ```
 
-Substitute `penge-ebank` or `penge-lunar` for the other ASPSPs; the
+Substitute `penge-ebank`, `penge-lunar`, or `penge-wise` for the other ASPSPs; the
 redirect URL is identical.
 
 ## nginx configuration

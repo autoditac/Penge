@@ -43,6 +43,14 @@ const DEMO_ASPSPS: readonly Aspsp[] = [
     data_role: "cash_account",
   },
   {
+    provider: "wise",
+    aspsp_name: "Wise",
+    aspsp_country: "DE",
+    default_currency: "EUR",
+    psu_type: "personal",
+    data_role: "cash_account",
+  },
+  {
     provider: "paypal",
     aspsp_name: "PayPal",
     aspsp_country: "DE",

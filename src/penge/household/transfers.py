@@ -4,7 +4,7 @@ Pairs opposite-sign movements across distinct tracked accounts without hardcodin
 personal names or reading raw IBANs:
 
 1. Same-currency exact-cent pairs across bank accounts (``gls``, ``ebank``,
-   ``lunar``) within ``[-1, +4]`` days when non-card and backed by a transfer
+   ``lunar``, ``wise``) within ``[-1, +4]`` days when non-card and backed by a transfer
    clue (dynamic household ``entity.name`` token or explicit DE/DA/EN transfer
    term), plus bank-to-investment cash transfers (e.g. Lunar <-> Nordnet)
    restricted to cash movement kinds (``deposit``, ``withdrawal``,
@@ -39,7 +39,7 @@ from sqlalchemy.orm import Session
 from penge.household import defaults
 from penge.household import models as m
 
-BANK_PROVIDERS = frozenset({"gls", "ebank", "lunar"})
+BANK_PROVIDERS = frozenset({"gls", "ebank", "lunar", "wise"})
 SUPPORTED_CURRENCIES = frozenset({"EUR", "DKK"})
 INVESTMENT_CASH_KINDS = frozenset({"deposit", "withdrawal", "internal_transfer"})
 

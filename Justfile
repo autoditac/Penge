@@ -157,6 +157,16 @@ ingest-ebank *FLAGS:
 ingest-lunar *FLAGS:
     uv run --group db --group http --group enablebanking penge-lunar {{FLAGS}}
 
+# --- Wise (Enable Banking PSD2) --------------------------------------------
+#
+# Forward all flags to the penge-wise CLI. Subcommands: link, authorize, sync.
+# Examples:
+#   just ingest-wise link --redirect-url http://localhost:8765/callback
+#   just ingest-wise authorize --code <CODE>
+#   just ingest-wise sync --entity-name "Your Name" --days 365
+ingest-wise *FLAGS:
+    uv run --group db --group http --group enablebanking penge-wise {{FLAGS}}
+
 # Sync every eligible connection and refresh net worth only after data writes.
 # The local lock lives under the ignored .cache directory; production uses
 # the host-mounted path configured by deploy/host/penge-api.container.

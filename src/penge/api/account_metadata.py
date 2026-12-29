@@ -77,7 +77,12 @@ def correct_account_metadata(
                     .mappings()
                     .one_or_none()
                 )
-                if existing is None or existing["provider"] not in ("gls", "ebank", "lunar"):
+                if existing is None or existing["provider"] not in (
+                    "gls",
+                    "ebank",
+                    "lunar",
+                    "wise",
+                ):
                     raise HTTPException(
                         status_code=status.HTTP_404_NOT_FOUND,
                         detail="bank account not found",

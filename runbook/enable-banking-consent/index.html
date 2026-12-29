@@ -384,6 +384,8 @@
       
         
       
+        
+      
     
     
     
@@ -593,6 +595,34 @@
     
   
     Lunar (Enable Banking)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../connectors/wise/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Wise (Enable Banking)
   
 
     
@@ -4517,7 +4547,8 @@
 <h1 id="enable-banking-consent-production">Enable Banking consent (production)<a class="headerlink" href="#enable-banking-consent-production" title="Permanent link">&para;</a></h1>
 <p>The PSD2 connectors (<a href="../../connectors/gls/">GLS</a>,
 <a href="../../connectors/evangelische-bank/">Evangelische Bank</a>,
-<a href="../../connectors/lunar/">Lunar</a>) obtain account access through Enable
+<a href="../../connectors/lunar/">Lunar</a>,
+<a href="../../connectors/wise/">Wise</a>) obtain account access through Enable
 Banking's PSU-driven consent flow.
 Enable Banking's <strong>production</strong> application rejects
 <code>http://localhost:8765/callback</code> because production redirect URLs must
@@ -4550,7 +4581,7 @@ value to the allowed redirect URLs:</p>
 <div class="highlight"><pre><span></span><code>https://penge.example.test/eb/callback
 </code></pre></div>
 <p>The Enable Banking application is shared across all PSD2 connectors, so
-this single redirect URL covers GLS, Evangelische Bank, and Lunar.</p>
+this single redirect URL covers GLS, Evangelische Bank, Lunar, and Wise.</p>
 <h2 id="running-the-consent-flow">Running the consent flow<a class="headerlink" href="#running-the-consent-flow" title="Permanent link">&para;</a></h2>
 <p>Run the connector CLI from the machine that holds the Enable Banking
 private key (the workstation), passing the hosted callback:</p>
@@ -4571,7 +4602,7 @@ private key (the workstation), passing the hosted callback:</p>
 <div class="highlight"><pre><span></span><code><span class="k">set</span> -gx GLS_SESSION_ID <span class="o">&lt;</span>session_id&gt;
 penge-gls sync --entity-name <span class="s2">"Your Name"</span> --days 365
 </code></pre></div>
-<p>Substitute <code>penge-ebank</code> or <code>penge-lunar</code> for the other ASPSPs; the
+<p>Substitute <code>penge-ebank</code>, <code>penge-lunar</code>, or <code>penge-wise</code> for the other ASPSPs; the
 redirect URL is identical.</p>
 <h2 id="nginx-configuration">nginx configuration<a class="headerlink" href="#nginx-configuration" title="Permanent link">&para;</a></h2>
 <p>The un-gated location is defined in <code>deploy/host/penge.nginx.conf</code>

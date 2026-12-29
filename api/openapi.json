@@ -3859,7 +3859,7 @@
             "type": "string"
           },
           "provider": {
-            "description": "Penge provider slug: gls | ebank | lunar | paypal.",
+            "description": "Penge provider slug: gls | ebank | lunar | wise | paypal.",
             "title": "Provider",
             "type": "string"
           }

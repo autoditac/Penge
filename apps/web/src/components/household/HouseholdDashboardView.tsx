@@ -641,7 +641,7 @@ function TrendCharts({
       />
       {activePoints.length > 0 ? (
         <FormControl size="small" sx={{ mt: 1.5, minWidth: 240 }}>
-          <InputLabel id="household-review-period-label">
+          <InputLabel id="household-review-period-label" shrink>
             {t("dashboard.reviewPeriodLabel")}
           </InputLabel>
           <Select
@@ -650,6 +650,7 @@ function TrendCharts({
             label={t("dashboard.reviewPeriodLabel")}
             value=""
             displayEmpty
+            notched
             onChange={(event) => {
               const selected = activePoints.find(
                 (point) => `${point.periodStart}:${point.periodEnd}` === event.target.value,

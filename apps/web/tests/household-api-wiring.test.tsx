@@ -1036,7 +1036,10 @@ describe("household live API wiring", () => {
     const summary = requests.find((url) => url.pathname === "/household/reports/summary");
     expect(summary?.searchParams.get("granularity")).toBe("month");
 
-    // Compact Review period dropdown lists only periods with activity (skips empty 2026-10-01).
+    // Compact Review period dropdown shrinks its label so it never overlaps the placeholder
+    // and lists only periods with activity (skips empty 2026-10-01).
+    const reviewLabel = document.getElementById("household-review-period-label");
+    expect(reviewLabel).toHaveAttribute("data-shrink", "true");
     await user.click(screen.getByRole("combobox", { name: "Review period" }));
     expect(screen.queryByRole("option", { name: "2026-10-01" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("option", { name: "2026-10-02" }));

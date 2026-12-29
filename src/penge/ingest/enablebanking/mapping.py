@@ -18,8 +18,8 @@ if TYPE_CHECKING:
 # Preference order for picking "the" account balance to record as
 # today's snapshot. ISO 20022 codes; CLBD = ClosingBooked,
 # ITBD = InterimBooked (in-day booked), CLAV = ClosingAvailable,
-# XPCD = Expected.
-_BALANCE_PREFERENCE: tuple[str, ...] = ("CLBD", "ITBD", "CLAV", "XPCD")
+# ITAV = InterimAvailable (e.g. Wise), XPCD = Expected.
+_BALANCE_PREFERENCE: tuple[str, ...] = ("CLBD", "ITBD", "CLAV", "ITAV", "XPCD")
 
 _MCC = re.compile(r"\d{4}")
 _MAX_BANK_CODE_LENGTH = 100

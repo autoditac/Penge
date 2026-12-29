@@ -175,6 +175,41 @@ def test_balance_to_market_value_prefers_clbd_over_itbd() -> None:
     assert picked == (Decimal("99.99"), date(2026, 5, 1))
 
 
+def test_balance_to_market_value_accepts_itav_when_booked_absent() -> None:
+    """Wise reports current balances with ISO 20022 code ``ITAV``."""
+    resp = BalancesResponse(
+        balances=[
+            Balance(
+                name="Interim available",
+                balance_amount=Amount(amount=Decimal("2.76"), currency="EUR"),
+                balance_type="ITAV",
+                reference_date=date(2026, 12, 29),
+            ),
+        ]
+    )
+    assert balance_to_market_value(resp) == (Decimal("2.76"), date(2026, 12, 29))
+
+
+def test_balance_to_market_value_prefers_clav_over_itav() -> None:
+    resp = BalancesResponse(
+        balances=[
+            Balance(
+                name="Interim available",
+                balance_amount=Amount(amount=Decimal("2.76"), currency="EUR"),
+                balance_type="ITAV",
+                reference_date=date(2026, 12, 29),
+            ),
+            Balance(
+                name="Closing available",
+                balance_amount=Amount(amount=Decimal("5.00"), currency="EUR"),
+                balance_type="CLAV",
+                reference_date=date(2026, 12, 29),
+            ),
+        ]
+    )
+    assert balance_to_market_value(resp) == (Decimal("5.00"), date(2026, 12, 29))
+
+
 def test_balance_to_market_value_returns_none_when_unrecognised() -> None:
     resp = BalancesResponse(
         balances=[

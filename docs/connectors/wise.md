@@ -13,11 +13,18 @@ the Wise-specific multi-currency glue.
 1. Reuse the shared Enable Banking **Application** already configured
    for GLS / Evangelische Bank / Lunar (you do **not** need a separate
    Enable Banking app for Wise).
-2. In production, link directly from the Penge WebUI (**Connections →
+2. If your Enable Banking production application runs in **Restricted
+   mode** (*Account Information · Restricted*), first whitelist the Wise
+   account in the Enable Banking Control Panel
+   (`https://enablebanking.com/cp/applications` → **Linked accounts** →
+   `Germany` · `Wise` · `personal` → **Link**). Without this step,
+   Enable Banking silently strips unlinked accounts and returns an
+   `AUTHORIZED` session with `accounts: []`.
+3. In production, link directly from the Penge WebUI (**Connections →
    Connect bank → Wise**), or use the CLI with your hosted callback
    `https://penge.example.test/eb/callback`. For local sandbox testing,
    `http://localhost:8765/callback` is fine.
-3. For CLI usage, export the shared Enable Banking environment:
+4. For CLI usage, export the shared Enable Banking environment:
 
    ```fish
    set -gx ENABLEBANKING_APPLICATION_ID <your-app-uuid>
@@ -95,7 +102,8 @@ module:
 
 `holding_snapshot` rows are produced from `GET /accounts/{uid}/balances`,
 preferring balance types in this order: `CLBD` (closing booked) → `ITBD`
-(interim booked) → `CLAV` (closing available) → `XPCD` (expected).
+(interim booked) → `CLAV` (closing available) → `ITAV` (interim
+available, as returned by Wise) → `XPCD` (expected).
 Dateless balances are stamped with the UTC sync date per
 [ADR-0043](../decisions/0043-enable-banking-dateless-balance-fallback.md).
 

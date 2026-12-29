@@ -51,6 +51,19 @@ https://penge.example.test/eb/callback
 The Enable Banking application is shared across all PSD2 connectors, so
 this single redirect URL covers GLS, Evangelische Bank, Lunar, and Wise.
 
+### Restricted-mode applications (`Linked accounts`)
+
+Owner-operated Enable Banking production applications run in
+**Restricted** mode (*"Only linked accounts can be accessed"*). Before
+authorizing a newly added bank account in Penge, link it once in the
+Enable Banking Control Panel under **Linked accounts** using the same
+ASPSP country registered in Penge (`Germany` for GLS, Evangelische
+Bank, Wise, and PayPal; `Denmark` for Lunar). If an account is not
+listed under **Linked accounts**, Enable Banking still returns
+`status: "AUTHORIZED"` after bank approval, but strips the account from
+the session (`accounts: []`), causing sync to fail with
+`no accounts to sync on this session`.
+
 ## Running the consent flow
 
 Run the connector CLI from the machine that holds the Enable Banking

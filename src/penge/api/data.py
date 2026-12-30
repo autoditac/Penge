@@ -966,10 +966,12 @@ _RETURNS_SQL = f"""
         scope_key,
         begin_mv_eur,
         end_mv_eur,
+        onboarding_eur,
         net_flow_eur,
         return_factor_eur,
         begin_mv_dkk,
         end_mv_dkk,
+        onboarding_dkk,
         net_flow_dkk,
         return_factor_dkk,
         is_pfa_handover

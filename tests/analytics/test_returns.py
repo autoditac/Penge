@@ -316,6 +316,49 @@ def test_mwr_empty_series() -> None:
     assert mwr_from_series([]) is None
 
 
+def test_onboarding_keeps_continuity_and_neutral_twr_mwr() -> None:
+    """Explicit onboarding capital keeps begin_value == prior end_value and
+    produces zero spurious return in both TWR and MWR/XIRR (ADR-0077)."""
+    points = [
+        ReturnPoint(
+            as_of=_D0,
+            begin_value=Decimal("1000"),
+            end_value=Decimal("1000"),
+            net_flow=Decimal("0"),
+            onboarding=Decimal("0"),
+        ),
+        ReturnPoint(
+            as_of=_D0 + timedelta(days=1),
+            begin_value=Decimal("1000"),
+            end_value=Decimal("1500"),
+            net_flow=Decimal("0"),
+            onboarding=Decimal("500"),
+        ),
+        *[
+            ReturnPoint(
+                as_of=_D0 + timedelta(days=i),
+                begin_value=Decimal("1500"),
+                end_value=Decimal("1500"),
+                net_flow=Decimal("0"),
+                onboarding=Decimal("0"),
+            )
+            for i in range(2, 365)
+        ],
+        ReturnPoint(
+            as_of=_D0 + timedelta(days=365),
+            begin_value=Decimal("1500"),
+            end_value=Decimal("1650"),
+            net_flow=Decimal("0"),
+            onboarding=Decimal("0"),
+        ),
+    ]
+    summary = twr_summary(points)
+    assert summary.cumulative_return == Decimal("0.1")
+    mwr = mwr_from_series(points)
+    assert mwr is not None
+    assert mwr == pytest.approx(0.10, rel=1e-2)
+
+
 # --- property-based ---------------------------------------------------------
 
 _FACTORS = st.lists(

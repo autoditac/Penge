@@ -2947,8 +2947,9 @@ export interface components {
      * @description One scope-day row of ``mart_returns_daily``.
      *
      *     The return factor follows the start-of-day flow convention
-     *     ``end_mv / (begin_mv + net_flow)`` and is ``None`` on days without
-     *     capital at risk or when external cash flows are unknown (ADR-0039).
+     *     ``end_mv / (begin_mv + onboarding + net_flow)`` and is ``None`` on
+     *     days without capital at risk or when external cash flows are
+     *     unknown (ADR-0039, ADR-0077).
      */
     ReturnsPoint: {
       /**
@@ -2970,6 +2971,16 @@ export interface components {
       net_flow_dkk: string | null;
       /** Net Flow Eur */
       net_flow_eur: string | null;
+      /**
+       * Onboarding Dkk
+       * @default 0
+       */
+      onboarding_dkk: string | null;
+      /**
+       * Onboarding Eur
+       * @default 0
+       */
+      onboarding_eur: string | null;
       /** Return Factor Dkk */
       return_factor_dkk: string | null;
       /** Return Factor Eur */

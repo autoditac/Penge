@@ -628,12 +628,25 @@ def test_adr0077_onboarding_transfers_and_sparse_snapshot_flows(
     assert build.returncode == 0, build.stdout + build.stderr
 
     with engine.connect() as conn:
+        all_hh_rows = [
+            dict(r._mapping)
+            for r in conn.execute(
+                text(
+                    "select as_of, scope, scope_key, begin_mv_eur, end_mv_eur, "
+                    "onboarding_eur, net_flow_eur, return_factor_eur, "
+                    "begin_mv_dkk, end_mv_dkk, onboarding_dkk, net_flow_dkk, "
+                    "return_factor_dkk, is_pfa_handover "
+                    "from analytics_marts.mart_returns_daily "
+                    "where scope = 'household' order by as_of"
+                )
+            ).all()
+        ]
         rows = {
             (r.scope, r.scope_key, r.as_of): r
             for r in conn.execute(
                 text(
                     "select scope, scope_key, as_of, begin_mv_eur, end_mv_eur, "
-                    "net_flow_eur, return_factor_eur "
+                    "onboarding_eur, net_flow_eur, return_factor_eur "
                     "from analytics_marts.mart_returns_daily "
                     "where as_of in ("
                     "'2025-12-31', '2026-01-05', '2026-01-10', "
@@ -642,12 +655,20 @@ def test_adr0077_onboarding_transfers_and_sparse_snapshot_flows(
             ).all()
         }
 
-    # 1. Onboarding on 2025-12-31: 500 EUR broker enters begin_mv, NOT market gain or flow.
+    # 1. Onboarding on 2025-12-31: begin_mv stays continuous (1000), explicit onboarding_eur = 500,
+    #    net_flow = 0, return_factor = 1, and `/returns/summary` chain-links without discontinuity.
     hh_onboard = rows[("household", "household", date(2025, 12, 31))]
-    assert hh_onboard.begin_mv_eur == Decimal("1500.0000")
+    assert hh_onboard.begin_mv_eur == Decimal("1000.0000")
+    assert hh_onboard.onboarding_eur == Decimal("500.0000")
     assert hh_onboard.end_mv_eur == Decimal("1500.0000")
     assert hh_onboard.net_flow_eur == Decimal("0.0000")
     assert hh_onboard.return_factor_eur == Decimal("1")
+
+    from penge.api.routes import _currency_summary
+
+    summary = _currency_summary(all_hh_rows, "eur")
+    assert summary.error is None
+    assert summary.cumulative_return is not None
 
     # 2. Sparse brokerage buy on Jan 5 aligns to Jan 10 snapshot: no crash on Jan 5,
     #    exact +10% (770 / 700 = 1.1) on Jan 10.
@@ -668,3 +689,263 @@ def test_adr0077_onboarding_transfers_and_sparse_snapshot_flows(
         assert cash.return_factor_eur == Decimal("1"), f"cash factor on {day}: {cash}"
         eb = rows[("account", ebank_acct, day)]
         assert eb.return_factor_eur == Decimal("1"), f"ebank factor on {day}: {eb}"
+
+
+def test_adr0077_edge_cases_review_regressions(engine: Engine, _truncate: None) -> None:
+    """Cover Copilot review edge cases on ADR-0077:
+    - Bank-to-sparse-brokerage linked transfer (non-bank endpoint + recognition bridge)
+    - Cash-to-fund-only booked transfer (no cash bridge double-count)
+    - Same-day cash snapshot on brokerage deposit (not deferred to later security snapshot)
+    - Unbridged >10-day transfer keeps ordinary cash flows
+    - Day-1 withdrawal onboarding reconciliation (`end=700, flow=-300 -> onboarding=1000`)
+    """
+    entity_id = str(uuid.uuid4())
+    bank_acct = str(uuid.uuid4())
+    broker_acct = str(uuid.uuid4())
+    fund_acct = str(uuid.uuid4())
+    slow_bank_acct = str(uuid.uuid4())
+    day1_wd_acct = str(uuid.uuid4())
+
+    eur_cash = str(uuid.uuid4())
+    sec_inst = str(uuid.uuid4())
+    fund_inst = str(uuid.uuid4())
+
+    tx_b2b_out = str(uuid.uuid4())
+    tx_b2b_in = str(uuid.uuid4())
+    tx_c2f_out = str(uuid.uuid4())
+    tx_c2f_in = str(uuid.uuid4())
+    tx_slow_out = str(uuid.uuid4())
+    tx_slow_in = str(uuid.uuid4())
+
+    with engine.begin() as conn:
+        conn.execute(
+            text("insert into entity (id, name, kind) values (:id, 'Edge', 'person')"),
+            {"id": entity_id},
+        )
+        conn.execute(
+            text(
+                "insert into account "
+                "(id, entity_id, provider, external_id, name, kind, currency) "
+                "values (:id, :entity_id, :provider, :ext, :name, :kind, 'EUR')"
+            ),
+            [
+                {
+                    "id": bank_acct,
+                    "entity_id": entity_id,
+                    "provider": "ebank",
+                    "ext": "e-bank",
+                    "name": "Bank",
+                    "kind": "checking",
+                },
+                {
+                    "id": broker_acct,
+                    "entity_id": entity_id,
+                    "provider": "nordnet",
+                    "ext": "e-broker",
+                    "name": "Sparse Broker",
+                    "kind": "aktiedepot",
+                },
+                {
+                    "id": fund_acct,
+                    "entity_id": entity_id,
+                    "provider": "growney",
+                    "ext": "e-fund",
+                    "name": "Fund Only",
+                    "kind": "investment",
+                },
+                {
+                    "id": slow_bank_acct,
+                    "entity_id": entity_id,
+                    "provider": "gls",
+                    "ext": "e-slow",
+                    "name": "Slow Bank",
+                    "kind": "checking",
+                },
+                {
+                    "id": day1_wd_acct,
+                    "entity_id": entity_id,
+                    "provider": "manual",
+                    "ext": "e-wd",
+                    "name": "Day1 Withdrawal",
+                    "kind": "savings",
+                },
+            ],
+        )
+        conn.execute(
+            text(
+                "insert into instrument (id, name, kind, currency) "
+                "values (:id, :name, :kind, 'EUR')"
+            ),
+            [
+                {"id": eur_cash, "name": "EUR cash", "kind": "cash"},
+                {"id": sec_inst, "name": "Equity", "kind": "security"},
+                {"id": fund_inst, "name": "Fund", "kind": "fund"},
+            ],
+        )
+        conn.execute(
+            text(
+                "insert into fx_rate (id, as_of, base_ccy, quote_ccy, rate) "
+                "values (:id, '2026-01-01', 'EUR', 'DKK', 7.46)"
+            ),
+            {"id": str(uuid.uuid4())},
+        )
+
+        # Snapshots:
+        # - Bank: 2000 on Jan 1..4, 1700 on Jan 5..14 (-300 to broker on Jan 5),
+        #         1400 on Jan 15..19 (-300 to fund_only on Jan 15),
+        #         1300 on Jan 20..31 (-100 slow transfer >10d to slow_bank on Jan 20).
+        # - Broker: Jan 1 (sec 500, cash 0), Jan 10 (sec 500, cash 300; Jan 6 transfer),
+        #           Jan 12 (cash 500 -> same-day +200 deposit with no trade), Jan 25 (sec 500).
+        # - Fund-only (no cash position!): Jan 1 (fund 1000), Jan 17 (fund 1300 -> Jan 17 transfer).
+        # - Slow bank: Jan 1..30 (cash 500), Jan 31 (cash 600 -> +100 slow transfer, 11 days later).
+        # - Day1 withdrawal account: first observed Jan 2 at 700 after -300 withdrawal on Jan 2.
+        snaps = [
+            (bank_acct, eur_cash, date(2026, 1, 1), Decimal("2000")),
+            (bank_acct, eur_cash, date(2026, 1, 5), Decimal("1700")),
+            (bank_acct, eur_cash, date(2026, 1, 15), Decimal("1400")),
+            (bank_acct, eur_cash, date(2026, 1, 20), Decimal("1300")),
+            (bank_acct, eur_cash, date(2026, 1, 31), Decimal("1300")),
+            (broker_acct, sec_inst, date(2026, 1, 1), Decimal("500")),
+            (broker_acct, eur_cash, date(2026, 1, 1), Decimal("0")),
+            (broker_acct, eur_cash, date(2026, 1, 10), Decimal("300")),
+            (broker_acct, eur_cash, date(2026, 1, 12), Decimal("500")),
+            (broker_acct, sec_inst, date(2026, 1, 25), Decimal("500")),
+            (fund_acct, fund_inst, date(2026, 1, 1), Decimal("1000")),
+            (fund_acct, fund_inst, date(2026, 1, 17), Decimal("1300")),
+            (slow_bank_acct, eur_cash, date(2026, 1, 1), Decimal("500")),
+            (slow_bank_acct, eur_cash, date(2026, 1, 31), Decimal("600")),
+            (day1_wd_acct, eur_cash, date(2026, 1, 2), Decimal("700")),
+        ]
+        conn.execute(
+            text(
+                "insert into holding_snapshot "
+                "(id, account_id, instrument_id, as_of, quantity, market_value) "
+                "values (:id, :acct, :inst, :as_of, 1, :mv)"
+            ),
+            [
+                {"id": str(uuid.uuid4()), "acct": a, "inst": i, "as_of": d, "mv": m}
+                for a, i, d, m in snaps
+            ],
+        )
+
+        txs = [
+            # Day-1 withdrawal on day1_wd_acct (end=700, flow=-300 -> onboarding=1000, factor=1)
+            (str(uuid.uuid4()), day1_wd_acct, date(2026, 1, 2), "withdrawal", Decimal("-300")),
+            # Bank -> Sparse Broker linked transfer (Jan 5 out, Jan 6 in, Jan 10 snapshot)
+            (tx_b2b_out, bank_acct, date(2026, 1, 5), "withdrawal", Decimal("-300")),
+            (tx_b2b_in, broker_acct, date(2026, 1, 6), "deposit", Decimal("300")),
+            # Same-day brokerage cash deposit on Jan 12 (no buy; cash snapshot on Jan 12!)
+            (str(uuid.uuid4()), broker_acct, date(2026, 1, 12), "deposit", Decimal("200")),
+            # Cash -> Fund-only linked transfer (Jan 15 out, Jan 17 in)
+            (tx_c2f_out, bank_acct, date(2026, 1, 15), "withdrawal", Decimal("-300")),
+            (tx_c2f_in, fund_acct, date(2026, 1, 17), "deposit", Decimal("300")),
+            # Slow >10-day transfer (Jan 20 -> Jan 31 = 11 days, unbridged)
+            (tx_slow_out, bank_acct, date(2026, 1, 20), "withdrawal", Decimal("-100")),
+            (tx_slow_in, slow_bank_acct, date(2026, 1, 31), "deposit", Decimal("100")),
+        ]
+        conn.execute(
+            text(
+                'insert into "transaction" '
+                "(id, account_id, instrument_id, ts, value_date, kind, amount, counterparty) "
+                "values (:id, :acct, null, :ts, :vd, :kind, :amt, 'CP')"
+            ),
+            [
+                {
+                    "id": tid,
+                    "acct": acct,
+                    "ts": f"{dt.isoformat()}T00:00:00+00:00",
+                    "vd": dt,
+                    "kind": kind,
+                    "amt": amt,
+                }
+                for tid, acct, dt, kind, amt in txs
+            ],
+        )
+
+        # Classify only bank-side transfers (mimicking production where brokerage legs
+        # have no household_classification row).
+        for tid, dt, kind, amt in [
+            (tx_b2b_out, date(2026, 1, 5), "withdrawal", Decimal("-300")),
+            (tx_c2f_out, date(2026, 1, 15), "withdrawal", Decimal("-300")),
+            (tx_slow_out, date(2026, 1, 20), "withdrawal", Decimal("-100")),
+            (tx_slow_in, date(2026, 1, 31), "deposit", Decimal("100")),
+        ]:
+            conn.execute(
+                text(
+                    "insert into household_classification "
+                    "(transaction_id, treatment, review_state, identity_confirmed, provenance, "
+                    "revision, source_amount, source_currency, source_ts, source_counterparty, "
+                    "source_kind, explanation) "
+                    "values (:tid, 'transfer', 'classified', false, 'manual', 1, :amt, 'EUR', "
+                    ":ts, 'CP', :kind, 'Transfer')"
+                ),
+                {"tid": tid, "amt": amt, "ts": f"{dt.isoformat()}T00:00:00+00:00", "kind": kind},
+            )
+
+        for src, dst in [
+            (tx_b2b_out, tx_b2b_in),
+            (tx_c2f_out, tx_c2f_in),
+            (tx_slow_out, tx_slow_in),
+        ]:
+            conn.execute(
+                text(
+                    "insert into household_transaction_link "
+                    "(transaction_id, related_transaction_id, kind) "
+                    "values (:src, :dst, 'transfer')"
+                ),
+                {"src": src, "dst": dst},
+            )
+
+    build = run_dbt(
+        "build",
+        "--indirect-selection=cautious",
+        "--select",
+        "+mart_returns_daily",
+        "+mart_cashflow_daily",
+    )
+    assert build.returncode == 0, build.stdout + build.stderr
+
+    with engine.connect() as conn:
+        rows = {
+            (r.scope, r.scope_key, r.as_of): r
+            for r in conn.execute(
+                text(
+                    "select scope, scope_key, as_of, begin_mv_eur, end_mv_eur, "
+                    "onboarding_eur, net_flow_eur, return_factor_eur "
+                    "from analytics_marts.mart_returns_daily"
+                )
+            ).all()
+        }
+
+    # Day-1 withdrawal onboarding: end=700, flow=-300 -> onboarding=1000, factor=1.0
+    wd = rows[("account", day1_wd_acct, date(2026, 1, 2))]
+    assert wd.onboarding_eur == Decimal("1000.0000")
+    assert wd.return_factor_eur == Decimal("1")
+
+    # Bank-to-sparse-brokerage transfer (Jan 5 -> Jan 6 tx -> Jan 10 snapshot):
+    # Both legs internal; bridge holds household & cash at factor=1 across Jan 5..10.
+    for d_num in range(5, 11):
+        d = date(2026, 1, d_num)
+        assert rows[("household", "household", d)].net_flow_eur == Decimal("0.0000")
+        assert rows[("household", "household", d)].return_factor_eur == Decimal("1")
+        assert rows[("asset_class", "cash", d)].return_factor_eur == Decimal("1")
+
+    # Same-day cash snapshot on brokerage deposit (Jan 12): not deferred to Jan 25!
+    br_jan12 = rows[("account", broker_acct, date(2026, 1, 12))]
+    assert br_jan12.net_flow_eur == Decimal("200.0000")
+    assert br_jan12.return_factor_eur == Decimal("1")
+    assert rows[("account", broker_acct, date(2026, 1, 25))].return_factor_eur == Decimal("1")
+
+    # Cash-to-fund-only booked transfer (Jan 15 -> Jan 17):
+    # Cash class retains debit flow with NO booked cash bridge -> factor=1 on Jan 15..17!
+    for d_num in (15, 16, 17):
+        d = date(2026, 1, d_num)
+        assert rows[("asset_class", "cash", d)].return_factor_eur == Decimal("1")
+        assert rows[("household", "household", d)].return_factor_eur == Decimal("1")
+        assert rows[("household", "household", d)].net_flow_eur == Decimal("0.0000")
+
+    # Unbridged >10-day transfer (Jan 20 -> Jan 31): retains ordinary cash flows -> factor=1!
+    assert rows[("asset_class", "cash", date(2026, 1, 20))].net_flow_eur == Decimal("-100.0000")
+    assert rows[("asset_class", "cash", date(2026, 1, 20))].return_factor_eur == Decimal("1")
+    assert rows[("asset_class", "cash", date(2026, 1, 31))].net_flow_eur == Decimal("100.0000")
+    assert rows[("asset_class", "cash", date(2026, 1, 31))].return_factor_eur == Decimal("1")

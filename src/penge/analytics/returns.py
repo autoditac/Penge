@@ -68,6 +68,9 @@ class ReturnPoint(pydantic.BaseModel):
         end_value: End-of-day value.
         net_flow: Net external flow dated ``as_of`` (start-of-day
             convention), positive into the scope.
+        onboarding: Pre-existing capital entering coverage on ``as_of``
+            from newly onboarded non-bank accounts (start-of-day
+            convention, ADR-0077).
     """
 
     model_config = pydantic.ConfigDict(frozen=True)
@@ -76,11 +79,12 @@ class ReturnPoint(pydantic.BaseModel):
     begin_value: Decimal
     end_value: Decimal
     net_flow: Decimal = Decimal("0")
+    onboarding: Decimal = Decimal("0")
 
     @property
     def denominator(self) -> Decimal:
-        """Capital at risk during the day (begin value plus flow)."""
-        return self.begin_value + self.net_flow
+        """Capital at risk during the day (begin value plus onboarding and flow)."""
+        return self.begin_value + self.onboarding + self.net_flow
 
     @property
     def factor(self) -> Decimal | None:
@@ -284,6 +288,6 @@ def mwr_from_series(points: list[ReturnPoint]) -> float | None:
         return None
     first = points[0]
     flows: list[tuple[date, Decimal]] = [(first.as_of - timedelta(days=1), -first.begin_value)]
-    flows.extend((point.as_of, -point.net_flow) for point in points)
+    flows.extend((point.as_of, -(point.net_flow + point.onboarding)) for point in points)
     flows.append((points[-1].as_of, points[-1].end_value))
     return xirr(flows)

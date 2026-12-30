@@ -626,10 +626,17 @@ export function twrIndexSeries(
     );
     const begin = parseDecimal(currency === "EUR" ? point.begin_mv_eur : point.begin_mv_dkk);
     const end = parseDecimal(currency === "EUR" ? point.end_mv_eur : point.end_mv_dkk);
+    const onboarding =
+      parseDecimal(
+        currency === "EUR" ? (point.onboarding_eur ?? null) : (point.onboarding_dkk ?? null),
+      ) ?? 0;
     const flow = parseDecimal(currency === "EUR" ? point.net_flow_eur : point.net_flow_dkk);
     if (
       factor === null &&
-      (begin === null || end === null || flow === null || (begin + flow > 0 && end > 0))
+      (begin === null ||
+        end === null ||
+        flow === null ||
+        (begin + onboarding + flow > 0 && end > 0))
     ) {
       unavailable = true;
     }
@@ -708,6 +715,10 @@ export function contributionGrowthSeries(
   for (const point of points) {
     const begin = parseDecimal(currency === "EUR" ? point.begin_mv_eur : point.begin_mv_dkk);
     const end = parseDecimal(currency === "EUR" ? point.end_mv_eur : point.end_mv_dkk);
+    const onboarding =
+      parseDecimal(
+        currency === "EUR" ? (point.onboarding_eur ?? null) : (point.onboarding_dkk ?? null),
+      ) ?? 0;
     const flow = parseDecimal(currency === "EUR" ? point.net_flow_eur : point.net_flow_dkk) ?? 0;
     if (begin === null || end === null) {
       continue;
@@ -717,7 +728,7 @@ export function contributionGrowthSeries(
       series.push({ date: point.as_of, flowsCum, growthCum: null });
       continue;
     }
-    growthCum += end - begin - flow;
+    growthCum += end - begin - onboarding - flow;
     series.push({ date: point.as_of, flowsCum, growthCum });
   }
   return series;

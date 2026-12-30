@@ -323,6 +323,8 @@ function demoReturnsPoints(scope: ReturnsScope): ReturnsSeriesResponse["points"]
         begin_mv_eur: `${begin}.0000`,
         end_mv_dkk: `${Math.round(end * 7.46)}.0000`,
         end_mv_eur: `${end}.0000`,
+        onboarding_dkk: "0.0000",
+        onboarding_eur: "0.0000",
         net_flow_dkk: `${Math.round(flow * 7.46)}.0000`,
         net_flow_eur: `${flow}.0000`,
         return_factor_dkk: daily.toFixed(10),

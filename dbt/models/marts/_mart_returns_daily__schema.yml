@@ -37,11 +37,17 @@ models:
           - not_null
       - name: begin_mv_eur
         description: >
-          Previous day's end-of-day value in EUR plus any unexplained
-          non-bank account onboarding capital entering coverage on `as_of`
-          (ADR-0077).
+          Previous day's end-of-day value in EUR; 0 on the first spine
+          day. Strictly value-continuous with the prior row's `end_mv_eur`.
       - name: end_mv_eur
         description: End-of-day value in EUR.
+      - name: onboarding_eur
+        description: >
+          Pre-existing capital entering coverage on `as_of` from newly
+          onboarded non-bank accounts not explained by signed same-day
+          flows, in EUR (0 on normal days; ADR-0077).
+        data_tests:
+          - not_null
       - name: net_flow_eur
         description: >
           Net external flow dated `as_of`, converted at the flow-date
@@ -61,6 +67,13 @@ models:
         description: Previous day's end-of-day value in DKK.
       - name: end_mv_dkk
         description: End-of-day value in DKK.
+      - name: onboarding_dkk
+        description: >
+          Pre-existing capital entering coverage on `as_of` from newly
+          onboarded non-bank accounts not explained by signed same-day
+          flows, in DKK (0 on normal days; ADR-0077).
+        data_tests:
+          - not_null
       - name: net_flow_dkk
         description: Net external flow dated `as_of` in DKK.
       - name: return_factor_dkk

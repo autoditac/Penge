@@ -109,6 +109,20 @@ components as (
     group by root_id
 ),
 
+account_attribution as (
+    select distinct on (hs.account_id)
+        hs.account_id,
+        i.kind as attribution_kind
+    from {{ source('raw', 'holding_snapshot') }} as hs
+    inner join {{ source('raw', 'instrument') }} as i
+        on hs.instrument_id = i.id
+    order by
+        hs.account_id asc,
+        (i.kind = 'cash') desc,
+        hs.as_of asc,
+        i.kind asc
+),
+
 component_legs_raw as (
     select
         c.component_id,
@@ -117,6 +131,7 @@ component_legs_raw as (
         a.provider,
         a.currency as account_currency,
         t.amount,
+        (coalesce(aa.attribution_kind, 'cash') = 'cash') as is_cash_attributed,
         case
             when a.provider in ('gls', 'ebank', 'lunar', 'wise')
                 then (t.ts at time zone 'UTC')::date
@@ -127,6 +142,8 @@ component_legs_raw as (
         on c.transaction_id = t.id
     inner join {{ source('raw', 'account') }} as a
         on t.account_id = a.id
+    left join account_attribution as aa
+        on t.account_id = aa.account_id
     where
         t.amount is not null
         and t.amount <> 0
@@ -140,6 +157,7 @@ component_legs as (
         lr.provider,
         lr.account_currency,
         lr.amount,
+        lr.is_cash_attributed,
         lr.tx_date,
         min(lr.account_currency) over (partition by lr.component_id)
         = max(lr.account_currency) over (partition by lr.component_id)
@@ -163,6 +181,7 @@ component_legs_valued as (
         provider,
         account_currency,
         amount,
+        is_cash_attributed,
         tx_date,
         is_single_currency,
         case
@@ -176,6 +195,7 @@ eligible_components as (
     select
         component_id,
         bool_and(is_single_currency) as is_single_currency,
+        bool_and(is_cash_attributed) as is_all_cash_component,
         min(tx_date) as min_date,
         max(tx_date) as max_date,
         coalesce(
@@ -201,6 +221,7 @@ booked_comp_days as (
     select
         ec.component_id,
         ec.is_single_currency,
+        ec.is_all_cash_component,
         ec.total_debits,
         ec.total_credits,
         gs.as_of::date as as_of
@@ -219,6 +240,7 @@ booked_comp_flows as (
         d.component_id,
         d.as_of,
         d.is_single_currency,
+        d.is_all_cash_component,
         d.total_debits,
         d.total_credits,
         coalesce(
@@ -240,6 +262,7 @@ booked_comp_flows as (
         d.component_id,
         d.as_of,
         d.is_single_currency,
+        d.is_all_cash_component,
         d.total_debits,
         d.total_credits
 ),
@@ -249,6 +272,7 @@ booked_comp_deltas as (
         component_id,
         as_of,
         is_single_currency,
+        is_all_cash_component,
         debits_up_to_d,
         credits_up_to_d,
         case
@@ -272,6 +296,7 @@ booked_account_weights as (
         d.component_id,
         d.as_of,
         d.is_single_currency,
+        d.is_all_cash_component,
         d.comp_delta,
         l.account_id,
         l.account_currency,
@@ -294,6 +319,7 @@ booked_account_weights as (
         d.component_id,
         d.as_of,
         d.is_single_currency,
+        d.is_all_cash_component,
         d.comp_delta,
         d.debits_up_to_d,
         d.credits_up_to_d,
@@ -306,6 +332,7 @@ booked_account_deltas as (
         w.component_id,
         w.account_id,
         w.as_of,
+        w.is_all_cash_component,
         case
             when w.is_single_currency
                 then w.comp_delta * w.account_side_value / w.total_side_value
@@ -514,6 +541,10 @@ combined as (
         account_id,
         as_of,
         delta_acct_ccy as booked_delta_acct_ccy,
+        case
+            when is_all_cash_component then delta_acct_ccy
+            else 0::numeric
+        end as booked_cash_delta_acct_ccy,
         0::numeric as pending_delta_acct_ccy
     from booked_account_deltas
     where delta_acct_ccy is not null
@@ -524,6 +555,7 @@ combined as (
         account_id,
         as_of,
         0::numeric as booked_delta_acct_ccy,
+        0::numeric as booked_cash_delta_acct_ccy,
         delta_acct_ccy as pending_delta_acct_ccy
     from pending_account_deltas
     where delta_acct_ccy is not null
@@ -534,6 +566,8 @@ final as (
         c.account_id,
         c.as_of,
         sum(c.booked_delta_acct_ccy)::numeric(20, 4) as booked_delta_acct_ccy,
+        sum(c.booked_cash_delta_acct_ccy)::numeric(20, 4)
+            as booked_cash_delta_acct_ccy,
         sum(c.pending_delta_acct_ccy)::numeric(20, 4) as pending_delta_acct_ccy,
         sum(
             c.booked_delta_acct_ccy + c.pending_delta_acct_ccy
@@ -549,6 +583,7 @@ final as (
     having
         round(sum(c.booked_delta_acct_ccy + c.pending_delta_acct_ccy), 4) <> 0
         or round(sum(c.booked_delta_acct_ccy), 4) <> 0
+        or round(sum(c.booked_cash_delta_acct_ccy), 4) <> 0
         or round(sum(c.pending_delta_acct_ccy), 4) <> 0
 )
 

@@ -11,30 +11,33 @@
 --   1. Aggregate `mart_position_value_daily` per scope and day to get
 --      end-of-day values; add verified in-transit transfer adjustments
 --      from `int_transfer_in_transit_daily` (`pending_delta` at account
---      scope; `booked_delta + pending_delta` at household and cash
---      asset-class scopes).
---   2. On a non-bank account's first active day (outside PFA handovers),
---      any initial market value not already explained by same-day funding
---      flows is added to `begin_mv` as onboarding capital so pre-existing
---      balances never count as market growth or external contributions
---      (ADR-0077).
+--      scope; `booked_cash_delta + pending_delta` at cash asset-class
+--      scope; `booked_delta + pending_delta` at household scope) plus a
+--      returns-only recognition bridge when a verified linked transfer
+--      lands on a sparse brokerage account ahead of its next snapshot.
+--   2. Keep `begin_mv_eur`/`begin_mv_dkk` strictly value-continuous
+--      (`lag(end_mv, 1, 0)`). On a non-bank account's first active day
+--      (outside PFA handovers), emit unexplained initial capital in
+--      explicit `onboarding_eur`/`onboarding_dkk` columns reconciled
+--      against signed day-1 flows so pre-existing balances never count
+--      as market growth or external contributions (ADR-0077).
 --   3. Convert external flows (`raw.transaction`) at the flow-date ECB
 --      rate, forward-filled, account currency -> EUR -> DKK. Verified
---      `household_classification` transfer rows (`treatment = 'transfer'`,
---      `review_state = 'classified'`) are reclassified as
---      `internal_transfer` so own-account transfers never distort
---      household external flows. Non-bank flows between sparse holding
---      snapshots are aligned to the earliest subsequent observed snapshot
---      date so forward-filled valuations do not fabricate return spikes.
---   4. Daily factor with start-of-day flows:
---      factor = end_mv / (begin_mv + net_flow), NULL when the
---      denominator is <= 0 OR when end_mv is <= 0 (see issue #282),
+--      `household_classification` transfers AND their eligible linked
+--      non-bank endpoints are reclassified as `internal_transfer` so
+--      own-account transfers never distort household external flows.
+--      Brokerage flows (`nordnet`, `growney`) dated between sparse
+--      holding snapshots align to the earliest subsequent observed
+--      snapshot that actually reflects them.
+--   4. Daily factor with start-of-day flows and onboarding capital:
+--      factor = end_mv / (begin_mv + onboarding + net_flow), NULL when
+--      the denominator is <= 0 OR when end_mv is <= 0 (see issue #282),
 --      or when PFA product-total balances lack product-level flows,
 --      or on a linked PFA source handover date.
 --
 -- See issue #205, ADR-0039, and ADR-0077.
 
-with
+with recursive
 pfa_source_windows as (
     select distinct
         s.manual_id as source_id,
@@ -201,110 +204,9 @@ attribution as (
         i.kind asc
 ),
 
-in_transit_fx as (
-    select
-        tr.account_id,
-        tr.as_of,
-        coalesce(att.attribution_kind, 'cash') as attribution_kind,
-        (
-            tr.pending_delta_acct_ccy / nullif(fx_acct.eur_to_ccy, 0)
-        )::numeric(20, 4) as pending_eur,
-        (
-            tr.pending_delta_acct_ccy
-            / nullif(fx_acct.eur_to_ccy, 0)
-            * fx_dkk.eur_to_ccy
-        )::numeric(20, 4) as pending_dkk,
-        (
-            tr.delta_acct_ccy / nullif(fx_acct.eur_to_ccy, 0)
-        )::numeric(20, 4) as total_eur,
-        (
-            tr.delta_acct_ccy
-            / nullif(fx_acct.eur_to_ccy, 0)
-            * fx_dkk.eur_to_ccy
-        )::numeric(20, 4) as total_dkk
-    from {{ ref('int_transfer_in_transit_daily') }} as tr
-    inner join {{ source('raw', 'account') }} as a on tr.account_id = a.id
-    left join attribution as att on tr.account_id = att.source_account_id
-    left join {{ ref('int_fx_eur_daily') }} as fx_acct
-        on
-            tr.as_of = fx_acct.as_of
-            and a.currency = fx_acct.currency
-    left join {{ ref('int_fx_eur_daily') }} as fx_dkk
-        on
-            tr.as_of = fx_dkk.as_of
-            and fx_dkk.currency = 'DKK'
-),
-
-household_in_transit as (
-    select
-        as_of,
-        sum(total_eur) as total_eur,
-        sum(total_dkk) as total_dkk
-    from in_transit_fx
-    group by as_of
-),
-
-cash_in_transit as (
-    select
-        as_of,
-        sum(total_eur) as total_eur,
-        sum(total_dkk) as total_dkk
-    from in_transit_fx
-    where attribution_kind = 'cash'
-    group by as_of
-),
-
-scope_values as (
-    select
-        'account' as scope,
-        p.account_id::text as scope_key,
-        p.as_of,
-        sum(p.mv_eur) + coalesce(max(tr.pending_eur), 0) as end_mv_eur,
-        sum(p.mv_dkk) + coalesce(max(tr.pending_dkk), 0) as end_mv_dkk
-    from {{ ref('mart_position_value_daily') }} as p
-    left join in_transit_fx as tr
-        on
-            p.account_id = tr.account_id
-            and p.as_of = tr.as_of
-    group by p.account_id, p.as_of
-
-    union all
-
-    select
-        'asset_class' as scope,
-        p.instrument_kind as scope_key,
-        p.as_of,
-        sum(p.mv_eur)
-        + case
-            when p.instrument_kind = 'cash'
-                then coalesce(max(ctr.total_eur), 0)
-            else 0
-        end as end_mv_eur,
-        sum(p.mv_dkk)
-        + case
-            when p.instrument_kind = 'cash'
-                then coalesce(max(ctr.total_dkk), 0)
-            else 0
-        end as end_mv_dkk
-    from {{ ref('mart_position_value_daily') }} as p
-    left join cash_in_transit as ctr
-        on p.as_of = ctr.as_of
-    group by p.instrument_kind, p.as_of
-
-    union all
-
-    select
-        'household' as scope,
-        'household' as scope_key,
-        p.as_of,
-        sum(p.mv_eur) + coalesce(max(htr.total_eur), 0) as end_mv_eur,
-        sum(p.mv_dkk) + coalesce(max(htr.total_dkk), 0) as end_mv_dkk
-    from {{ ref('mart_position_value_daily') }} as p
-    left join household_in_transit as htr
-        on p.as_of = htr.as_of
-    group by p.as_of
-),
-
+-- Verified transfer classification & component eligibility matching
+-- `int_transfer_in_transit_daily` so flow suppression and bridging stay
+-- 100% aligned (ADR-0072, ADR-0077).
 verified_transfer_tx as (
     select
         t.id as transaction_id,
@@ -326,7 +228,7 @@ verified_transfer_tx as (
         and t.amount <> 0
 ),
 
-linked_cash_transfer_edges as (
+verified_transfer_links as (
     select
         l.transaction_id as src_id,
         l.related_transaction_id as dst_id
@@ -339,17 +241,11 @@ linked_cash_transfer_edges as (
         on dst_t.account_id = dst_a.id
     left join verified_transfer_tx as dst_v
         on l.related_transaction_id = dst_v.transaction_id
-    left join attribution as src_att
-        on src.account_id = src_att.source_account_id
-    left join attribution as dst_att
-        on dst_t.account_id = dst_att.source_account_id
     where
         l.kind = 'transfer'
         and l.transaction_id <> l.related_transaction_id
         and dst_t.amount is not null
         and dst_t.amount <> 0
-        and coalesce(src_att.attribution_kind, 'cash') = 'cash'
-        and coalesce(dst_att.attribution_kind, 'cash') = 'cash'
         and (
             dst_v.transaction_id is not null
             or (
@@ -361,14 +257,124 @@ linked_cash_transfer_edges as (
         )
 ),
 
-linked_cash_transfer_tx as (
-    select src_id as transaction_id
-    from linked_cash_transfer_edges
+verified_transfer_endpoint_tx as (
+    select transaction_id
+    from verified_transfer_tx
 
     union
 
     select dst_id as transaction_id
-    from linked_cash_transfer_edges
+    from verified_transfer_links
+),
+
+transfer_undirected_edges as (
+    select
+        src_id,
+        dst_id
+    from verified_transfer_links
+
+    union
+
+    select
+        dst_id as src_id,
+        src_id as dst_id
+    from verified_transfer_links
+),
+
+transfer_component_walk as (
+    select distinct
+        src_id as root_id,
+        src_id as node_id,
+        array[src_id] as visited_nodes
+    from transfer_undirected_edges
+
+    union all
+
+    select
+        cw.root_id,
+        ue.dst_id as node_id,
+        cw.visited_nodes || ue.dst_id as visited_nodes
+    from transfer_component_walk as cw
+    inner join transfer_undirected_edges as ue
+        on cw.node_id = ue.src_id
+    where
+        not (ue.dst_id = any(cw.visited_nodes))
+        and cardinality(cw.visited_nodes) < 16
+),
+
+transfer_components as (
+    select
+        root_id as transaction_id,
+        min(node_id::text) as component_id
+    from transfer_component_walk
+    group by root_id
+),
+
+transfer_component_legs as (
+    select
+        tc.component_id,
+        t.id as transaction_id,
+        t.account_id,
+        a.currency as account_currency,
+        t.amount,
+        (coalesce(att.attribution_kind, 'cash') = 'cash') as is_cash_attributed,
+        case
+            when a.provider in ('gls', 'ebank', 'lunar', 'wise')
+                then (t.ts at time zone 'UTC')::date
+            else coalesce(t.value_date, (t.ts at time zone 'UTC')::date)
+        end as tx_date
+    from transfer_components as tc
+    inner join {{ source('raw', 'transaction') }} as t
+        on tc.transaction_id = t.id
+    inner join {{ source('raw', 'account') }} as a
+        on t.account_id = a.id
+    left join attribution as att
+        on t.account_id = att.source_account_id
+    where
+        t.amount is not null
+        and t.amount <> 0
+),
+
+transfer_component_legs_valued as (
+    select
+        l.component_id,
+        l.transaction_id,
+        l.amount,
+        l.is_cash_attributed,
+        l.tx_date,
+        case
+            when
+                min(l.account_currency) over (partition by l.component_id)
+                = max(l.account_currency) over (partition by l.component_id)
+                then abs(l.amount)
+            when l.account_currency = 'EUR'
+                then abs(l.amount)
+            else abs(l.amount / nullif(fx.eur_to_ccy, 0))
+        end as leg_value
+    from transfer_component_legs as l
+    left join {{ ref('int_fx_eur_daily') }} as fx
+        on
+            l.tx_date = fx.as_of
+            and l.account_currency = fx.currency
+),
+
+eligible_cash_components as (
+    select component_id
+    from transfer_component_legs_valued
+    group by component_id
+    having
+        bool_and(is_cash_attributed)
+        and coalesce(sum(leg_value) filter (where amount < 0), 0::numeric) > 0
+        and coalesce(sum(leg_value) filter (where amount > 0), 0::numeric) > 0
+        and bool_and(leg_value is not null)
+        and (max(tx_date) - min(tx_date)) <= 10
+),
+
+eligible_linked_cash_transfer_tx as (
+    select tc.transaction_id
+    from transfer_components as tc
+    inner join eligible_cash_components as ecc
+        on tc.component_id = ecc.component_id
 ),
 
 observed_snapshots as (
@@ -410,10 +416,20 @@ observed_snapshots as (
         )
 ),
 
-accounts_with_non_cash_snapshots as (
-    select distinct reporting_account_id
-    from observed_snapshots
-    where instrument_kind != 'cash'
+brokerage_trade_dates as (
+    select distinct
+        t.account_id as reporting_account_id,
+        coalesce(t.value_date, (t.ts at time zone 'UTC')::date) as tx_date
+    from {{ source('raw', 'transaction') }} as t
+    inner join {{ source('raw', 'account') }} as a
+        on t.account_id = a.id
+    inner join {{ source('raw', 'instrument') }} as i
+        on t.instrument_id = i.id
+    where
+        a.provider in ('nordnet', 'growney')
+        and i.kind != 'cash'
+        and t.kind in ('buy', 'sell')
+        and t.amount is not null
 ),
 
 flows_raw as (
@@ -422,7 +438,7 @@ flows_raw as (
         t.account_id as source_account_id,
         case
             when
-                vt.transaction_id is not null
+                vte.transaction_id is not null
                 and t.kind in ('deposit', 'withdrawal')
                 then 'internal_transfer'
             else t.kind
@@ -437,14 +453,17 @@ flows_raw as (
             else coalesce(t.value_date, (t.ts at time zone 'UTC')::date)
         end as as_of,
         false as is_opening_balance,
+        (tc.transaction_id is not null) as is_linked_transfer,
         (lct.transaction_id is not null) as is_linked_cash_transfer
     from {{ source('raw', 'transaction') }} as t
     inner join {{ source('raw', 'account') }} as a on t.account_id = a.id
     left join {{ source('raw', 'instrument') }} as i
         on t.instrument_id = i.id
-    left join verified_transfer_tx as vt
-        on t.id = vt.transaction_id
-    left join linked_cash_transfer_tx as lct
+    left join verified_transfer_endpoint_tx as vte
+        on t.id = vte.transaction_id
+    left join transfer_components as tc
+        on t.id = tc.transaction_id
+    left join eligible_linked_cash_transfer_tx as lct
         on t.id = lct.transaction_id
     where t.amount is not null
 
@@ -465,6 +484,7 @@ flows_raw as (
         i.kind as instrument_kind,
         bcs.as_of,
         true as is_opening_balance,
+        false as is_linked_transfer,
         false as is_linked_cash_transfer
     from {{ ref('int_bank_cash_snapshot') }} as bcs
     inner join {{ source('raw', 'instrument') }} as i
@@ -481,6 +501,7 @@ flows_in_source_window as (
         f.instrument_kind,
         f.as_of,
         f.is_opening_balance,
+        f.is_linked_transfer,
         f.is_linked_cash_transfer,
         coalesce(w.reporting_account_id, f.source_account_id)
             as reporting_account_id
@@ -504,6 +525,7 @@ flows_fx as (
         f.instrument_kind,
         f.as_of,
         f.is_opening_balance,
+        f.is_linked_transfer,
         f.is_linked_cash_transfer,
         (
             f.amount / nullif(
@@ -536,6 +558,7 @@ eur_dkk as (
         f.instrument_kind,
         f.as_of,
         f.is_opening_balance,
+        f.is_linked_transfer,
         f.is_linked_cash_transfer,
         f.amount_eur,
         (
@@ -553,15 +576,68 @@ eur_dkk as (
     from flows_fx as f
 ),
 
--- Align non-bank flows dated between sparse holding snapshots to the
--- earliest observed snapshot date on or after `f.as_of` (ADR-0077).
+-- Align brokerage flows dated between sparse holding snapshots to the
+-- earliest observed snapshot date that reflects them (ADR-0077).
+flows_with_next_snap as (
+    select
+        f.reporting_account_id,
+        f.source_account_id,
+        f.provider,
+        f.kind,
+        f.instrument_kind,
+        att.attribution_kind,
+        f.as_of as tx_as_of,
+        f.is_opening_balance,
+        f.is_linked_transfer,
+        f.is_linked_cash_transfer,
+        f.amount_eur,
+        f.amount_dkk,
+        (
+            select min(obs.as_of)
+            from observed_snapshots as obs
+            where
+                obs.reporting_account_id = f.reporting_account_id
+                and obs.as_of >= f.as_of
+        ) as next_any_snap,
+        (
+            select min(obs.as_of)
+            from observed_snapshots as obs
+            where
+                obs.reporting_account_id = f.reporting_account_id
+                and obs.instrument_kind != 'cash'
+                and obs.as_of >= f.as_of
+        ) as next_non_cash_snap,
+        (
+            select min(obs.as_of)
+            from observed_snapshots as obs
+            where
+                obs.reporting_account_id = f.reporting_account_id
+                and obs.instrument_kind = f.instrument_kind
+                and obs.as_of >= f.as_of
+        ) as next_inst_snap,
+        (
+            select min(obs.as_of)
+            from observed_snapshots as obs
+            where
+                obs.reporting_account_id = f.reporting_account_id
+                and obs.instrument_kind = att.attribution_kind
+                and obs.as_of >= f.as_of
+        ) as next_att_snap
+    from eur_dkk as f
+    left join attribution as att
+        on f.source_account_id = att.source_account_id
+),
+
 flows_aligned as (
     select
         f.reporting_account_id,
         f.source_account_id,
+        f.provider,
         f.kind,
         f.instrument_kind,
-        att.attribution_kind,
+        f.attribution_kind,
+        f.tx_as_of,
+        f.is_linked_transfer,
         f.is_linked_cash_transfer,
         f.amount_eur,
         f.amount_dkk,
@@ -569,78 +645,208 @@ flows_aligned as (
             when
                 f.provider not in ('nordnet', 'growney')
                 or f.is_opening_balance
-                then f.as_of
-            when nc.reporting_account_id is not null
-                then coalesce(
-                    (
-                        select min(obs.as_of)
-                        from observed_snapshots as obs
-                        where
-                            obs.reporting_account_id = f.reporting_account_id
-                            and obs.instrument_kind != 'cash'
-                            and obs.as_of >= f.as_of
-                    ),
-                    (
-                        select min(obs.as_of)
-                        from observed_snapshots as obs
-                        where
-                            obs.reporting_account_id = f.reporting_account_id
-                            and obs.as_of >= f.as_of
-                    ),
-                    f.as_of
-                )
-            else coalesce(
-                (
-                    select min(obs.as_of)
-                    from observed_snapshots as obs
+                then f.tx_as_of
+            when
+                f.next_any_snap is not null
+                and f.next_non_cash_snap is not null
+                and f.next_any_snap < f.next_non_cash_snap
+                and exists (
+                    select 1
+                    from brokerage_trade_dates as btd
                     where
-                        obs.reporting_account_id = f.reporting_account_id
-                        and obs.as_of >= f.as_of
-                ),
-                f.as_of
-            )
+                        btd.reporting_account_id = f.reporting_account_id
+                        and btd.tx_date >= f.tx_as_of
+                        and btd.tx_date <= f.next_any_snap
+                )
+                then f.next_non_cash_snap
+            else coalesce(f.next_any_snap, f.tx_as_of)
         end as account_as_of,
         case
             when
                 f.provider not in ('nordnet', 'growney')
                 or f.is_opening_balance
                 or f.instrument_kind is null
-                then f.as_of
-            else coalesce(
-                (
-                    select min(obs.as_of)
-                    from observed_snapshots as obs
-                    where
-                        obs.reporting_account_id = f.reporting_account_id
-                        and obs.instrument_kind = f.instrument_kind
-                        and obs.as_of >= f.as_of
-                ),
-                f.as_of
-            )
+                then f.tx_as_of
+            else coalesce(f.next_inst_snap, f.tx_as_of)
         end as inst_as_of,
         case
             when
                 f.provider not in ('nordnet', 'growney')
                 or f.is_opening_balance
-                or att.attribution_kind is null
-                then f.as_of
-            else coalesce(
-                (
-                    select min(obs.as_of)
-                    from observed_snapshots as obs
-                    where
-                        obs.reporting_account_id = f.reporting_account_id
-                        and obs.instrument_kind = att.attribution_kind
-                        and obs.as_of >= f.as_of
-                ),
-                f.as_of
-            )
+                or f.attribution_kind is null
+                then f.tx_as_of
+            else coalesce(f.next_att_snap, f.tx_as_of)
         end as att_as_of
-    from eur_dkk as f
-    left join attribution as att
-        on f.source_account_id = att.source_account_id
-    left join accounts_with_non_cash_snapshots as nc
-        on f.reporting_account_id = nc.reporting_account_id
+    from flows_with_next_snap as f
+),
+
+-- Extend returns-only in-transit valuation through snapshot recognition
+-- when a verified linked transfer settles on a sparse brokerage account
+-- before its next observed snapshot (ADR-0077).
+sparse_transfer_hh_bridge as (
+    select
+        gs.as_of::date as as_of,
+        sum(f.amount_eur)::numeric(20, 4) as bridge_eur,
+        sum(f.amount_dkk)::numeric(20, 4) as bridge_dkk
+    from flows_aligned as f
+    cross join
+        lateral generate_series(
+            f.tx_as_of,
+            f.account_as_of - 1,
+            interval '1 day'
+        ) as gs (as_of)
+    where
+        f.provider in ('nordnet', 'growney')
+        and f.is_linked_transfer
+        and f.kind = 'internal_transfer'
+        and f.tx_as_of < f.account_as_of
+    group by gs.as_of::date
+),
+
+sparse_transfer_cash_bridge as (
+    select
+        gs.as_of::date as as_of,
+        sum(f.amount_eur)::numeric(20, 4) as bridge_eur,
+        sum(f.amount_dkk)::numeric(20, 4) as bridge_dkk
+    from flows_aligned as f
+    cross join
+        lateral generate_series(
+            f.tx_as_of,
+            f.att_as_of - 1,
+            interval '1 day'
+        ) as gs (as_of)
+    where
+        f.provider in ('nordnet', 'growney')
+        and f.is_linked_cash_transfer
+        and f.attribution_kind = 'cash'
+        and f.kind = 'internal_transfer'
+        and f.tx_as_of < f.att_as_of
+    group by gs.as_of::date
+),
+
+in_transit_fx as (
+    select
+        tr.account_id,
+        tr.as_of,
+        coalesce(att.attribution_kind, 'cash') as attribution_kind,
+        (
+            tr.pending_delta_acct_ccy / nullif(fx_acct.eur_to_ccy, 0)
+        )::numeric(20, 4) as pending_eur,
+        (
+            tr.pending_delta_acct_ccy
+            / nullif(fx_acct.eur_to_ccy, 0)
+            * fx_dkk.eur_to_ccy
+        )::numeric(20, 4) as pending_dkk,
+        (
+            (tr.booked_cash_delta_acct_ccy + tr.pending_delta_acct_ccy)
+            / nullif(fx_acct.eur_to_ccy, 0)
+        )::numeric(20, 4) as cash_total_eur,
+        (
+            (tr.booked_cash_delta_acct_ccy + tr.pending_delta_acct_ccy)
+            / nullif(fx_acct.eur_to_ccy, 0)
+            * fx_dkk.eur_to_ccy
+        )::numeric(20, 4) as cash_total_dkk,
+        (
+            tr.delta_acct_ccy / nullif(fx_acct.eur_to_ccy, 0)
+        )::numeric(20, 4) as total_eur,
+        (
+            tr.delta_acct_ccy
+            / nullif(fx_acct.eur_to_ccy, 0)
+            * fx_dkk.eur_to_ccy
+        )::numeric(20, 4) as total_dkk
+    from {{ ref('int_transfer_in_transit_daily') }} as tr
+    inner join {{ source('raw', 'account') }} as a on tr.account_id = a.id
+    left join attribution as att on tr.account_id = att.source_account_id
+    left join {{ ref('int_fx_eur_daily') }} as fx_acct
+        on
+            tr.as_of = fx_acct.as_of
+            and a.currency = fx_acct.currency
+    left join {{ ref('int_fx_eur_daily') }} as fx_dkk
+        on
+            tr.as_of = fx_dkk.as_of
+            and fx_dkk.currency = 'DKK'
+),
+
+household_in_transit as (
+    select
+        as_of,
+        sum(total_eur) as total_eur,
+        sum(total_dkk) as total_dkk
+    from in_transit_fx
+    group by as_of
+),
+
+cash_in_transit as (
+    select
+        as_of,
+        sum(cash_total_eur) as total_eur,
+        sum(cash_total_dkk) as total_dkk
+    from in_transit_fx
+    where attribution_kind = 'cash'
+    group by as_of
+),
+
+scope_values as (
+    select
+        'account' as scope,
+        p.account_id::text as scope_key,
+        p.as_of,
+        sum(p.mv_eur) + coalesce(max(tr.pending_eur), 0) as end_mv_eur,
+        sum(p.mv_dkk) + coalesce(max(tr.pending_dkk), 0) as end_mv_dkk
+    from {{ ref('mart_position_value_daily') }} as p
+    left join in_transit_fx as tr
+        on
+            p.account_id = tr.account_id
+            and p.as_of = tr.as_of
+    group by p.account_id, p.as_of
+
+    union all
+
+    select
+        'asset_class' as scope,
+        p.instrument_kind as scope_key,
+        p.as_of,
+        sum(p.mv_eur)
+        + case
+            when p.instrument_kind = 'cash'
+                then
+                    coalesce(max(ctr.total_eur), 0)
+                    + coalesce(max(scb.bridge_eur), 0)
+            else 0
+        end as end_mv_eur,
+        sum(p.mv_dkk)
+        + case
+            when p.instrument_kind = 'cash'
+                then
+                    coalesce(max(ctr.total_dkk), 0)
+                    + coalesce(max(scb.bridge_dkk), 0)
+            else 0
+        end as end_mv_dkk
+    from {{ ref('mart_position_value_daily') }} as p
+    left join cash_in_transit as ctr
+        on p.as_of = ctr.as_of
+    left join sparse_transfer_cash_bridge as scb
+        on p.as_of = scb.as_of
+    group by p.instrument_kind, p.as_of
+
+    union all
+
+    select
+        'household' as scope,
+        'household' as scope_key,
+        p.as_of,
+        sum(p.mv_eur)
+        + coalesce(max(htr.total_eur), 0)
+        + coalesce(max(shb.bridge_eur), 0) as end_mv_eur,
+        sum(p.mv_dkk)
+        + coalesce(max(htr.total_dkk), 0)
+        + coalesce(max(shb.bridge_dkk), 0) as end_mv_dkk
+    from {{ ref('mart_position_value_daily') }} as p
+    left join household_in_transit as htr
+        on p.as_of = htr.as_of
+    left join sparse_transfer_hh_bridge as shb
+        on p.as_of = shb.as_of
+    group by p.as_of
 ),
 
 scope_flows as (
@@ -658,7 +864,8 @@ scope_flows as (
     union all
 
     -- household scope: internal transfers (including verified
-    -- household_classification transfers) net out and are excluded
+    -- household_classification transfers and their linked endpoints)
+    -- net out and are excluded
     select
         'household' as scope,
         'household' as scope_key,
@@ -689,9 +896,9 @@ scope_flows as (
     union all
 
     -- asset-class scope, leg 2: the cash leg of every transaction,
-    -- attributed to the account's attribution class. Verified linked
-    -- cash-to-cash transfer legs are excluded here because their
-    -- multi-day transit is bridged in `scope_values`.
+    -- attributed to the account's attribution class. Only eligible
+    -- linked all-cash transfer legs (matching `int_transfer_in_transit_daily`)
+    -- are suppressed here because their transit is bridged in `scope_values`.
     select
         'asset_class' as scope,
         f.attribution_kind as scope_key,
@@ -727,9 +934,9 @@ scope_flows_agg as (
 
 -- Pre-existing capital onboarding guard (ADR-0077): when a non-bank
 -- account enters `mart_position_value_daily` for the first time without
--- a same-day funding flow explaining its initial balance, treat the
--- unexplained balance as opening capital in `begin_mv` rather than
--- fake day-1 market return or external contribution.
+-- signed same-day flows explaining its initial balance, emit the
+-- unexplained balance in `onboarding_eur`/`onboarding_dkk` rather than
+-- mutating `begin_mv` or counting it as fake market return.
 bank_opening_accounts as (
     select distinct account_id
     from {{ ref('int_bank_cash_snapshot') }}
@@ -761,7 +968,41 @@ account_first_active as (
     group by adt.account_id
 ),
 
-account_kind_first_day_flows as (
+onboarding_account as (
+    select
+        fa.account_id,
+        fa.first_as_of as as_of,
+        greatest(
+            0::numeric,
+            adt.total_mv_eur - coalesce(af.net_flow_eur, 0::numeric)
+        ) as onboarding_eur,
+        greatest(
+            0::numeric,
+            adt.total_mv_dkk - coalesce(af.net_flow_dkk, 0::numeric)
+        ) as onboarding_dkk
+    from account_first_active as fa
+    inner join account_daily_totals as adt
+        on
+            fa.account_id = adt.account_id
+            and fa.first_as_of = adt.as_of
+    left join scope_flows_agg as af
+        on
+            af.scope = 'account'
+            and af.scope_key = fa.account_id::text
+            and af.as_of = fa.first_as_of
+    where
+        not exists (
+            select 1
+            from pfa_handover as h
+            where
+                h.pfa_id = fa.account_id
+                and h.first_pfa_date = fa.first_as_of
+        )
+),
+
+-- Signed first-day flows per (account, instrument_kind) including both
+-- trade legs, matching `scope_flows` leg 1 + leg 2.
+account_kind_signed_flows as (
     select
         reporting_account_id as account_id,
         instrument_kind,
@@ -785,46 +1026,42 @@ account_kind_first_day_flows as (
     from flows_aligned
     where
         attribution_kind is not null
-        and kind in ('deposit', 'withdrawal', 'internal_transfer')
+        and kind != 'cash_interest'
+        and not (
+            attribution_kind = 'cash'
+            and is_linked_cash_transfer
+        )
+        and not (
+            attribution_kind != 'cash'
+            and kind = 'dividend'
+            and coalesce(instrument_kind, 'cash') = 'cash'
+        )
     group by reporting_account_id, attribution_kind, att_as_of
 ),
 
-account_kind_first_day_flows_agg as (
+account_kind_signed_flows_agg as (
     select
         account_id,
         instrument_kind,
         as_of,
         sum(flow_eur) as flow_eur,
         sum(flow_dkk) as flow_dkk
-    from account_kind_first_day_flows
+    from account_kind_signed_flows
     group by account_id, instrument_kind, as_of
 ),
 
-onboarding_by_account_kind as (
+account_first_day_kinds as (
     select
         fa.account_id,
         p.instrument_kind,
         fa.first_as_of as as_of,
-        greatest(
-            0::numeric,
-            sum(p.mv_eur)
-            - greatest(0::numeric, coalesce(max(fl.flow_eur), 0::numeric))
-        ) as onboarding_eur,
-        greatest(
-            0::numeric,
-            sum(p.mv_dkk)
-            - greatest(0::numeric, coalesce(max(fl.flow_dkk), 0::numeric))
-        ) as onboarding_dkk
+        sum(p.mv_eur) as mv_eur,
+        sum(p.mv_dkk) as mv_dkk
     from account_first_active as fa
     inner join {{ ref('mart_position_value_daily') }} as p
         on
             fa.account_id = p.account_id
             and fa.first_as_of = p.as_of
-    left join account_kind_first_day_flows_agg as fl
-        on
-            fa.account_id = fl.account_id
-            and p.instrument_kind = fl.instrument_kind
-            and fa.first_as_of = fl.as_of
     where
         not exists (
             select 1
@@ -836,26 +1073,49 @@ onboarding_by_account_kind as (
     group by fa.account_id, p.instrument_kind, fa.first_as_of
 ),
 
+onboarding_asset_class as (
+    select
+        fk.instrument_kind as scope_key,
+        fk.as_of,
+        sum(
+            greatest(
+                0::numeric,
+                fk.mv_eur - coalesce(fl.flow_eur, 0::numeric)
+            )
+        ) as onboarding_eur,
+        sum(
+            greatest(
+                0::numeric,
+                fk.mv_dkk - coalesce(fl.flow_dkk, 0::numeric)
+            )
+        ) as onboarding_dkk
+    from account_first_day_kinds as fk
+    left join account_kind_signed_flows_agg as fl
+        on
+            fk.account_id = fl.account_id
+            and fk.instrument_kind = fl.instrument_kind
+            and fk.as_of = fl.as_of
+    group by fk.instrument_kind, fk.as_of
+),
+
 onboarding_by_scope as (
     select
         'account' as scope,
         account_id::text as scope_key,
         as_of,
-        sum(onboarding_eur) as onboarding_eur,
-        sum(onboarding_dkk) as onboarding_dkk
-    from onboarding_by_account_kind
-    group by account_id, as_of
+        onboarding_eur,
+        onboarding_dkk
+    from onboarding_account
 
     union all
 
     select
         'asset_class' as scope,
-        instrument_kind as scope_key,
+        scope_key,
         as_of,
-        sum(onboarding_eur) as onboarding_eur,
-        sum(onboarding_dkk) as onboarding_dkk
-    from onboarding_by_account_kind
-    group by instrument_kind, as_of
+        onboarding_eur,
+        onboarding_dkk
+    from onboarding_asset_class
 
     union all
 
@@ -865,7 +1125,7 @@ onboarding_by_scope as (
         as_of,
         sum(onboarding_eur) as onboarding_eur,
         sum(onboarding_dkk) as onboarding_dkk
-    from onboarding_by_account_kind
+    from onboarding_account
     group by as_of
 ),
 
@@ -878,11 +1138,13 @@ joined as (
         v.end_mv_dkk,
         lag(v.end_mv_eur, 1, 0::numeric)
             over (partition by v.scope, v.scope_key order by v.as_of)
-        + coalesce(ob.onboarding_eur, 0::numeric) as begin_mv_eur,
+            as begin_mv_eur,
+        coalesce(ob.onboarding_eur, 0::numeric) as onboarding_eur,
         coalesce(f.net_flow_eur, 0) as net_flow_eur,
         lag(v.end_mv_dkk, 1, 0::numeric)
             over (partition by v.scope, v.scope_key order by v.as_of)
-        + coalesce(ob.onboarding_dkk, 0::numeric) as begin_mv_dkk,
+            as begin_mv_dkk,
+        coalesce(ob.onboarding_dkk, 0::numeric) as onboarding_dkk,
         coalesce(f.net_flow_dkk, 0) as net_flow_dkk,
         u.scope is not null as returns_unavailable,
         coalesce(h.scope is not null, false) as is_pfa_handover
@@ -915,23 +1177,25 @@ select
     as_of,
     begin_mv_eur::numeric(20, 4) as begin_mv_eur,
     end_mv_eur::numeric(20, 4) as end_mv_eur,
+    onboarding_eur::numeric(20, 4) as onboarding_eur,
     net_flow_eur::numeric(20, 4) as net_flow_eur,
     begin_mv_dkk::numeric(20, 4) as begin_mv_dkk,
     end_mv_dkk::numeric(20, 4) as end_mv_dkk,
+    onboarding_dkk::numeric(20, 4) as onboarding_dkk,
     net_flow_dkk::numeric(20, 4) as net_flow_dkk,
     is_pfa_handover,
     case
         when returns_unavailable then null
-        when (begin_mv_eur + net_flow_eur) > 0 and end_mv_eur > 0
+        when (begin_mv_eur + onboarding_eur + net_flow_eur) > 0 and end_mv_eur > 0
             then
-                (end_mv_eur / (begin_mv_eur + net_flow_eur))
+                (end_mv_eur / (begin_mv_eur + onboarding_eur + net_flow_eur))
                 ::numeric(20, 10)
     end as return_factor_eur,
     case
         when returns_unavailable then null
-        when (begin_mv_dkk + net_flow_dkk) > 0 and end_mv_dkk > 0
+        when (begin_mv_dkk + onboarding_dkk + net_flow_dkk) > 0 and end_mv_dkk > 0
             then
-                (end_mv_dkk / (begin_mv_dkk + net_flow_dkk))
+                (end_mv_dkk / (begin_mv_dkk + onboarding_dkk + net_flow_dkk))
                 ::numeric(20, 10)
     end as return_factor_dkk
 from joined

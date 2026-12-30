@@ -113,6 +113,7 @@ def test_pfa_takes_over_manual_history_once(engine: Engine, _truncate: None) -> 
     _build_dbt(
         "+mart_position_value_daily",
         "mart_net_worth_daily",
+        "int_transfer_in_transit_daily",
         "+mart_cashflow_daily",
     )
 
@@ -174,6 +175,7 @@ def test_pfa_takes_over_manual_history_once(engine: Engine, _truncate: None) -> 
     _build_dbt(
         "+mart_position_value_daily",
         "mart_net_worth_daily",
+        "int_transfer_in_transit_daily",
         "+mart_cashflow_daily",
     )
     # A concurrent backdated import moves the live view's cutover after

@@ -586,9 +586,11 @@ def test_adr0077_onboarding_transfers_and_sparse_snapshot_flows(
         conn.execute(
             text(
                 "insert into household_classification "
-                "(transaction_id, treatment, review_state, source_amount, source_currency, "
-                "source_ts, source_counterparty, source_kind) "
-                "values (:tx_id, 'transfer', 'classified', :amt, 'EUR', :ts, :cp, :kind)"
+                "(transaction_id, treatment, review_state, identity_confirmed, provenance, "
+                "revision, source_amount, source_currency, source_ts, source_counterparty, "
+                "source_kind, explanation) "
+                "values (:tx_id, 'transfer', 'classified', false, 'manual', "
+                "1, :amt, 'EUR', :ts, :cp, :kind, 'Verified transfer')"
             ),
             [
                 {
@@ -610,13 +612,13 @@ def test_adr0077_onboarding_transfers_and_sparse_snapshot_flows(
         conn.execute(
             text(
                 "insert into household_transaction_link "
-                "(id, transaction_id, related_transaction_id, kind) "
-                "values (:id, :src, :dst, 'transfer')"
+                "(transaction_id, related_transaction_id, kind) "
+                "values (:src, :dst, 'transfer')"
             ),
-            {"id": str(uuid.uuid4()), "src": tx_ebank_out, "dst": tx_wise_in},
+            {"src": tx_ebank_out, "dst": tx_wise_in},
         )
 
-    build = run_dbt("build", "--select", "+mart_position_value_daily+", "+mart_cashflow_daily")
+    build = run_dbt("build", "--select", "+mart_returns_daily", "+mart_cashflow_daily")
     assert build.returncode == 0, build.stdout + build.stderr
 
     with engine.connect() as conn:

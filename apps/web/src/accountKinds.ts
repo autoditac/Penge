@@ -20,6 +20,7 @@ const knownAssetClasses = [
   "fund",
   "etf",
   "stock",
+  "security",
   "bond",
   "pension",
   "real_estate",

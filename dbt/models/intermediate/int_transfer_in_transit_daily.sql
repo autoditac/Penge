@@ -513,7 +513,8 @@ combined as (
     select
         account_id,
         as_of,
-        delta_acct_ccy
+        delta_acct_ccy as booked_delta_acct_ccy,
+        0::numeric as pending_delta_acct_ccy
     from booked_account_deltas
     where delta_acct_ccy is not null
 
@@ -522,7 +523,8 @@ combined as (
     select
         account_id,
         as_of,
-        delta_acct_ccy
+        0::numeric as booked_delta_acct_ccy,
+        delta_acct_ccy as pending_delta_acct_ccy
     from pending_account_deltas
     where delta_acct_ccy is not null
 ),
@@ -531,7 +533,11 @@ final as (
     select
         c.account_id,
         c.as_of,
-        sum(c.delta_acct_ccy)::numeric(20, 4) as delta_acct_ccy
+        sum(c.booked_delta_acct_ccy)::numeric(20, 4) as booked_delta_acct_ccy,
+        sum(c.pending_delta_acct_ccy)::numeric(20, 4) as pending_delta_acct_ccy,
+        sum(
+            c.booked_delta_acct_ccy + c.pending_delta_acct_ccy
+        )::numeric(20, 4) as delta_acct_ccy
     from combined as c
     inner join {{ ref('mart_net_worth_daily') }} as nw
         on
@@ -540,7 +546,10 @@ final as (
     group by
         c.account_id,
         c.as_of
-    having round(sum(c.delta_acct_ccy), 4) <> 0
+    having
+        round(sum(c.booked_delta_acct_ccy + c.pending_delta_acct_ccy), 4) <> 0
+        or round(sum(c.booked_delta_acct_ccy), 4) <> 0
+        or round(sum(c.pending_delta_acct_ccy), 4) <> 0
 )
 
 select * from final

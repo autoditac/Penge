@@ -357,8 +357,8 @@ def validate_links(
             raise HouseholdError("transaction cannot reference itself")
         other, other_account = source(session, link.related_transaction_id)
         if link.kind == "transfer":
-            if body.treatment != "transfer" or other_account.id == account.id:
-                raise HouseholdError("transfer must link distinct own accounts")
+            if body.treatment != "transfer":
+                raise HouseholdError("transfer link requires transfer treatment")
             if (other.amount > 0) == (transaction.amount > 0):
                 raise HouseholdError("transfer legs must have opposite signs")
         elif body.treatment != "refund" or other.amount >= 0:

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
@@ -720,3 +720,297 @@ def test_api_data_queries_chart_valuation_and_completeness(
     assert total_rows[2]["balance_eur"] == Decimal("240.0000")
     assert total_rows[2]["statement_balance_eur"] == Decimal("240.0000")
     assert total_rows[2]["estimated"] is False
+
+
+def _insert_verified_transfer_tx(
+    engine: Engine,
+    *,
+    account_id: str,
+    instrument_id: str,
+    tx_date: date,
+    amount: Decimal,
+    currency: str,
+    kind: str | None = None,
+    classify: bool = True,
+) -> str:
+    tx_id = str(uuid.uuid4())
+    tx_kind = kind or ("deposit" if amount > 0 else "withdrawal")
+    ts = datetime(tx_date.year, tx_date.month, tx_date.day, tzinfo=UTC)
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "insert into transaction "
+                "(id, account_id, instrument_id, ts, value_date, kind, amount, external_id) "
+                "values (:id, :acct, :inst, :ts, :vd, :kind, :amt, :ext)"
+            ),
+            {
+                "id": tx_id,
+                "acct": account_id,
+                "inst": instrument_id,
+                "ts": ts,
+                "vd": tx_date,
+                "kind": tx_kind,
+                "amt": amount,
+                "ext": f"ext-{tx_id}",
+            },
+        )
+        if classify:
+            conn.execute(
+                text(
+                    "insert into household_classification "
+                    "(transaction_id, treatment, review_state, identity_confirmed, provenance, "
+                    "revision, source_amount, source_currency, source_ts, source_counterparty, "
+                    "source_kind, explanation) "
+                    "values (:id, 'transfer', 'classified', false, 'manual', "
+                    "1, :amt, :ccy, :ts, null, :kind, 'Verified transfer')"
+                ),
+                {
+                    "id": tx_id,
+                    "amt": amount,
+                    "ccy": currency,
+                    "ts": ts,
+                    "kind": tx_kind,
+                },
+            )
+    return tx_id
+
+
+def _link_transfer(engine: Engine, src_id: str, dst_id: str) -> None:
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "insert into household_transaction_link "
+                "(transaction_id, related_transaction_id, kind) "
+                "values (:src, :dst, 'transfer')"
+            ),
+            {"src": src_id, "dst": dst_id},
+        )
+
+
+def _fetch_total_chart(engine: Engine) -> dict[date, tuple[Decimal, Decimal, bool]]:
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                "select as_of, sum(balance_eur), sum(statement_balance_eur), "
+                "bool_or(is_estimated) "
+                "from analytics_marts.mart_net_worth_chart_daily "
+                "group by as_of order by as_of"
+            )
+        ).all()
+        return {row[0]: (row[1], row[2], bool(row[3])) for row in rows}
+
+
+def test_verified_split_transfer_and_pending_hold_bridge_chart_dip(
+    engine: Engine, _truncate: None
+) -> None:
+    """Split debits, excess return, and a Sunday pending hold leave chart flat (ADR-0072)."""
+    entity_id = str(uuid.uuid4())
+    ebank_acct = str(uuid.uuid4())
+    wise_acct = str(uuid.uuid4())
+    eur_cash = str(uuid.uuid4())
+
+    with engine.begin() as conn:
+        conn.execute(
+            text("insert into entity (id, name, kind) values (:id, 'Synthetic', 'person')"),
+            {"id": entity_id},
+        )
+        conn.execute(
+            text(
+                "insert into account (id, entity_id, provider, external_id, name, kind, currency) "
+                "values "
+                "(:eb, :ent, 'ebank', 'eb-1', 'EBank', 'savings', 'EUR'), "
+                "(:wi, :ent, 'wise', 'wi-1', 'Wise (EUR)', 'checking', 'EUR')"
+            ),
+            {"eb": ebank_acct, "wi": wise_acct, "ent": entity_id},
+        )
+        conn.execute(
+            text(
+                "insert into instrument (id, name, kind, currency) "
+                "values (:inst, 'EUR cash', 'cash', 'EUR')"
+            ),
+            {"inst": eur_cash},
+        )
+
+    _insert_fx(engine, as_of=date(2026, 10, 1), quote_ccy="DKK", rate=Decimal("7.46"))
+
+    # Oct 10: EBank 66k, Wise 0. Oct 11: EBank pending hold -> 36k.
+    # Oct 12: EBank books -30k & -30k -> 6k. Oct 13: Wise +40k, EBank +20k excess -> 26k + 40k.
+    for day, eb_val, wi_val in (
+        (date(2026, 10, 10), Decimal("66000"), Decimal("0")),
+        (date(2026, 10, 11), Decimal("36000"), Decimal("0")),
+        (date(2026, 10, 12), Decimal("6000"), Decimal("0")),
+        (date(2026, 10, 13), Decimal("26000"), Decimal("40000")),
+    ):
+        _insert_snapshot(
+            engine, account_id=ebank_acct, instrument_id=eur_cash, as_of=day, market_value=eb_val
+        )
+        _insert_snapshot(
+            engine, account_id=wise_acct, instrument_id=eur_cash, as_of=day, market_value=wi_val
+        )
+
+    eb_out_1 = _insert_verified_transfer_tx(
+        engine,
+        account_id=ebank_acct,
+        instrument_id=eur_cash,
+        tx_date=date(2026, 10, 12),
+        amount=Decimal("-30000"),
+        currency="EUR",
+    )
+    eb_out_2 = _insert_verified_transfer_tx(
+        engine,
+        account_id=ebank_acct,
+        instrument_id=eur_cash,
+        tx_date=date(2026, 10, 12),
+        amount=Decimal("-30000"),
+        currency="EUR",
+    )
+    wise_in = _insert_verified_transfer_tx(
+        engine,
+        account_id=wise_acct,
+        instrument_id=eur_cash,
+        tx_date=date(2026, 10, 13),
+        amount=Decimal("40000"),
+        currency="EUR",
+    )
+    eb_excess = _insert_verified_transfer_tx(
+        engine,
+        account_id=ebank_acct,
+        instrument_id=eur_cash,
+        tx_date=date(2026, 10, 13),
+        amount=Decimal("20000"),
+        currency="EUR",
+    )
+    _link_transfer(engine, eb_out_1, wise_in)
+    _link_transfer(engine, eb_out_2, wise_in)
+    _link_transfer(engine, eb_excess, eb_out_2)
+
+    _build_chart_mart()
+    totals = _fetch_total_chart(engine)
+
+    # Statement totals preserve the raw dip (66k -> 36k -> 6k -> 66k); chart stays flat at 66k.
+    assert totals[date(2026, 10, 10)] == (Decimal("66000.0000"), Decimal("66000.0000"), False)
+    assert totals[date(2026, 10, 11)] == (Decimal("66000.0000"), Decimal("36000.0000"), True)
+    assert totals[date(2026, 10, 12)] == (Decimal("66000.0000"), Decimal("6000.0000"), True)
+    assert totals[date(2026, 10, 13)] == (Decimal("66000.0000"), Decimal("66000.0000"), False)
+
+
+def test_verified_cross_currency_early_credit_and_window_cap(
+    engine: Engine, _truncate: None
+) -> None:
+    """Bridges cross-currency FX lag, removes lag=-1d spikes, ignores >10d links."""
+    entity_id = str(uuid.uuid4())
+    eur_acct = str(uuid.uuid4())
+    dkk_acct = str(uuid.uuid4())
+    eur_cash = str(uuid.uuid4())
+    dkk_cash = str(uuid.uuid4())
+
+    with engine.begin() as conn:
+        conn.execute(
+            text("insert into entity (id, name, kind) values (:id, 'Synthetic', 'person')"),
+            {"id": entity_id},
+        )
+        conn.execute(
+            text(
+                "insert into account (id, entity_id, provider, external_id, name, kind, currency) "
+                "values "
+                "(:eur, :ent, 'wise', 'wi-eur', 'Wise (EUR)', 'checking', 'EUR'), "
+                "(:dkk, :ent, 'lunar', 'lu-dkk', 'Lunar', 'checking', 'DKK')"
+            ),
+            {"eur": eur_acct, "dkk": dkk_acct, "ent": entity_id},
+        )
+        conn.execute(
+            text(
+                "insert into instrument (id, name, kind, currency) values "
+                "(:eur_i, 'EUR cash', 'cash', 'EUR'), "
+                "(:dkk_i, 'DKK cash', 'cash', 'DKK')"
+            ),
+            {"eur_i": eur_cash, "dkk_i": dkk_cash},
+        )
+
+    _insert_fx(engine, as_of=date(2026, 11, 1), quote_ccy="DKK", rate=Decimal("7.5"))
+
+    # Case 1 (Nov 1-3): Cross-currency EUR -> DKK transfer with 2-day lag (1000 EUR -> 7500 DKK).
+    # Case 2 (Nov 5-6): Early credit lag=-1d (+750 DKK Nov 5 before -100 EUR Nov 6).
+    # Case 3 (Nov 10 -> Nov 25): 15-day gap (>10d window) must NOT be bridged.
+    for day, eur_val, dkk_val in (
+        (date(2026, 11, 1), Decimal("1000"), Decimal("0")),
+        (date(2026, 11, 2), Decimal("1000"), Decimal("0")),
+        (date(2026, 11, 3), Decimal("1000"), Decimal("7500")),
+        (date(2026, 11, 5), Decimal("1000"), Decimal("8250")),
+        (date(2026, 11, 6), Decimal("900"), Decimal("8250")),
+        (date(2026, 11, 10), Decimal("700"), Decimal("8250")),
+        (date(2026, 11, 25), Decimal("700"), Decimal("9750")),
+    ):
+        _insert_snapshot(
+            engine, account_id=eur_acct, instrument_id=eur_cash, as_of=day, market_value=eur_val
+        )
+        _insert_snapshot(
+            engine, account_id=dkk_acct, instrument_id=dkk_cash, as_of=day, market_value=dkk_val
+        )
+
+    fx_out = _insert_verified_transfer_tx(
+        engine,
+        account_id=eur_acct,
+        instrument_id=eur_cash,
+        tx_date=date(2026, 11, 1),
+        amount=Decimal("-1000"),
+        currency="EUR",
+    )
+    fx_in = _insert_verified_transfer_tx(
+        engine,
+        account_id=dkk_acct,
+        instrument_id=dkk_cash,
+        tx_date=date(2026, 11, 3),
+        amount=Decimal("7500"),
+        currency="DKK",
+    )
+    _link_transfer(engine, fx_out, fx_in)
+
+    early_in = _insert_verified_transfer_tx(
+        engine,
+        account_id=dkk_acct,
+        instrument_id=dkk_cash,
+        tx_date=date(2026, 11, 5),
+        amount=Decimal("750"),
+        currency="DKK",
+    )
+    late_out = _insert_verified_transfer_tx(
+        engine,
+        account_id=eur_acct,
+        instrument_id=eur_cash,
+        tx_date=date(2026, 11, 6),
+        amount=Decimal("-100"),
+        currency="EUR",
+    )
+    _link_transfer(engine, late_out, early_in)
+
+    stale_out = _insert_verified_transfer_tx(
+        engine,
+        account_id=eur_acct,
+        instrument_id=eur_cash,
+        tx_date=date(2026, 11, 10),
+        amount=Decimal("-200"),
+        currency="EUR",
+    )
+    stale_in = _insert_verified_transfer_tx(
+        engine,
+        account_id=dkk_acct,
+        instrument_id=dkk_cash,
+        tx_date=date(2026, 11, 25),
+        amount=Decimal("1500"),
+        currency="DKK",
+    )
+    _link_transfer(engine, stale_out, stale_in)
+
+    _build_chart_mart()
+    totals = _fetch_total_chart(engine)
+
+    # Nov 1-2: bridged +1000 EUR -> 2000 EUR chart vs 1000 EUR statement; Nov 3 exact 2000 EUR.
+    assert totals[date(2026, 11, 1)] == (Decimal("2000.0000"), Decimal("1000.0000"), True)
+    assert totals[date(2026, 11, 2)] == (Decimal("2000.0000"), Decimal("1000.0000"), True)
+    assert totals[date(2026, 11, 3)] == (Decimal("2000.0000"), Decimal("2000.0000"), False)
+    # Nov 5 early credit: -100 EUR offset removes the 2100 EUR spike -> flat 2000 EUR.
+    assert totals[date(2026, 11, 5)] == (Decimal("2000.0000"), Decimal("2100.0000"), True)
+    assert totals[date(2026, 11, 6)] == (Decimal("2000.0000"), Decimal("2000.0000"), False)
+    # Nov 10 (>10d window): NOT bridged, keeps exact statement value 1800 EUR.
+    assert totals[date(2026, 11, 10)] == (Decimal("1800.0000"), Decimal("1800.0000"), False)

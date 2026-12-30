@@ -8,7 +8,8 @@
 -- between two reports instead:
 --   * Cash (`instrument.kind = 'cash'`) stays as reported, except linked
 --     manual PFA history recorded via `record_cash_balance`, which bridges
---     into the imported pension.
+--     into the imported pension, and verified own-account transfers in transit
+--     (`int_transfer_in_transit_daily`, ADR-0072).
 --   * An account's report dates are the days with at least one non-cash
 --     holding snapshot. Every non-cash component is anchored at all of
 --     them, so a position bought or sold between two reports fades in or
@@ -264,6 +265,28 @@ deltas as (
     group by v.account_id, v.as_of
 ),
 
+combined_deltas as (
+    select
+        n.account_id,
+        n.as_of,
+        coalesce(d.delta_acct_ccy, 0::numeric)
+        + coalesce(tr.delta_acct_ccy, 0::numeric) as delta_acct_ccy,
+        round(
+            coalesce(d.delta_acct_ccy, 0::numeric)
+            + coalesce(tr.delta_acct_ccy, 0::numeric),
+            4
+        ) <> 0 as is_estimated
+    from {{ ref('mart_net_worth_daily') }} as n
+    left join deltas as d
+        on
+            n.account_id = d.account_id
+            and n.as_of = d.as_of
+    left join {{ ref('int_transfer_in_transit_daily') }} as tr
+        on
+            n.account_id = tr.account_id
+            and n.as_of = tr.as_of
+),
+
 final as (
     select
         n.entity_id,
@@ -274,34 +297,34 @@ final as (
         n.balance_eur as statement_balance_eur,
         n.balance_dkk as statement_balance_dkk,
         case
-            when coalesce(d.is_estimated, false)
-                then (n.balance_acct_ccy + d.delta_acct_ccy)::numeric(20, 4)
+            when coalesce(cd.is_estimated, false)
+                then (n.balance_acct_ccy + cd.delta_acct_ccy)::numeric(20, 4)
             else n.balance_acct_ccy
         end as balance_acct_ccy,
         case
-            when coalesce(d.is_estimated, false)
+            when coalesce(cd.is_estimated, false)
                 then (
                     n.balance_eur
-                    + d.delta_acct_ccy / nullif(fx_acct.eur_to_ccy, 0)
+                    + cd.delta_acct_ccy / nullif(fx_acct.eur_to_ccy, 0)
                 )::numeric(20, 4)
             else n.balance_eur
         end as balance_eur,
         case
-            when coalesce(d.is_estimated, false)
+            when coalesce(cd.is_estimated, false)
                 then (
                     n.balance_dkk
-                    + d.delta_acct_ccy
+                    + cd.delta_acct_ccy
                     / nullif(fx_acct.eur_to_ccy, 0)
                     * fx_dkk.eur_to_ccy
                 )::numeric(20, 4)
             else n.balance_dkk
         end as balance_dkk,
-        coalesce(d.is_estimated, false) as is_estimated
+        coalesce(cd.is_estimated, false) as is_estimated
     from {{ ref('mart_net_worth_daily') }} as n
-    left join deltas as d
+    left join combined_deltas as cd
         on
-            n.account_id = d.account_id
-            and n.as_of = d.as_of
+            n.account_id = cd.account_id
+            and n.as_of = cd.as_of
     left join {{ ref('int_fx_eur_daily') }} as fx_acct
         on
             n.as_of = fx_acct.as_of

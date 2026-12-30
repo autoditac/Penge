@@ -3,10 +3,12 @@ version: 2
 models:
   - name: mart_net_worth_chart_daily
     description: >
-      Daily chart values per account next to the statement values (ADR-0070).
-      Same grain and statement columns as `mart_net_worth_daily`. Between two
-      reports of a non-cash position, chart values follow daily prices where
-      they exist and otherwise spread the change evenly; cash, report dates,
+      Daily chart values per account next to the statement values (ADR-0070,
+      ADR-0072). Same grain and statement columns as `mart_net_worth_daily`.
+      Between two reports of a non-cash position, chart values follow daily
+      prices where they exist and otherwise spread the change evenly; verified
+      own-account transfers in transit (`int_transfer_in_transit_daily`) also
+      bridge clearing lag and pre-booking holds. Unlinked cash, report dates,
       and days after the last report keep the statement value. Charts only:
       figures, returns, and tax use the statement values.
     columns:
@@ -52,6 +54,7 @@ models:
       - name: is_estimated
         description: >
           True when the chart value differs from the statement value, i.e. the
-          day lies between two reports of a non-cash position.
+          day lies between two reports of a non-cash position or carries an
+          in-transit adjustment for a verified transfer.
         data_tests:
           - not_null

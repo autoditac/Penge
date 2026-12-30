@@ -1,0 +1,31 @@
+version: 2
+
+models:
+  - name: int_transfer_in_transit_daily
+    description: >
+      Daily chart-only in-transit cash adjustments per account derived from
+      verified `household_transaction_link` transfer components spanning up to
+      10 calendar days (ADR-0072). Bridges both booked clearing lag (including
+      early-credit double-count spikes) and pre-booking pending transfer holds
+      on Enable Banking accounts. Consumed only by `mart_net_worth_chart_daily`;
+      statement balances, returns, fees, and tax remain untouched.
+    columns:
+      - name: account_id
+        description: Account whose chart balance receives the transit adjustment.
+        data_tests:
+          - not_null
+          - relationships:
+              to: source('raw', 'account')
+              field: id
+      - name: as_of
+        description: Calendar date of the transit adjustment.
+        data_tests:
+          - not_null
+      - name: delta_acct_ccy
+        description: >
+          Signed chart adjustment in `account.currency` added to the statement
+          balance in `mart_net_worth_chart_daily` (positive for cash in transit
+          or pending holds, negative when an early credit booked ahead of its
+          debit).
+        data_tests:
+          - not_null

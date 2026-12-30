@@ -58,6 +58,10 @@ sources:
         description: >
           Signed bank-currency category split for a household transaction.
           See ADR-0050.
+      - name: household_transaction_link
+        description: >
+          Explicit or transfer-pair reconciliation links (transfer, refund)
+          between canonical transactions. See ADR-0050 and ADR-0072.
       - name: household_payment_detail
         description: >
           Whitelisted provider-side payment details; not a cash ledger.

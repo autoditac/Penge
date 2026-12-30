@@ -8,6 +8,7 @@ import { dateTimeFormat, formatExactDecimal } from "../i18n/format";
 export const SOURCE_IDS = [
   "nordnet_transactions",
   "nordnet_holdings",
+  "nordnet_bundle",
   "growney",
   "pfa",
   "manual_balances",
@@ -75,6 +76,12 @@ export function rowSummary(row: Pick<ImportRow, "kind" | "payload" | "issues">):
     const rate = formatExactDecimal(String(row.payload["ratepension_pre_tax_dkk"] ?? "0"));
     const liv = formatExactDecimal(String(row.payload["livrente_pre_tax_dkk"] ?? "0"));
     return `${String(row.payload["year"])} · Ratepension ${rate} DKK · Livrente ${liv} DKK`;
+  }
+  if (row.kind === "cash_balance" && typeof row.payload["saldo"] === "string") {
+    const account = String(row.payload["account_number"] ?? "");
+    const asOf = String(row.payload["as_of"] ?? "");
+    const currency = String(row.payload["currency"] ?? "DKK");
+    return `${account} · ${asOf} · ${formatExactDecimal(row.payload["saldo"])} ${currency}`;
   }
   if (row.kind === "holding" && typeof row.payload["market_value_dkk"] === "string") {
     const { name, quantity, market_value_dkk: marketValue } = row.payload;

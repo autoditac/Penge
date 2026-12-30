@@ -16,6 +16,7 @@ const imports: Translation<typeof en> = {
   sources: {
     nordnet_transactions: "Nordnet-Umsätze (CSV)",
     nordnet_holdings: "Nordnet-Depotbestand (CSV)",
+    nordnet_bundle: "Nordnet-Export (JSON)",
     growney: "Growney Depotauszug (PDF)",
     pfa: "PFA-Auszug (PDF) oder Mit-PFA-Export (JSON)",
     manual_balances: "Manuelle Kontostände (JSON)",
@@ -31,7 +32,7 @@ const imports: Translation<typeof en> = {
     uploading: "Lade hoch…",
     dropPrompt: "Datei hierher ziehen oder auswählen",
     fileHint:
-      "Nordnet-Umsätze oder Depotoversigt als CSV · Growney/PFA als PDF · Mit-PFA- oder Kontostands-JSON — max. 25 MiB",
+      "Nordnet als CSV oder JSON · Growney/PFA als PDF · Mit-PFA- oder Kontostands-JSON — max. 25 MiB",
     failed: "Hochladen fehlgeschlagen",
   },
   review: {
@@ -96,6 +97,7 @@ const imports: Translation<typeof en> = {
     kinds: {
       transaction: "Umsatz",
       holding: "Position",
+      cash_balance: "Guthaben",
       balance: "Kontostand",
       scheme: "Vorsorgevertrag",
       product: "Produkt",

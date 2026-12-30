@@ -343,7 +343,7 @@ export function demoCommitImport(sessionId: string): CommitResponse {
   stored.session = { ...stored.session, status: "committed", committed_at: DEMO_TIMESTAMP };
   const transactions = included.filter((row) => row.kind === "transaction").length;
   const snapshots = included.filter((row) =>
-    ["balance", "holding", "scheme", "product"].includes(row.kind),
+    ["balance", "cash_balance", "holding", "scheme", "product"].includes(row.kind),
   ).length;
   return {
     session: stored.session,

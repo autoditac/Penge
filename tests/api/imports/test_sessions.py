@@ -439,6 +439,92 @@ def test_nordnet_iso_dated_holdings_with_isin_commits_without_prior_history(
     assert (saved.isin, saved.quantity) == ("IE00B4L5Y983", Decimal("10"))
 
 
+def test_nordnet_json_bundle_stages_commits_and_flags_duplicate_txns(
+    client: TestClient,
+    engine: Engine,
+    nordnet_accounts_yaml: Path,
+    tmp_path: Path,
+) -> None:
+    _ = nordnet_accounts_yaml
+    bundle_path = tmp_path / "nordnet-bundle-2026-12-30.json"
+    bundle_path.write_text(
+        json.dumps(
+            {
+                "schema": "penge.nordnet-bundle.v1",
+                "as_of": "2026-12-30",
+                "transactions": [
+                    {
+                        "nordnet_id": "900001",
+                        "bookkeeping_date": "2026-12-15",
+                        "trade_date": "2026-12-15",
+                        "value_date": "2026-12-17",
+                        "account_number": DEPOT,
+                        "nordnet_type": "KØBT",
+                        "canonical_kind": "buy",
+                        "instrument_name": "Synthetic Global ETF",
+                        "isin": "IE00B4L5Y983",
+                        "quantity": "10",
+                        "price": "100.50",
+                        "fees": "29.00",
+                        "amount": "-1034.00",
+                        "amount_currency": "DKK",
+                        "saldo": "500.00",
+                    }
+                ],
+                "holdings": [
+                    {
+                        "account_number": DEPOT,
+                        "as_of": "2026-12-30",
+                        "holdings": [
+                            {
+                                "name": "Synthetic Global ETF",
+                                "currency": "EUR",
+                                "quantity": "10",
+                                "avg_cost": "100.50",
+                                "last_price": "110.00",
+                                "market_value_dkk": "8200.00",
+                                "isin": "IE00B4L5Y983",
+                            }
+                        ],
+                    }
+                ],
+                "cash_balances": [
+                    {
+                        "account_number": DEPOT,
+                        "currency": "DKK",
+                        "saldo": "650.25",
+                        "as_of": "2026-12-30",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    first = upload(client, bundle_path)
+    assert first.status_code == 201, first.text
+    body = first.json()
+    assert body["source"] == "nordnet_bundle"
+    assert [row["kind"] for row in body["rows"]] == ["transaction", "holding", "cash_balance"]
+    assert all(row["status"] == "ok" for row in body["rows"])
+
+    committed = client.post(f"/imports/{body['id']}/commit")
+    assert committed.status_code == 200, committed.text
+    assert committed.json()["counts"]["transactions"] == 1
+    assert committed.json()["counts"]["holding_snapshots"] == 2
+
+    # Re-uploading flags the existing transaction as a warning duplicate.
+    second = upload(client, bundle_path)
+    assert second.status_code == 201, second.text
+    rows2 = second.json()["rows"]
+    assert rows2[0]["kind"] == "transaction"
+    assert rows2[0]["status"] == "warning"
+
+    with engine.connect() as conn:
+        assert conn.scalar(text("SELECT count(*) FROM transaction")) == 1
+        assert conn.scalar(text("SELECT count(*) FROM holding_snapshot")) == 2
+
+
 def test_nordnet_empty_complete_snapshot_zeros_security_and_can_be_corrected(
     client: TestClient,
     engine: Engine,

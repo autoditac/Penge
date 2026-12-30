@@ -33,7 +33,7 @@ adapt to the available space, and tables keep their columns for comparison.
 
 - **Overview** — household net worth shows one total and one trend in the
   display currency. A timeframe selector next to the page title offers
-  **Last 3 months** (default), **This month**, **Last month**, **This year**,
+  **This year** (default), **Last 3 months**, **This month**, **Last month**,
   and **Custom**. It sets the period for both the trend and the tracked-account
   balances and changes; allocation stays a current snapshot.
   The trend requests `valuation=chart` ([ADR-0070](../decisions/0070-chart-valuation-between-statements.md))

@@ -84,11 +84,11 @@ describe("Overview history", () => {
     renderWithTheme(<OverviewPage />);
 
     expect(accountQuery).toHaveBeenLastCalledWith({
-      since: "2026-01-29",
+      since: "2026-01-01",
       until: "2026-04-29",
-      compare_to: "2026-01-29",
+      compare_to: "2026-01-01",
     });
-    expect(screen.getByText("Balance · Change since 29 Jan 2026")).toBeInTheDocument();
+    expect(screen.getByText("Balance · Change since 1 Jan 2026")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Last month" }));
 
@@ -131,16 +131,17 @@ describe("Overview history", () => {
 
     expect(screen.getByRole("heading", { name: "Übersicht" })).toBeInTheDocument();
     expect(screen.getByText("Nettovermögen des Haushalts")).toBeInTheDocument();
-    expect(screen.getByText("Kontostand · Veränderung seit 29. Jan. 2026")).toBeInTheDocument();
+    expect(screen.getByText("Kontostand · Veränderung seit 1. Jan. 2026")).toBeInTheDocument();
     expect(screen.getByText("Guthaben")).toBeInTheDocument();
   });
 
-  it("bounds the chart and change to the same three calendar months, clamped to month end", () => {
+  it("defaults to this calendar year and clamps Last 3 months to month end", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2024-05-31T00:01:00Z"));
     query.mockReturnValue({
       data: {
         points: [
+          point("2024-01-01", "700", "90"),
           point("2024-02-28", null, "1"),
           point("2024-02-29", "750", "100"),
           point("2024-05-31", "810", "110"),
@@ -150,12 +151,25 @@ describe("Overview history", () => {
     renderWithTheme(<OverviewPage />);
 
     expect(query).toHaveBeenCalledWith({
+      since: "2024-01-01",
+      until: "2024-05-31",
+      valuation: "chart",
+      require_complete_eur: true,
+    });
+    expect(screen.getByRole("button", { name: "This year" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Last 3 months" }));
+
+    expect(query).toHaveBeenLastCalledWith({
       since: "2024-02-29",
       until: "2024-05-31",
       valuation: "chart",
       require_complete_eur: true,
     });
-    expect(chart.mock.calls[0]?.[0].option.series).toMatchObject([
+    expect(chart.mock.calls.at(-1)?.[0].option.series).toMatchObject([
       {
         data: [
           ["2024-02-29", 100],
@@ -192,7 +206,7 @@ describe("Overview history", () => {
     );
 
     expect(query).toHaveBeenLastCalledWith({
-      since: "2026-01-29",
+      since: "2026-01-01",
       until: "2026-04-29",
       valuation: "chart",
       require_complete_dkk: true,

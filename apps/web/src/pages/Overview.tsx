@@ -156,7 +156,7 @@ export function OverviewPage(): React.JSX.Element {
   // One timeframe for the page: the trend and the account changes always
   // describe the same period. Allocation stays a current snapshot.
   const [timeframe, setTimeframe] = useState<Timeframe>(() =>
-    presetTimeframe("last-3-months", timeframeToday()),
+    presetTimeframe("this-year", timeframeToday()),
   );
   return (
     <>
@@ -187,10 +187,10 @@ export function OverviewPage(): React.JSX.Element {
 }
 
 const overviewPresets: readonly TimeframePreset[] = [
+  "this-year",
   "last-3-months",
   "this-month",
   "last-month",
-  "this-year",
 ];
 
 function NetWorthSection({ timeframe }: { readonly timeframe: Timeframe }): React.JSX.Element {

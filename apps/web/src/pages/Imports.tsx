@@ -257,8 +257,21 @@ function ReviewPanel({ sessionId, state, dispatch }: ReviewPanelProps): React.JS
 
   const session = sessionQuery.data;
   const holdingsSession = session.source === "nordnet_holdings";
-  const pfaKind = session.source === "pfa" ? session.rows[0]?.kind : undefined;
-  const pfaPortal = pfaKind === "product" || pfaKind === "policy_summary";
+  const pfaPortalKinds = new Set([
+    "product",
+    "policy_summary",
+    "pfa_historical_balance",
+    "pfa_contribution",
+    "pfa_payout_projection",
+  ]);
+  const pfaHasProducts =
+    session.source === "pfa" && session.rows.some((row) => row.kind === "product");
+  const pfaPolicyOnly =
+    session.source === "pfa" &&
+    session.rows.length > 0 &&
+    session.rows.every((row) => row.kind === "policy_summary");
+  const pfaPortal =
+    session.source === "pfa" && session.rows.some((row) => pfaPortalKinds.has(row.kind));
   const committing = state.step === "review" && state.busy;
   const discarding = discard.isPending;
   const busy = committing || discarding;
@@ -312,7 +325,9 @@ function ReviewPanel({ sessionId, state, dispatch }: ReviewPanelProps): React.JS
         onSuccess: (response) => {
           dispatch({ type: "COMMIT_SUCCEEDED", counts: response.counts });
           notify(
-            response.counts.pfa_summaries > 0
+            response.counts.pfa_summaries > 0 &&
+              response.counts.holding_snapshots === 0 &&
+              response.counts.pfa_observations === 0
               ? t("review.notifyPolicySaved")
               : t("review.notifyCommitted", {
                   transactions: t("counts.transactions", { count: response.counts.transactions }),
@@ -370,7 +385,7 @@ function ReviewPanel({ sessionId, state, dispatch }: ReviewPanelProps): React.JS
       )}
       {pfaPortal && (
         <p className="supporting">
-          {t(pfaKind === "product" ? "review.pfaProductsAsOf" : "review.pfaPolicyAsOf", {
+          {t(pfaHasProducts ? "review.pfaProductsAsOf" : "review.pfaPolicyAsOf", {
             asOf: displayIsoDate(String(session.params["as_of"])),
           })}
         </p>
@@ -466,7 +481,7 @@ function ReviewPanel({ sessionId, state, dispatch }: ReviewPanelProps): React.JS
         >
           {committing
             ? t("review.committing")
-            : pfaKind === "policy_summary"
+            : pfaPolicyOnly
               ? t("review.savePolicySummary")
               : t("review.commitRows", {
                   count: session.row_counts.total - session.row_counts.excluded,
@@ -769,7 +784,7 @@ function DonePanel({ state, dispatch }: StepProps): React.JSX.Element {
       {t("done.importAnother")}
     </Button>
   );
-  if (counts.pfa_summaries > 0) {
+  if (counts.pfa_summaries > 0 && counts.holding_snapshots === 0 && counts.pfa_observations === 0) {
     return (
       <Panel title={t("done.policyTitle")}>
         <p className="supporting">{t("done.policyHint")}</p>
@@ -790,6 +805,16 @@ function DonePanel({ state, dispatch }: StepProps): React.JSX.Element {
         <span className="badge tone-good">
           {t("counts.holdingSnapshots", { count: counts.holding_snapshots })}
         </span>
+        {counts.pfa_summaries > 0 && (
+          <span className="badge tone-info">
+            {t("counts.pfaSummaries", { count: counts.pfa_summaries })}
+          </span>
+        )}
+        {counts.pfa_observations > 0 && (
+          <span className="badge tone-info">
+            {t("counts.pfaObservations", { count: counts.pfa_observations })}
+          </span>
+        )}
         <span className="badge tone-info">{t("counts.accounts", { count: counts.accounts })}</span>
         <span className="badge tone-info">{t("counts.entities", { count: counts.entities })}</span>
         <span className="badge tone-info">
@@ -898,6 +923,9 @@ function rowKindLabel(kind: string, t: ImportsT): string {
     case "scheme":
     case "product":
     case "policy_summary":
+    case "pfa_historical_balance":
+    case "pfa_contribution":
+    case "pfa_payout_projection":
       return t(`rows.kinds.${kind}`);
     default:
       return kind;

@@ -38,6 +38,9 @@ ROW_KIND_HOLDING = "holding"
 ROW_KIND_SCHEME = "scheme"
 ROW_KIND_PRODUCT = "product"
 ROW_KIND_POLICY_SUMMARY = "policy_summary"
+ROW_KIND_PFA_HISTORICAL_BALANCE = "pfa_historical_balance"
+ROW_KIND_PFA_CONTRIBUTION = "pfa_contribution"
+ROW_KIND_PFA_PAYOUT_PROJECTION = "pfa_payout_projection"
 ROW_KIND_BALANCE = "balance"
 
 
@@ -273,32 +276,56 @@ def _stage_growney(engine: Engine, path: Path) -> StagingResult:
 
 
 def _stage_pfa(engine: Engine, path: Path) -> StagingResult:
+    from penge.ingest.pfa.bundle import is_mit_pfa_bundle_bytes, parse_mit_pfa_bundle
     from penge.ingest.pfa.parser import parse_pensionsoversigt
 
-    _ = engine  # PFA rows are snapshot upserts; no duplicate probe needed.
+    _ = engine  # PFA rows are snapshot/observation upserts; no duplicate probe needed.
+    with path.open("rb") as fh:
+        head = fh.read(8192)
+    is_json_bundle = path.suffix.lower() == ".json" or is_mit_pfa_bundle_bytes(head)
     try:
-        parsed = parse_pensionsoversigt(path)
+        parsed = parse_mit_pfa_bundle(path) if is_json_bundle else parse_pensionsoversigt(path)
     except (ValueError, KeyError) as exc:
-        raise ImportStagingError(f"could not parse PFA PDF: {exc}") from exc
+        kind_label = "Mit PFA JSON bundle" if is_json_bundle else "PFA PDF"
+        raise ImportStagingError(f"could not parse {kind_label}: {exc}") from exc
 
-    params = parsed.model_dump(mode="json", exclude={"schemes", "products", "policy_summary"})
-    records: tuple[BaseModel, ...]
+    params = parsed.model_dump(
+        mode="json",
+        exclude={
+            "schemes",
+            "products",
+            "policy_summary",
+            "historical_balances",
+            "policy_contributions",
+            "payout_projections",
+        },
+    )
+    sections: list[tuple[str, tuple[BaseModel, ...]]] = []
+    if parsed.products:
+        sections.append((ROW_KIND_PRODUCT, parsed.products))
     if parsed.policy_summary is not None:
-        kind, records = ROW_KIND_POLICY_SUMMARY, (parsed.policy_summary,)
-    elif parsed.products:
-        kind, records = ROW_KIND_PRODUCT, parsed.products
-    else:
-        kind, records = ROW_KIND_SCHEME, parsed.schemes
-    rows = [
-        store.StagedRow(
-            row_index=index,
-            kind=kind,
-            payload=record.model_dump(mode="json"),
-            status=store.ROW_STATUS_OK,
-            issues=[],
-        )
-        for index, record in enumerate(records)
-    ]
+        sections.append((ROW_KIND_POLICY_SUMMARY, (parsed.policy_summary,)))
+    if parsed.historical_balances:
+        sections.append((ROW_KIND_PFA_HISTORICAL_BALANCE, parsed.historical_balances))
+    if parsed.policy_contributions:
+        sections.append((ROW_KIND_PFA_CONTRIBUTION, parsed.policy_contributions))
+    if parsed.payout_projections:
+        sections.append((ROW_KIND_PFA_PAYOUT_PROJECTION, parsed.payout_projections))
+    if parsed.schemes:
+        sections.append((ROW_KIND_SCHEME, parsed.schemes))
+
+    rows: list[store.StagedRow] = []
+    for kind, records in sections:
+        for record in records:
+            rows.append(
+                store.StagedRow(
+                    row_index=len(rows),
+                    kind=kind,
+                    payload=record.model_dump(mode="json"),
+                    status=store.ROW_STATUS_OK,
+                    issues=[],
+                )
+            )
     return StagingResult(params=params, rows=rows)
 
 
@@ -388,12 +415,22 @@ def _payload_model(source: str, kind: str) -> type[BaseModel]:
 
         return GrowneyHolding
     if source == SOURCE_PFA:
-        from penge.ingest.pfa.models import ParsedPolicySummary, ParsedProduct, ParsedScheme
+        from penge.ingest.pfa.models import (
+            ParsedPayoutProjection,
+            ParsedPolicyBalanceObservation,
+            ParsedPolicyContribution,
+            ParsedPolicySummary,
+            ParsedProduct,
+            ParsedScheme,
+        )
 
         models: dict[str, type[BaseModel]] = {
             ROW_KIND_SCHEME: ParsedScheme,
             ROW_KIND_PRODUCT: ParsedProduct,
             ROW_KIND_POLICY_SUMMARY: ParsedPolicySummary,
+            ROW_KIND_PFA_HISTORICAL_BALANCE: ParsedPolicyBalanceObservation,
+            ROW_KIND_PFA_CONTRIBUTION: ParsedPolicyContribution,
+            ROW_KIND_PFA_PAYOUT_PROJECTION: ParsedPayoutProjection,
         }
         if kind in models:
             return models[kind]

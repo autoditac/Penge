@@ -354,6 +354,9 @@ export function demoCommitImport(sessionId: string): CommitResponse {
       transactions,
       holding_snapshots: snapshots,
       pfa_summaries: included.filter((row) => row.kind === "policy_summary").length,
+      pfa_observations: included.filter((row) =>
+        ["pfa_historical_balance", "pfa_contribution", "pfa_payout_projection"].includes(row.kind),
+      ).length,
     },
   };
 }

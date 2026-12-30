@@ -4,13 +4,49 @@ Provider slug: `pfa`.
 Account kinds: `aldersopsparing`, `ratepension`, `livrente` (one
 account per scheme on the policy).
 Account currency: `DKK`.
-Source format: **PDF** (annual _Pensionsoversigt_ or a printout from Mit PFA).
+Source format: **PDF** (annual _Pensionsoversigt_ or a printout from Mit PFA) or **JSON** (sanitized Mit PFA bundle, `penge.mit-pfa-bundle.v1`).
 
 PFA's customer portal does not expose a stable export endpoint
 that covers historical scheme-level balances, contributions and
 PAL-skat. Download the annual statement or open one of the savings
 views in Mit PFA and print it to PDF. Both pdfplumber (text-embedded PDFs) and a Tesseract
 OCR fallback (scanned image-only PDFs) are supported.
+
+## Mit PFA JSON bundle (`penge.mit-pfa-bundle.v1`)
+
+Instead of printing two separate PDF views from Mit PFA, you can export a
+single sanitized JSON bundle during your interactive MitID session (see
+[ADR-0073](../decisions/0073-mit-pfa-json-bundle-import.md)).
+
+1. Print the read-only browser export snippet:
+
+   ```bash
+   uv run --group db --group http penge-pfa --print-export-snippet --year 2026
+   ```
+
+2. Sign in to `https://mit.pfa.dk` via MitID, open **Opsparingsoversigt**
+   for your policy, and paste the snippet into the browser DevTools console.
+   It fetches only read-only `/ds/api/...` endpoints using the active
+   same-origin session, strips CPR numbers, employer names, and session/document
+   tokens in-browser, and downloads `mit-pfa-bundle-<YYYY-MM-DD>.json`.
+3. Upload the JSON file in Penge **Imports** (auto-detected as `pfa`) or load
+   it via the CLI:
+
+   ```bash
+   uv run --group db --group http penge-pfa --entity-name "Your Name" \
+       ~/Downloads/mit-pfa-bundle-2026-12-30.json
+   ```
+
+| Bundle section        | Penge target table                  | Additive to net worth? |
+| --------------------- | ----------------------------------- | ---------------------- |
+| `products`            | `holding_snapshot` (`PFA:PRODUCT:*`) | Yes                    |
+| `policy_summary`      | `pfa_policy_summary` (incl. PAL-skat, ÅOK, ÅOP) | No (reference)         |
+| `historical_balances` | `pfa_policy_balance_observation`    | No (reference)         |
+| `contributions`       | `pfa_policy_contribution`           | No (reference)         |
+| `payout_projections`  | `pfa_payout_projection`             | No (FIRE forecast)     |
+
+Unknown fields and forbidden PII/credential keys (`cprnr`, `cookies`,
+`token`, `firmaNavn`) are rejected at parse and upload time.
 
 ## Which Mit PFA view to import
 

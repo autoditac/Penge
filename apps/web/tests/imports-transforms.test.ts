@@ -59,6 +59,34 @@ describe("rowBadge", () => {
       ).toBe("Policy balance: 485.98 DKK · For reference only, not added to holdings");
     });
 
+    it("formats Mit PFA JSON bundle observation rows", () => {
+      expect(
+        rowSummary({
+          kind: "pfa_historical_balance",
+          payload: { as_of: "2025-12-31", total_dkk: "900.00" },
+          issues: [],
+        }),
+      ).toBe("2025-12-31 · 900.00 DKK");
+      expect(
+        rowSummary({
+          kind: "pfa_contribution",
+          payload: { payment_date: "2026-01-31", amount_dkk: "100.00" },
+          issues: [],
+        }),
+      ).toBe("2026-01-31 · 100.00 DKK");
+      expect(
+        rowSummary({
+          kind: "pfa_payout_projection",
+          payload: {
+            year: 2046,
+            ratepension_pre_tax_dkk: "120000.00",
+            livrente_pre_tax_dkk: "180000.00",
+          },
+          issues: [],
+        }),
+      ).toBe("2046 · Ratepension 120000.00 DKK · Livrente 180000.00 DKK");
+    });
+
     it("shows the market value when reviewing a Nordnet holding", () => {
       expect(
         rowSummary({

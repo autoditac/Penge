@@ -28,6 +28,11 @@ from typing import TYPE_CHECKING
 from sqlalchemy import MetaData, Table, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
+from penge.ingest.pfa.bundle import (
+    is_mit_pfa_bundle_bytes,
+    parse_mit_pfa_bundle,
+    synthesize_policy_contribution_id,
+)
 from penge.ingest.pfa.constants import (
     INSTRUMENT_KIND_FUND,
     PFA_FUND_TICKER_PREFIX,
@@ -67,6 +72,14 @@ class LoadResult:
     transactions: int
     holding_snapshots: int
     policy_summaries: int = 0
+    policy_balance_observations: int = 0
+    policy_contributions: int = 0
+    payout_projections: int = 0
+
+    def observations_total(self) -> int:
+        return (
+            self.policy_balance_observations + self.policy_contributions + self.payout_projections
+        )
 
     def total(self) -> int:
         return (
@@ -76,10 +89,20 @@ class LoadResult:
             + self.transactions
             + self.holding_snapshots
             + self.policy_summaries
+            + self.observations_total()
         )
 
 
 # --- public entrypoints ----------------------------------------------------
+
+
+def _parse_pfa_file(path: str | Path, *, allow_ocr: bool) -> ParsedPensionsoversigt:
+    file_path = Path(path)
+    with file_path.open("rb") as fh:
+        head = fh.read(8192)
+    if file_path.suffix.lower() == ".json" or is_mit_pfa_bundle_bytes(head):
+        return parse_mit_pfa_bundle(file_path)
+    return parse_pensionsoversigt(file_path, allow_ocr=allow_ocr)
 
 
 def load_files(
@@ -89,9 +112,9 @@ def load_files(
     entity_name: str,
     allow_ocr: bool = True,
 ) -> LoadResult:
-    """Parse the given PFA PDFs and upsert everything into Postgres."""
+    """Parse the given PFA PDFs or Mit PFA JSON bundles and upsert into Postgres."""
 
-    parsed = [parse_pensionsoversigt(p, allow_ocr=allow_ocr) for p in pdf_paths]
+    parsed = [_parse_pfa_file(p, allow_ocr=allow_ocr) for p in pdf_paths]
     return load_records(engine, statements=parsed, entity_name=entity_name)
 
 
@@ -130,15 +153,22 @@ def load_records(
         transactions_count = 0
         snapshots = 0
         summaries = 0
+        balance_observations = 0
+        policy_contributions = 0
+        payout_projections = 0
 
         for stmt in statements:
-            if stmt.policy_summary is not None:
-                summary = Table("pfa_policy_summary", md, autoload_with=conn)
-                _upsert_policy_summary(conn, summary, entity_id, stmt)
-                summaries += 1
+            n_sum, n_obs, n_contrib, n_proj = _load_statement_observations(
+                conn, md, entity_id, stmt
+            )
+            summaries += n_sum
+            balance_observations += n_obs
+            policy_contributions += n_contrib
+            payout_projections += n_proj
+            entries: Sequence[ParsedScheme | ParsedProduct] = stmt.schemes or stmt.products
+            if not entries:
                 continue
             _check_position_scope(conn, account, instrument, holding_snapshot, stmt)
-            entries: Sequence[ParsedScheme | ParsedProduct] = stmt.schemes or stmt.products
             if stmt.products and reconcile_products:
                 _reconcile_product_snapshots(
                     conn,
@@ -205,7 +235,38 @@ def load_records(
         transactions=transactions_count,
         holding_snapshots=snapshots,
         policy_summaries=summaries,
+        policy_balance_observations=balance_observations,
+        policy_contributions=policy_contributions,
+        payout_projections=payout_projections,
     )
+
+
+def _load_statement_observations(
+    conn: Connection,
+    md: MetaData,
+    entity_id: str,
+    stmt: ParsedPensionsoversigt,
+) -> tuple[int, int, int, int]:
+    summaries = 0
+    balance_observations = 0
+    policy_contributions = 0
+    payout_projections = 0
+    if stmt.policy_summary is not None:
+        summary = Table("pfa_policy_summary", md, autoload_with=conn)
+        _upsert_policy_summary(conn, summary, entity_id, stmt)
+        summaries = 1
+    if stmt.historical_balances:
+        balance_obs_table = Table("pfa_policy_balance_observation", md, autoload_with=conn)
+        balance_observations = _upsert_policy_balance_observations(
+            conn, balance_obs_table, entity_id, stmt
+        )
+    if stmt.policy_contributions:
+        contrib_table = Table("pfa_policy_contribution", md, autoload_with=conn)
+        policy_contributions = _upsert_policy_contributions(conn, contrib_table, entity_id, stmt)
+    if stmt.payout_projections:
+        payout_table = Table("pfa_payout_projection", md, autoload_with=conn)
+        payout_projections = _upsert_payout_projections(conn, payout_table, entity_id, stmt)
+    return summaries, balance_observations, policy_contributions, payout_projections
 
 
 def _upsert_policy_summary(
@@ -221,6 +282,116 @@ def _upsert_policy_summary(
         **values,
     )
     conn.execute(insert.on_conflict_do_update(constraint="pk_pfa_policy_summary", set_=values))
+
+
+def _upsert_policy_balance_observations(
+    conn: Connection, table: Table, entity_id: str, statement: ParsedPensionsoversigt
+) -> int:
+    policy = _normalize_policy_number(statement.policy_number)
+    rows = [
+        {
+            "policy_number": policy,
+            "as_of": obs.as_of,
+            "entity_id": entity_id,
+            "total_dkk": obs.total_dkk,
+            "fleksibel_dkk": obs.fleksibel_dkk,
+            "kundekapital_dkk": obs.kundekapital_dkk,
+            "return_ytd_dkk": obs.return_ytd_dkk,
+        }
+        for obs in statement.historical_balances
+    ]
+    stmt = pg_insert(table).values(rows)
+    conn.execute(
+        stmt.on_conflict_do_update(
+            constraint="pk_pfa_policy_balance_observation",
+            set_={
+                "entity_id": stmt.excluded.entity_id,
+                "total_dkk": stmt.excluded.total_dkk,
+                "fleksibel_dkk": stmt.excluded.fleksibel_dkk,
+                "kundekapital_dkk": stmt.excluded.kundekapital_dkk,
+                "return_ytd_dkk": stmt.excluded.return_ytd_dkk,
+                "updated_at": func.now(),
+            },
+        )
+    )
+    return len(rows)
+
+
+def _upsert_policy_contributions(
+    conn: Connection, table: Table, entity_id: str, statement: ParsedPensionsoversigt
+) -> int:
+    policy = _normalize_policy_number(statement.policy_number)
+    deduped: dict[str, dict[str, object]] = {}
+    for contrib in statement.policy_contributions:
+        external_id = synthesize_policy_contribution_id(
+            policy_number=policy,
+            contribution=contrib,
+        )
+        deduped[external_id] = {
+            "policy_number": policy,
+            "external_id": external_id,
+            "entity_id": entity_id,
+            "payment_date": contrib.payment_date,
+            "period_from": contrib.period_from,
+            "period_to": contrib.period_to,
+            "amount_dkk": contrib.amount_dkk,
+            "source": contrib.source,
+        }
+    rows = list(deduped.values())
+    stmt = pg_insert(table).values(rows)
+    conn.execute(
+        stmt.on_conflict_do_update(
+            constraint="pk_pfa_policy_contribution",
+            set_={
+                "entity_id": stmt.excluded.entity_id,
+                "payment_date": stmt.excluded.payment_date,
+                "period_from": stmt.excluded.period_from,
+                "period_to": stmt.excluded.period_to,
+                "amount_dkk": stmt.excluded.amount_dkk,
+                "source": stmt.excluded.source,
+                "updated_at": func.now(),
+            },
+        )
+    )
+    return len(rows)
+
+
+def _upsert_payout_projections(
+    conn: Connection, table: Table, entity_id: str, statement: ParsedPensionsoversigt
+) -> int:
+    policy = _normalize_policy_number(statement.policy_number)
+    rows = [
+        {
+            "policy_number": policy,
+            "as_of": statement.as_of,
+            "year": proj.year,
+            "entity_id": entity_id,
+            "age": proj.age,
+            "ratepension_pre_tax_dkk": proj.ratepension_pre_tax_dkk,
+            "livrente_pre_tax_dkk": proj.livrente_pre_tax_dkk,
+            "aldersopsparing_pre_tax_dkk": proj.aldersopsparing_pre_tax_dkk,
+            "public_pension_pre_tax_dkk": proj.public_pension_pre_tax_dkk,
+            "after_tax_total_dkk": proj.after_tax_total_dkk,
+        }
+        for proj in statement.payout_projections
+    ]
+    stmt = pg_insert(table).values(rows)
+    conn.execute(
+        stmt.on_conflict_do_update(
+            constraint="pk_pfa_payout_projection",
+            set_={
+                "entity_id": stmt.excluded.entity_id,
+                "age": stmt.excluded.age,
+                "ratepension_pre_tax_dkk": stmt.excluded.ratepension_pre_tax_dkk,
+                "livrente_pre_tax_dkk": stmt.excluded.livrente_pre_tax_dkk,
+                "aldersopsparing_pre_tax_dkk": stmt.excluded.aldersopsparing_pre_tax_dkk,
+                "public_pension_pre_tax_dkk": stmt.excluded.public_pension_pre_tax_dkk,
+                "after_tax_total_dkk": stmt.excluded.after_tax_total_dkk,
+                "updated_at": func.now(),
+            },
+        )
+    )
+    return len(rows)
 
 
 def _check_position_scope(

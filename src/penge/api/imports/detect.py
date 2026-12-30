@@ -15,6 +15,7 @@ import contextlib
 import json
 from typing import TYPE_CHECKING
 
+from penge.ingest.pfa.bundle import is_mit_pfa_bundle_bytes
 from penge.ingest.pfa.portal import is_portal_statement
 
 if TYPE_CHECKING:
@@ -95,7 +96,9 @@ def _detect_utf16_csv(head: bytes) -> str | None:
 
 
 def _detect_json(head: bytes) -> str | None:
-    """Manual balances: a JSON object with a ``balances`` list."""
+    """Detect Mit PFA JSON bundles or manual balances JSON."""
+    if is_mit_pfa_bundle_bytes(head):
+        return SOURCE_PFA
     try:
         text = head.decode("utf-8")
     except UnicodeDecodeError:

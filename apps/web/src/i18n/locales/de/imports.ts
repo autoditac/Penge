@@ -17,7 +17,7 @@ const imports: Translation<typeof en> = {
     nordnet_transactions: "Nordnet-Umsätze (CSV)",
     nordnet_holdings: "Nordnet-Depotbestand (CSV)",
     growney: "Growney Depotauszug (PDF)",
-    pfa: "PFA-Jahres- oder Sparübersicht (PDF)",
+    pfa: "PFA-Auszug (PDF) oder Mit-PFA-Export (JSON)",
     manual_balances: "Manuelle Kontostände (JSON)",
   },
   upload: {
@@ -31,7 +31,7 @@ const imports: Translation<typeof en> = {
     uploading: "Lade hoch…",
     dropPrompt: "Datei hierher ziehen oder auswählen",
     fileHint:
-      "Nordnet-Umsätze oder Depotoversigt als CSV · Growney/PFA als PDF · manuelle Kontostände als JSON — max. 25 MiB",
+      "Nordnet-Umsätze oder Depotoversigt als CSV · Growney/PFA als PDF · Mit-PFA- oder Kontostands-JSON — max. 25 MiB",
     failed: "Hochladen fehlgeschlagen",
   },
   review: {
@@ -100,6 +100,9 @@ const imports: Translation<typeof en> = {
       scheme: "Vorsorgevertrag",
       product: "Produkt",
       policy_summary: "Policenübersicht",
+      pfa_historical_balance: "Historischer Stand",
+      pfa_contribution: "Einzahlung",
+      pfa_payout_projection: "Auszahlungsprognose",
     },
     badges: {
       ok: "ok",
@@ -133,6 +136,10 @@ const imports: Translation<typeof en> = {
     entities_other: "{{count}} Personen",
     instruments_one: "{{count}} Wertpapier",
     instruments_other: "{{count}} Wertpapiere",
+    pfaSummaries_one: "{{count}} Policenübersicht",
+    pfaSummaries_other: "{{count}} Policenübersichten",
+    pfaObservations_one: "{{count}} Policenbeobachtung",
+    pfaObservations_other: "{{count}} Policenbeobachtungen",
   },
   done: {
     importAnother: "Weitere Datei importieren",

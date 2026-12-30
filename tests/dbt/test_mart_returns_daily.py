@@ -618,7 +618,13 @@ def test_adr0077_onboarding_transfers_and_sparse_snapshot_flows(
             {"src": tx_ebank_out, "dst": tx_wise_in},
         )
 
-    build = run_dbt("build", "--select", "+mart_returns_daily", "+mart_cashflow_daily")
+    build = run_dbt(
+        "build",
+        "--indirect-selection=cautious",
+        "--select",
+        "+mart_returns_daily",
+        "+mart_cashflow_daily",
+    )
     assert build.returncode == 0, build.stdout + build.stderr
 
     with engine.connect() as conn:

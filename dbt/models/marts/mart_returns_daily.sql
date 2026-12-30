@@ -567,7 +567,7 @@ flows_aligned as (
         f.amount_dkk,
         case
             when
-                f.provider in ('gls', 'ebank', 'lunar', 'wise')
+                f.provider not in ('nordnet', 'growney')
                 or f.is_opening_balance
                 then f.as_of
             when nc.reporting_account_id is not null
@@ -602,7 +602,7 @@ flows_aligned as (
         end as account_as_of,
         case
             when
-                f.provider in ('gls', 'ebank', 'lunar', 'wise')
+                f.provider not in ('nordnet', 'growney')
                 or f.is_opening_balance
                 or f.instrument_kind is null
                 then f.as_of
@@ -620,7 +620,7 @@ flows_aligned as (
         end as inst_as_of,
         case
             when
-                f.provider in ('gls', 'ebank', 'lunar', 'wise')
+                f.provider not in ('nordnet', 'growney')
                 or f.is_opening_balance
                 or att.attribution_kind is null
                 then f.as_of

@@ -4817,15 +4817,24 @@ podman<span class="w"> </span>secret<span class="w"> </span>create<span class="w
 podman<span class="w"> </span>secret<span class="w"> </span>create<span class="w"> </span>penge-chat-github-token<span class="w"> </span>/secure/path/copilot-github-token
 sudo<span class="w"> </span>install<span class="w"> </span>-d<span class="w"> </span>-o<span class="w"> </span><span class="m">1000</span><span class="w"> </span>-g<span class="w"> </span><span class="m">1000</span><span class="w"> </span>-m<span class="w"> </span><span class="m">0755</span><span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>/var/lib/penge/chat/vault<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>/var/lib/penge/chat/knowledge<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>/var/lib/penge/chat/sim<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>/var/lib/penge/chat/tax
 </code></pre></div>
 <p>Remove the temporary secret files immediately after <code>podman secret create</code>.
    Place your household simulation baseline JSON at
-   <code>/var/lib/penge/chat/sim/baseline.json</code> and per-year tax holding specs at
-   <code>/var/lib/penge/chat/tax/&lt;year&gt;.json</code> (readable by UID/GID <code>1000</code>); the
-   Quadlet mounts <code>/var/lib/penge/chat/{vault,sim,tax}</code> read-only into
-   <code>/data/{vault,sim,tax}</code> inside <code>penge-chat</code>.</p>
+   <code>/var/lib/penge/chat/sim/baseline.json</code>, per-year tax holding specs at
+   <code>/var/lib/penge/chat/tax/&lt;year&gt;.json</code>, and your private Open Knowledge Format
+   (OKF) Markdown bundle under <code>/var/lib/penge/chat/knowledge/</code> (readable by
+   UID/GID <code>1000</code>); the Quadlet mounts <code>/var/lib/penge/chat/{vault,knowledge,sim,tax}</code>
+   read-only into <code>/data/{vault,knowledge,sim,tax}</code> inside <code>penge-chat</code>.
+   To persist Ask Penge conversations indefinitely per <code>oauth2-proxy</code> user in
+   PostgreSQL (<a href="../../decisions/0076-ask-penge-persistent-history-okf-and-skills/">ADR-0076</a>),
+   provision the dedicated chat database (<code>apps/chat/migrations</code>) with role
+   <code>penge_chat_oauth</code> granted <code>SELECT, INSERT, UPDATE, DELETE</code> on
+   <code>chat_oauth_link</code>, <code>chat_oauth_state</code>, <code>chat_conversation</code>, <code>chat_message</code>
+   and <code>INSERT</code> on <code>chat_audit_event</code>, store its URL as a <code>0400</code> Podman secret,
+   and set <code>PENGE_CHAT_DATABASE_URL_FILE</code> in <code>/etc/penge/penge-chat.env</code>.</p>
 <h2 id="scheduled-enable-banking-and-net-worth-refresh">Scheduled Enable Banking and net-worth refresh<a class="headerlink" href="#scheduled-enable-banking-and-net-worth-refresh" title="Permanent link">&para;</a></h2>
 <p><a href="../../decisions/0046-scheduled-enable-banking-net-worth-refresh/">ADR-0046</a>
 adds a one-shot worker and timer:</p>

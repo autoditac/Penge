@@ -96,11 +96,9 @@ const ask: Translation<typeof en> = {
     copy: "Antwort kopieren",
     cancelled:
       "Antwort abgebrochen. Die Teilantwort und ihre Quellen bleiben sichtbar, bis du es erneut versuchst.",
-    interrupted:
-      "Verbindung unterbrochen. Verbinde dich neu, um eine neue, begrenzte Sitzung zu starten.",
+    interrupted: "Verbindung unterbrochen. Verbinde dich neu, um es erneut zu versuchen.",
     interruptedBlocked:
       "Verbindung unterbrochen. Verbinde dich neu, sobald dein Konto und der Chat-Dienst bereit sind.",
-    notPersisted: "Es wurde kein Verlauf gespeichert.",
     reconnect: "Neu verbinden",
   },
   status: {

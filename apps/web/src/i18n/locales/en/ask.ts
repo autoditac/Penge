@@ -93,10 +93,9 @@ const ask = {
     copy: "Copy answer",
     cancelled:
       "Answer cancelled. The partial answer and its sources remain visible until you retry.",
-    interrupted: "Connection interrupted. Reconnect to start a new bounded session.",
+    interrupted: "Connection interrupted. Reconnect to try again.",
     interruptedBlocked:
       "Connection interrupted. Reconnect once your account and the chat service are ready.",
-    notPersisted: "No transcript was persisted.",
     reconnect: "Reconnect",
   },
   status: {

@@ -733,6 +733,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#mit-pfa-json-bundle-pengemit-pfa-bundlev1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Mit PFA JSON bundle (penge.mit-pfa-bundle.v1)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#which-mit-pfa-view-to-import" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4392,6 +4403,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#mit-pfa-json-bundle-pengemit-pfa-bundlev1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Mit PFA JSON bundle (penge.mit-pfa-bundle.v1)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#which-mit-pfa-view-to-import" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4537,12 +4559,71 @@
 Account kinds: <code>aldersopsparing</code>, <code>ratepension</code>, <code>livrente</code> (one
 account per scheme on the policy).
 Account currency: <code>DKK</code>.
-Source format: <strong>PDF</strong> (annual <em>Pensionsoversigt</em> or a printout from Mit PFA).</p>
+Source format: <strong>PDF</strong> (annual <em>Pensionsoversigt</em> or a printout from Mit PFA) or <strong>JSON</strong> (sanitized Mit PFA bundle, <code>penge.mit-pfa-bundle.v1</code>).</p>
 <p>PFA's customer portal does not expose a stable export endpoint
 that covers historical scheme-level balances, contributions and
 PAL-skat. Download the annual statement or open one of the savings
 views in Mit PFA and print it to PDF. Both pdfplumber (text-embedded PDFs) and a Tesseract
 OCR fallback (scanned image-only PDFs) are supported.</p>
+<h2 id="mit-pfa-json-bundle-pengemit-pfa-bundlev1">Mit PFA JSON bundle (<code>penge.mit-pfa-bundle.v1</code>)<a class="headerlink" href="#mit-pfa-json-bundle-pengemit-pfa-bundlev1" title="Permanent link">&para;</a></h2>
+<p>Instead of printing two separate PDF views from Mit PFA, you can export a
+single sanitized JSON bundle during your interactive MitID session (see
+<a href="../../decisions/0073-mit-pfa-json-bundle-import/">ADR-0073</a>).</p>
+<ol>
+<li>Print the read-only browser export snippet:</li>
+</ol>
+<div class="highlight"><pre><span></span><code>uv<span class="w"> </span>run<span class="w"> </span>--group<span class="w"> </span>db<span class="w"> </span>--group<span class="w"> </span>http<span class="w"> </span>penge-pfa<span class="w"> </span>--print-export-snippet<span class="w"> </span>--year<span class="w"> </span><span class="m">2026</span>
+</code></pre></div>
+<ol>
+<li>Sign in to <code>https://mit.pfa.dk</code> via MitID, open <strong>Opsparingsoversigt</strong>
+   for your policy, and paste the snippet into the browser DevTools console.
+   It fetches only read-only <code>/ds/api/...</code> endpoints using the active
+   same-origin session, strips CPR numbers, employer names, and session/document
+   tokens in-browser, and downloads <code>mit-pfa-bundle-&lt;YYYY-MM-DD&gt;.json</code>.</li>
+<li>Upload the JSON file in Penge <strong>Imports</strong> (auto-detected as <code>pfa</code>) or load
+   it via the CLI:</li>
+</ol>
+<div class="highlight"><pre><span></span><code>uv<span class="w"> </span>run<span class="w"> </span>--group<span class="w"> </span>db<span class="w"> </span>--group<span class="w"> </span>http<span class="w"> </span>penge-pfa<span class="w"> </span>--entity-name<span class="w"> </span><span class="s2">"Your Name"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>~/Downloads/mit-pfa-bundle-2026-12-30.json
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th>Bundle section</th>
+<th>Penge target table</th>
+<th>Additive to net worth?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>products</code></td>
+<td><code>holding_snapshot</code> (<code>PFA:PRODUCT:*</code>)</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td><code>policy_summary</code></td>
+<td><code>pfa_policy_summary</code> (incl. PAL-skat, ÅOK, ÅOP)</td>
+<td>No (reference)</td>
+</tr>
+<tr>
+<td><code>historical_balances</code></td>
+<td><code>pfa_policy_balance_observation</code></td>
+<td>No (reference)</td>
+</tr>
+<tr>
+<td><code>contributions</code></td>
+<td><code>pfa_policy_contribution</code></td>
+<td>No (reference)</td>
+</tr>
+<tr>
+<td><code>payout_projections</code></td>
+<td><code>pfa_payout_projection</code></td>
+<td>No (FIRE forecast)</td>
+</tr>
+</tbody>
+</table>
+<p>Unknown fields and forbidden PII/credential keys (<code>cprnr</code>, <code>cookies</code>,
+<code>token</code>, <code>firmaNavn</code>) are rejected at parse and upload time.</p>
 <h2 id="which-mit-pfa-view-to-import">Which Mit PFA view to import<a class="headerlink" href="#which-mit-pfa-view-to-import" title="Permanent link">&para;</a></h2>
 <p>For current pension balances, choose <strong>Opsparingsoversigt</strong> with the
 <strong>Opsparing per produkt</strong> table. For policy-wide year-to-date information,

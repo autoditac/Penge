@@ -23,10 +23,14 @@ MitID session on `https://www.nordnet.dk` (see
    ```
 
 2. Sign in to `https://www.nordnet.dk` via MitID, open the browser DevTools
-   console, and paste the snippet. It fetches only read-only `/api/2/...`
-   endpoints (`accounts`, `positions`, `ledgers`, `transactions`) using the
-   active same-origin session, strips CPR/owner/session metadata in-browser,
-   and downloads `nordnet-bundle-<YYYY-MM-DD>.json`.
+   console on `/oversigt`, and paste the snippet. It sends the required
+   `client-id: NEXT` and `ntag` headers to read-only `/api/2/...` endpoints
+   (`accounts`, `positions`, `ledgers`, and `/info` fallback for `OPS` savings
+   accounts), fetches transactions from
+   `api.prod.nntech.io/transaction/transaction-and-notes/v2/transactions/page`
+   via a short-lived in-memory JWT from `/nnxapi/authorization/v1/tokens`,
+   strips CPR/owner/session/token metadata in-browser, and downloads
+   `nordnet-bundle-<YYYY-MM-DD>.json`.
 3. Upload the JSON file in Penge **Imports** (auto-detected as
    `nordnet_bundle`) or load it via the CLI:
 

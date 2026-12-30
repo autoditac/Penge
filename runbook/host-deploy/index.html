@@ -4872,6 +4872,14 @@ After installing the tracked configuration, validate with <code>nginx -t</code> 
 reloading nginx and verify Transactions through the authenticated browser.
 Keep a copy of the previous host configuration for rollback.
 Direct loopback API checks alone do not verify public proxy routing.</p>
+<p>The template also exempts seven exact static brand and PWA metadata files
+(<code>/manifest.webmanifest</code>, <code>/favicon.svg</code>, <code>/favicon.ico</code>,
+<code>/apple-touch-icon.png</code>, <code>/icon-192.png</code>, <code>/icon-512.png</code>, and
+<code>/icon-maskable-512.png</code>) from <code>auth_request</code> so Android and iOS can fetch
+them without session cookies during Home Screen installation
+(<a href="../../decisions/0078-progressive-web-app-installability/">ADR-0078</a>).
+Inside <code>penge-web</code>, those exact paths use <code>try_files $uri =404</code> so a missing
+asset never falls back to <code>index.html</code>, and <code>/sw.js</code> remains authenticated.</p>
 <h2 id="scheduled-public-merchant-reference-refresh">Scheduled public merchant-reference refresh<a class="headerlink" href="#scheduled-public-merchant-reference-refresh" title="Permanent link">&para;</a></h2>
 <p>The public-only NSI refresh uses a separate daily systemd timer and runs inside
 the same health-gated API container:</p>

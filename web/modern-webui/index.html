@@ -4932,6 +4932,13 @@ foundation only; the visual language stays Penge's own.</p>
 <li><strong>Demo mode</strong>: <code>VITE_PENGE_DEMO=true</code> serves deterministic synthetic
   fixtures (<code>src/demo/fixtures.ts</code>) through dynamic import; the production
   path always reads the API. A "Demo data" badge marks the mode.</li>
+<li><strong>Installable PWA (Android &amp; iOS)</strong>: Penge ships a Web App Manifest
+  (<code>public/manifest.webmanifest</code>), 192 px / 512 px / maskable Chomsky Fraktur
+  <code>P</code> icons, <code>viewport-fit=cover</code> + iOS standalone metadata, dynamic
+  <code>&lt;meta name="theme-color"&gt;</code> syncing with light/dark mode, and a minimal
+  network-only Service Worker (<code>public/sw.js</code>) with no <code>CacheStorage</code> usage and
+  no <code>fetch</code> interception (<a href="../../decisions/0078-progressive-web-app-installability/">ADR-0078</a>).
+  Financial data is never cached offline.</li>
 </ul>
 <h2 id="ai-integration-direction">AI integration direction<a class="headerlink" href="#ai-integration-direction" title="Permanent link">&para;</a></h2>
 <p>The stable boundary is MCP.

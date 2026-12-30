@@ -346,7 +346,7 @@ export function AssistantTurn({
             }
             sx={{ borderRadius: "6px" }}
           >
-            {t(canAsk ? "turn.interrupted" : "turn.interruptedBlocked")} {t("turn.notPersisted")}
+            {t(canAsk ? "turn.interrupted" : "turn.interruptedBlocked")}
           </Alert>
         ) : null}
 

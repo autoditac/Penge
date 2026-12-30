@@ -1274,4 +1274,103 @@ describe("chat runtime isolation and lifecycle", () => {
     expect(copilot.runs.get(second)).toMatchObject({ aborted: true, closed: true });
     expect(runtime.activeSessionCount).toBe(0);
   });
+
+  it("maps Copilot quota, rate-limit, and auth session.error events to actionable error codes", async () => {
+    const copilot = new FakeCopilotRuntime();
+    const runtime = new ChatRuntime(
+      syntheticConfig({ runtimeMode: "local" }),
+      copilot,
+      tokenService,
+      new MemoryChatStore(),
+    );
+
+    const quotaEvents: StreamEvent[] = [];
+    const quotaSession = await runtime.start("actor-a", "How much cash?", (event) =>
+      quotaEvents.push(event),
+    );
+    await vi.waitFor(() => expect(copilot.runs.has(quotaSession)).toBe(true));
+    copilot.emit(quotaSession, {
+      ...eventBase("session.error"),
+      type: "session.error",
+      data: {
+        errorType: "quota",
+        errorCode: "quota_exceeded",
+        statusCode: 402,
+        message: "You have exceeded your monthly quota (Request ID: synthetic-1)",
+      },
+    });
+    await vi.waitFor(() => expect(runtime.activeSessionCount).toBe(0));
+    expect(quotaEvents.at(-1)).toMatchObject({
+      type: "error",
+      code: "rate_limit",
+      retryable: false,
+    });
+    expect(JSON.stringify(quotaEvents.at(-1))).toMatch(/monthly AI usage quota/i);
+    expect(JSON.stringify(quotaEvents.at(-1))).not.toContain("synthetic-1");
+
+    const rateEvents: StreamEvent[] = [];
+    const rateSession = await runtime.start("actor-a", "How much cash?", (event) =>
+      rateEvents.push(event),
+    );
+    await vi.waitFor(() => expect(copilot.runs.has(rateSession)).toBe(true));
+    copilot.emit(rateSession, {
+      ...eventBase("session.error"),
+      type: "session.error",
+      data: {
+        errorType: "rate_limit",
+        statusCode: 429,
+        message: "Rate limited",
+      },
+    });
+    await vi.waitFor(() => expect(runtime.activeSessionCount).toBe(0));
+    expect(rateEvents.at(-1)).toMatchObject({
+      type: "error",
+      code: "rate_limit",
+      retryable: true,
+    });
+
+    const authEvents: StreamEvent[] = [];
+    const authSession = await runtime.start("actor-a", "How much cash?", (event) =>
+      authEvents.push(event),
+    );
+    await vi.waitFor(() => expect(copilot.runs.has(authSession)).toBe(true));
+    copilot.emit(authSession, {
+      ...eventBase("session.error"),
+      type: "session.error",
+      data: {
+        errorType: "authentication",
+        statusCode: 401,
+        message: "Unauthorized",
+      },
+    });
+    await vi.waitFor(() => expect(runtime.activeSessionCount).toBe(0));
+    expect(authEvents.at(-1)).toMatchObject({
+      type: "error",
+      code: "auth_expired",
+      retryable: false,
+    });
+
+    const genericEvents: StreamEvent[] = [];
+    const genericSession = await runtime.start("actor-a", "How much cash?", (event) =>
+      genericEvents.push(event),
+    );
+    await vi.waitFor(() => expect(copilot.runs.has(genericSession)).toBe(true));
+    copilot.emit(genericSession, {
+      ...eventBase("session.error"),
+      type: "session.error",
+      data: {
+        errorType: "query",
+        message: "Internal error",
+      },
+    });
+    await vi.waitFor(() => expect(runtime.activeSessionCount).toBe(0));
+    expect(genericEvents.at(-1)).toMatchObject({
+      type: "error",
+      code: "session_interrupted",
+      retryable: true,
+    });
+    expect(JSON.stringify(genericEvents.at(-1))).not.toMatch(/without retaining/i);
+
+    await runtime.close();
+  });
 });

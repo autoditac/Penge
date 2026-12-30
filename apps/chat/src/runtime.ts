@@ -182,7 +182,64 @@ function requestedAllSources(args: unknown): boolean {
 }
 
 function publicErrorMessage(): string {
-  return "The chat session was interrupted without retaining its transcript.";
+  return "The chat session was interrupted. Reconnect to try again.";
+}
+
+function classifySessionError(
+  data: {
+    errorType?: string;
+    errorCode?: string;
+    statusCode?: number;
+  },
+  config: ChatConfig,
+): Extract<StreamEventInput, { type: "error" }> {
+  const errorType = data.errorType?.toLowerCase() ?? "";
+  const errorCode = data.errorCode?.toLowerCase() ?? "";
+  if (
+    errorType === "quota" ||
+    data.statusCode === 402 ||
+    errorCode === "quota_exceeded" ||
+    errorCode === "session_quota_exceeded" ||
+    errorCode === "billing_not_configured"
+  ) {
+    return {
+      type: "error",
+      code: "rate_limit",
+      message:
+        "The monthly AI usage quota has been reached. Try again after the quota resets or increase your plan limit.",
+      retryable: false,
+    };
+  }
+  if (errorType === "rate_limit" || data.statusCode === 429) {
+    return {
+      type: "error",
+      code: "rate_limit",
+      message: "Too many AI requests right now. Wait a moment and try again.",
+      retryable: true,
+    };
+  }
+  if (
+    errorType === "authentication" ||
+    errorType === "authorization" ||
+    data.statusCode === 401 ||
+    data.statusCode === 403
+  ) {
+    return {
+      type: "error",
+      code: "auth_expired",
+      message:
+        config.runtimeMode === "local"
+          ? "Local GitHub Copilot authentication is required. Sign in with `gh auth login` or set COPILOT_GITHUB_TOKEN."
+          : "GitHub authorization expired. Reconnect GitHub to continue.",
+      retryable: false,
+    };
+  }
+  return {
+    type: "error",
+    code: "session_interrupted",
+    message: publicErrorMessage(),
+    retryable: true,
+  };
 }
 
 // The SDK invokes the token provider over its runtime RPC boundary and rejects session
@@ -1164,17 +1221,7 @@ export class ChatRuntime {
         );
         break;
       case "session.error":
-        await this.finish(
-          session,
-          "error",
-          {
-            type: "error",
-            code: "session_interrupted",
-            message: publicErrorMessage(),
-            retryable: true,
-          },
-          false,
-        );
+        await this.finish(session, "error", classifySessionError(event.data, this.config), false);
         break;
       default:
         break;

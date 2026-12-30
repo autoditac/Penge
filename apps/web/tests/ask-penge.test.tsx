@@ -1157,7 +1157,10 @@ describe("AskPengePage", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Reconnect" })).toBeInTheDocument(),
     );
-    expect(screen.getByText(/no transcript was persisted/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/connection interrupted\. reconnect to try again\./i),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/no transcript was persisted/i)).not.toBeInTheDocument();
     expect(screen.getByText("Answer interrupted")).toBeInTheDocument();
     expect(screen.queryByText("Answer ready")).not.toBeInTheDocument();
   });

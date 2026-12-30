@@ -262,6 +262,8 @@ def test_host_nginx_routes_household_api_without_shadowing_spa(path: str, is_api
     api_block = location.group(2)
     assert "auth_request /oauth2/auth;" in api_block
     assert "proxy_pass http://$penge_api_upstream;" in api_block
+    assert "proxy_read_timeout 300s;" in api_block
+    assert "proxy_send_timeout 300s;" in api_block
     assert "add_header Vary Accept always;" in api_block
 
 

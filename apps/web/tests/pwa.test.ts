@@ -87,4 +87,12 @@ describe("PWA manifest, icons, service worker, and container nginx config", () =
     expect(nginx).toContain('add_header Cache-Control "no-cache" always;');
     expect(nginx).toContain("try_files $uri =404;");
   });
+
+  it("applies safe-area insets to the shared header and main shell bounds", async () => {
+    const shell = await readFile(new URL("../src/shell/AppShell.tsx", import.meta.url), "utf8");
+    expect(shell).toContain("env(safe-area-inset-left, 0px)");
+    expect(shell).toContain("env(safe-area-inset-right, 0px)");
+    expect(shell).toContain("env(safe-area-inset-top, 0px)");
+    expect(shell).toContain("env(safe-area-inset-bottom, 0px)");
+  });
 });

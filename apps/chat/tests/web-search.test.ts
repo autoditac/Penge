@@ -41,7 +41,7 @@ describe("public web URL guard", () => {
       "https://127.0.0.1/api",
       "https://192.168.1.10/status",
       "https://[::1]/status",
-      "https://nas.local/health",
+      "https://printer.local/health",
       "https://metadata.internal/latest",
       "https://user:pass@skat.dk/",
       "https://penge.example.test/api/net-worth",

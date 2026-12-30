@@ -6,6 +6,7 @@ import { getHouseholdTaxonomySummaryTool } from "./getHouseholdTaxonomySummary.j
 import { getHouseholdTransactionDetailTool } from "./getHouseholdTransactionDetail.js";
 import { getMerchantReferenceStatusTool } from "./getMerchantReferenceStatus.js";
 import { getSourceCoverageTool } from "./getSourceCoverage.js";
+import { listKnowledgeConceptsTool, readKnowledgeConceptTool } from "./knowledgeTools.js";
 import { queryCashflowTool } from "./queryCashflow.js";
 import { queryHouseholdReportTool } from "./queryHouseholdReport.js";
 import { queryInvestmentTransactionsTool } from "./queryInvestmentTransactions.js";
@@ -27,6 +28,7 @@ export interface PengeQueryRunner extends HouseholdTransactionQueryRunner {
 export interface PengeToolOptions {
   runner: PengeQueryRunner;
   vaultRoot: string;
+  knowledgeDir?: string | undefined;
   unrestrictedLocal?: boolean;
 }
 
@@ -54,6 +56,8 @@ export function createPengeTools(options: PengeToolOptions) {
     runScenarioTool(),
     answerPlanningQuestionTool(),
     searchDocumentsTool({ vaultRoot: options.vaultRoot }),
+    listKnowledgeConceptsTool({ knowledgeDir: options.knowledgeDir }),
+    readKnowledgeConceptTool({ knowledgeDir: options.knowledgeDir }),
     suggestImportMappingTool({ runner: options.runner }),
   ];
 }

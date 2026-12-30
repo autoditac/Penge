@@ -88,6 +88,9 @@ export function buildMcpServerConfig(
       PENGE_MCP_REDACT_TEXT: config.mcpRedactText ? "1" : "0",
       PENGE_DUCKDB_PATH: config.mcpDuckdbPath,
       PENGE_VAULT_ROOT: config.mcpVaultRoot,
+      ...(config.mcpKnowledgeDir !== undefined
+        ? { PENGE_KNOWLEDGE_DIR: config.mcpKnowledgeDir }
+        : {}),
       ...(config.mcpSimInputsDir !== undefined
         ? { PENGE_SIM_INPUTS_DIR: config.mcpSimInputsDir }
         : {}),

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { chmodSync, lstatSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, normalize } from "node:path";
@@ -20,14 +21,23 @@ import {
 import { bindTrustedIdentity } from "./identity.js";
 import { AnswerLanguageSchema } from "./language.js";
 import type { ChatRuntime, ChatStartOptions } from "./runtime.js";
+import type { ConversationDetail, ConversationSummary } from "./store.js";
 import type { StreamEvent } from "./stream.js";
 
 const AskRequestSchema = z
   .object({
     question: z.string().trim().min(1).max(8_000),
     language: AnswerLanguageSchema.optional(),
+    conversationId: z.string().uuid().optional(),
   })
   .strict();
+const RenameConversationSchema = z
+  .object({
+    title: z.string().trim().min(1).max(160),
+  })
+  .strict();
+const ConversationPathPattern =
+  /^\/v1\/conversations\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i;
 const StopRequestSchema = z.object({ sessionId: z.string().uuid() }).strict();
 const MAX_SSE_BUFFER_BYTES = 256 * 1024;
 const MAX_SSE_DRAIN_MS = 5_000;
@@ -64,6 +74,15 @@ interface ChatServerRuntime {
   isModelAvailable(actorId: string): boolean;
   ensureModelAvailable(actorId: string): Promise<boolean>;
   invalidateActor(actorId: string): Promise<void>;
+  getSessionConversationId?(actorId: string, sessionId: string): string | undefined;
+  listConversations?(actorId: string, limit?: number): Promise<ConversationSummary[]>;
+  getConversation?(actorId: string, conversationId: string): Promise<ConversationDetail | null>;
+  renameConversation?(
+    actorId: string,
+    conversationId: string,
+    title: string,
+  ): Promise<ConversationSummary | null>;
+  deleteConversation?(actorId: string, conversationId: string): Promise<boolean>;
 }
 
 interface OAuthFlow {
@@ -172,9 +191,22 @@ function isLoopbackOrigin(originHeader: string): boolean {
   }
 }
 
+function deriveLocalProxyActorId(headers: IncomingMessage["headers"]): string {
+  const raw = headers["x-penge-local-user"] ?? headers["x-auth-request-email"];
+  if (typeof raw !== "string" || raw.trim() === "" || raw.includes(",")) {
+    return "local-owner";
+  }
+  const normalized = raw.trim().toLowerCase();
+  const digest = createHash("sha256")
+    .update(`penge-local-user-v1\0${normalized}`)
+    .digest("hex")
+    .slice(0, 32);
+  return `local_${digest}`;
+}
+
 function authenticate(request: IncomingMessage, config: ChatConfig): string {
   if (config.runtimeMode === "local") {
-    return "local-owner";
+    return config.trustLocalProxyUser ? deriveLocalProxyActorId(request.headers) : "local-owner";
   }
   return bindTrustedIdentity(
     request.headers,
@@ -215,6 +247,9 @@ function assertMutationRequest(
 }
 
 function routeIdentifier(method: string | undefined, pathname: string): string {
+  if (ConversationPathPattern.test(pathname)) {
+    return `${method ?? "UNKNOWN"} /v1/conversations/:id`;
+  }
   const route = `${method ?? "UNKNOWN"} ${pathname}`;
   return new Set([
     "GET /health",
@@ -222,6 +257,7 @@ function routeIdentifier(method: string | undefined, pathname: string): string {
     "GET /oauth/github/start",
     "GET /oauth/github/callback",
     "DELETE /v1/auth/github",
+    "GET /v1/conversations",
     "POST /v1/chat",
     "POST /v1/chat/stop",
   ]).has(route)
@@ -332,8 +368,70 @@ export async function startChatServer(
       }
 
       const actorId = authenticate(request, config);
-      if (request.method === "POST" || request.method === "DELETE") {
-        assertMutationRequest(request, config, request.method === "POST");
+      if (request.method === "POST" || request.method === "DELETE" || request.method === "PATCH") {
+        assertMutationRequest(
+          request,
+          config,
+          request.method === "POST" || request.method === "PATCH",
+        );
+      }
+      if (request.method === "GET" && url.pathname === "/v1/conversations") {
+        const conversations =
+          dependencies.runtime.listConversations !== undefined
+            ? await dependencies.runtime.listConversations(actorId)
+            : [];
+        sendJson(response, 200, { conversations });
+        return;
+      }
+      const convMatch = ConversationPathPattern.exec(url.pathname);
+      if (convMatch !== null) {
+        const conversationId = convMatch[1]!;
+        if (request.method === "GET") {
+          const conversation =
+            dependencies.runtime.getConversation !== undefined
+              ? await dependencies.runtime.getConversation(actorId, conversationId)
+              : null;
+          if (conversation === null) {
+            sendJson(response, 404, {
+              code: "not_found",
+              message: "The requested chat conversation was not found.",
+            });
+            return;
+          }
+          sendJson(response, 200, { conversation });
+          return;
+        }
+        if (request.method === "PATCH") {
+          const body = RenameConversationSchema.parse(await readJson(request));
+          const updated =
+            dependencies.runtime.renameConversation !== undefined
+              ? await dependencies.runtime.renameConversation(actorId, conversationId, body.title)
+              : null;
+          if (updated === null) {
+            sendJson(response, 404, {
+              code: "not_found",
+              message: "The requested chat conversation was not found.",
+            });
+            return;
+          }
+          sendJson(response, 200, { conversation: updated });
+          return;
+        }
+        if (request.method === "DELETE") {
+          const deleted =
+            dependencies.runtime.deleteConversation !== undefined
+              ? await dependencies.runtime.deleteConversation(actorId, conversationId)
+              : false;
+          if (!deleted) {
+            sendJson(response, 404, {
+              code: "not_found",
+              message: "The requested chat conversation was not found.",
+            });
+            return;
+          }
+          sendJson(response, 200, { status: "deleted" });
+          return;
+        }
       }
       if (request.method === "GET" && url.pathname === "/v1/auth/status") {
         const github = await dependencies.oauth.status(actorId);
@@ -482,12 +580,18 @@ export async function startChatServer(
           clearDrainTimer();
           if (!response.writableFinished) disconnect();
         });
+        const startOptions: ChatStartOptions = {
+          ...(input.language !== undefined ? { language: input.language } : {}),
+          ...(input.conversationId !== undefined ? { conversationId: input.conversationId } : {}),
+        };
         connection.sessionId =
-          input.language === undefined
+          Object.keys(startOptions).length === 0
             ? await dependencies.runtime.start(actorId, input.question, sink)
-            : await dependencies.runtime.start(actorId, input.question, sink, {
-                language: input.language,
-              });
+            : await dependencies.runtime.start(actorId, input.question, sink, startOptions);
+        const resolvedConversationId = dependencies.runtime.getSessionConversationId?.(
+          actorId,
+          connection.sessionId,
+        );
         if (response.destroyed) {
           await dependencies.runtime.disconnect(actorId, connection.sessionId);
           return;
@@ -499,6 +603,9 @@ export async function startChatServer(
           "x-accel-buffering": "no",
           "x-content-type-options": "nosniff",
           "x-penge-chat-session-id": connection.sessionId,
+          ...(resolvedConversationId !== undefined
+            ? { "x-penge-chat-conversation-id": resolvedConversationId }
+            : {}),
         });
         response.flushHeaders();
         streaming = true;

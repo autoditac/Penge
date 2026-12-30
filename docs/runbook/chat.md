@@ -15,7 +15,7 @@ just mcp-test
 
 The first recipe builds, tests, and lints `@penge/chat-feasibility`.
 It proves the pinned SDK configuration shape, empty mode, streaming event
-schemas, local stdio MCP configuration for the 20 implemented model tools,
+schemas, local stdio MCP configuration for the 22 implemented model tools,
 ambient-tool denial, actor/token/storage ownership, sanitized child
 environments, and typed unavailable-model errors.
 It uses synthetic values and makes no external model call.
@@ -28,11 +28,11 @@ registry and a fake query runner, lists its read-only tools, and invokes
 `query_net_worth` with synthetic input.
 This does not test the production entrypoint or a Copilot session.
 
-The landed `adr-0075-v1` MCP server registers `_meta` plus 20 chat tools.
-The independent stdio `tools/list` test proves the exact 21-name set using
+The landed `adr-0076-v1` MCP server registers `_meta` plus 22 chat tools.
+The independent stdio `tools/list` test proves the exact 23-name set using
 the same tool factory as the production entrypoint, including output schemas.
-This proves registration, not permission to expose the 20 tools to a model.
-The synthetic SDK configuration includes all 20 tools, but production must
+This proves registration, not permission to expose the 22 tools to a model.
+The synthetic SDK configuration includes all 22 tools, but production must
 remain disabled: `search_household_transactions` and
 `get_household_transaction_detail` must not reach a live model until the
 owner accepts the proposed

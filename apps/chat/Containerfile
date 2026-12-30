@@ -61,7 +61,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 1000 node \
     && useradd --uid 1000 --gid node --create-home node \
-    && install -d -o node -g node -m 0750 /data/duckdb /data/vault
+    && install -d -o node -g node -m 0750 /data/duckdb /data/vault /data/knowledge
 
 WORKDIR /workspace
 
@@ -81,6 +81,7 @@ COPY --from=node-build --chown=node:node /workspace/apps/mcp/dist ./apps/mcp/dis
 COPY --from=node-build --chown=node:node /workspace/apps/chat/package.json ./apps/chat/package.json
 COPY --from=node-build --chown=node:node /workspace/apps/chat/node_modules ./apps/chat/node_modules
 COPY --from=node-build --chown=node:node /workspace/apps/chat/dist ./apps/chat/dist
+COPY --from=node-build --chown=node:node /workspace/apps/chat/skills ./apps/chat/skills
 
 USER node
 

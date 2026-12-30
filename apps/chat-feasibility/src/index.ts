@@ -12,8 +12,8 @@ import { z } from "zod/v3";
 
 export const hydraFusionModel = "hydrafusion" as const;
 export const pengeMcpServerName = "penge" as const;
-export const implementedChatToolContractVersion = "adr-0075-v1" as const;
-export const plannedChatToolContractVersion = "adr-0075-v1" as const;
+export const implementedChatToolContractVersion = "adr-0076-v1" as const;
+export const plannedChatToolContractVersion = "adr-0076-v1" as const;
 export const implementedPengeMcpChatTools = [
   "query_net_worth",
   "query_cashflow",
@@ -25,6 +25,8 @@ export const implementedPengeMcpChatTools = [
   "run_scenario",
   "answer_planning_question",
   "search_documents",
+  "list_knowledge_concepts",
+  "read_knowledge_concept",
   "suggest_import_mapping",
   "compute_tax_year",
   "get_source_coverage",

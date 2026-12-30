@@ -12,8 +12,15 @@ export const COPILOT_WEB_TOOLS = ["web_fetch", "web_search"] as const;
 export type CopilotWebToolName = (typeof COPILOT_WEB_TOOLS)[number];
 
 /**
+ * Isolated built-in Copilot SDK tools used in local mode to invoke domain
+ * skills (`skill`) and the isolated web-only subagent (`task`).
+ */
+export const COPILOT_LOCAL_AGENT_TOOLS = ["skill", "task"] as const;
+export type CopilotLocalAgentToolName = (typeof COPILOT_LOCAL_AGENT_TOOLS)[number];
+
+/**
  * Built-in Copilot SDK tools that remain explicitly excluded even when web
- * lookup is enabled in local mode.
+ * lookup and domain skills are enabled in local mode.
  */
 export const COPILOT_BLOCKED_BUILTIN_TOOLS = [
   "bash",
@@ -25,8 +32,6 @@ export const COPILOT_BLOCKED_BUILTIN_TOOLS = [
   "create",
   "edit",
   "view",
-  "skill",
-  "task",
   "read_agent",
   "list_agents",
   "write_agent",
@@ -36,6 +41,13 @@ export const COPILOT_BLOCKED_BUILTIN_TOOLS = [
   "send_inbox",
   "context_board",
 ] as const;
+
+export function isAllowedLocalBuiltInTool(toolName: string, webSearchEnabled: boolean): boolean {
+  if (COPILOT_LOCAL_AGENT_TOOLS.some((allowed) => allowed === toolName)) {
+    return true;
+  }
+  return webSearchEnabled && isAllowedCopilotWebTool(toolName);
+}
 
 const INTERNAL_SUFFIXES = [
   ".local",

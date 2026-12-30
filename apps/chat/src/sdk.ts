@@ -10,6 +10,7 @@ import {
 } from "@github/copilot-sdk";
 import { z } from "zod/v3";
 
+import { TAX_LAW_RESEARCHER_AGENT } from "./agents.js";
 import {
   AUTO_MODEL,
   HYDRAFUSION_MODEL,
@@ -23,24 +24,27 @@ import {
   HydraFusionUnavailableError,
   UpstreamResponseError,
 } from "./errors.js";
+import { buildSessionHooks } from "./hooks.js";
 import { answerLanguageInstruction, type AnswerLanguage } from "./language.js";
 import { BoundedMemorySessionFs } from "./memorySessionFs.js";
 import { buildMcpServerConfig } from "./mcp.js";
 import {
   COPILOT_BLOCKED_BUILTIN_TOOLS,
+  COPILOT_LOCAL_AGENT_TOOLS,
   COPILOT_WEB_TOOLS,
   isAllowedPublicWebUrl,
 } from "./webGuard.js";
 
 const LOCAL_FINANCIAL_SYSTEM_MESSAGE = [
   "You are Penge's deterministic financial analyst for a DK/DE household.",
-  "Ground every balance, holding, return, cashflow, allocation, pension, scenario, tax, and transaction figure strictly in Penge MCP tool outputs (including query_net_worth, query_positions, query_returns, query_investment_transactions, query_pfa_policy, query_cashflow, query_household_report, search_household_transactions, search_documents, and get_source_coverage); never invent, extrapolate, or guess numbers.",
+  "Follow this workflow: (1) check household context via list_knowledge_concepts / read_knowledge_concept (OKF) and data coverage via get_source_coverage; (2) ground every balance, holding, return, cashflow, allocation, pension, scenario, tax, and transaction figure strictly in Penge MCP tool outputs (query_net_worth, query_positions, query_returns, query_investment_transactions, query_pfa_policy, query_cashflow, query_household_report, search_household_transactions, search_documents); never invent, extrapolate, or guess numbers.",
+  "Keep liquid adult net worth, emergency reserve floor, child accounts, locked pre-tax pensions (PFA, Beamtenpension, Folkepension, DRV), and illiquid real estate strictly separated; never count internal account transfers as income.",
   "Always present both EUR and DKK side-by-side when reporting monetary figures, because EUR and DKK are first-class parallel currencies in Penge.",
-  "Call get_source_coverage first when answering household-wide questions, and state any partial or stale source coverage explicitly.",
+  "Lead with a concise executive answer, use clean Markdown tables for breakdowns, and explicitly state data as_of dates, partial/stale coverage, and key assumptions.",
 ].join(" ");
 
 const LOCAL_WEB_SEARCH_INSTRUCTION = [
-  "You may also use web_search or web_fetch solely to verify general public financial, tax, ETF, or pension rules (such as DK Aktiesparekonto ceilings, SKAT ABIS lists, DE Vorabpauschale base rates, or fund TERs).",
+  "For public financial, tax, ETF, or pension rules (such as DK Aktiesparekonto ceilings, SKAT aktieindkomst brackets, ABIS list status, DE Vorabpauschale base rates, or fund TERs), prefer delegating abstract queries to the isolated tax-law-researcher subagent (which has zero access to private Penge data) or use web_search / web_fetch with strictly abstract queries.",
   "Never include personal names, account numbers, IBANs, CPR numbers, balances, salaries, or transaction descriptions in any web search query or fetched URL.",
   "Always distinguish Penge MCP household facts from public web facts, and cite the source URL and date for any external web information.",
 ].join(" ");
@@ -147,6 +151,9 @@ export function buildSessionConfig(
   }
   const isLocal = config.runtimeMode === "local";
   const webSearchEnabled = isLocal && config.enableWebSearch;
+  if (isLocal) {
+    availableTools.addBuiltIn(COPILOT_LOCAL_AGENT_TOOLS);
+  }
   if (webSearchEnabled) {
     availableTools.addBuiltIn(COPILOT_WEB_TOOLS);
   }
@@ -166,8 +173,12 @@ export function buildSessionConfig(
     ...(webSearchEnabled ? [LOCAL_WEB_SEARCH_INSTRUCTION] : []),
     ...(languageInstruction !== undefined ? [languageInstruction] : []),
   ];
-  const excludedTools = webSearchEnabled
-    ? new ToolSet().addBuiltIn(COPILOT_BLOCKED_BUILTIN_TOOLS).addCustom("*")
+  const excludedTools = isLocal
+    ? webSearchEnabled
+      ? new ToolSet().addBuiltIn(COPILOT_BLOCKED_BUILTIN_TOOLS).addCustom("*")
+      : new ToolSet()
+          .addBuiltIn([...COPILOT_BLOCKED_BUILTIN_TOOLS, ...COPILOT_WEB_TOOLS])
+          .addCustom("*")
     : new ToolSet().addBuiltIn("*").addCustom("*");
   return {
     sessionId,
@@ -184,6 +195,11 @@ export function buildSessionConfig(
     requestExtensions: false,
     mcpOAuthTokenStorage: "in-memory",
     ...(tokenProvider !== undefined ? { gitHubTokenProvider: tokenProvider } : {}),
+    ...(isLocal ? { hooks: buildSessionHooks(config) } : {}),
+    ...(isLocal && config.skillsDirectory !== undefined
+      ? { skillDirectories: [config.skillsDirectory] }
+      : {}),
+    ...(webSearchEnabled ? { customAgents: [TAX_LAW_RESEARCHER_AGENT] } : {}),
     ...(systemMessageParts.length > 0
       ? {
           systemMessage: {

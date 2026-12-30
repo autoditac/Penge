@@ -1,18 +1,32 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
+import Divider from "@mui/material/Divider";
+import Drawer from "@mui/material/Drawer";
+import IconButton from "@mui/material/IconButton";
 import Link from "@mui/material/Link";
+import List from "@mui/material/List";
+import ListItem from "@mui/material/ListItem";
+import ListItemButton from "@mui/material/ListItemButton";
+import ListItemText from "@mui/material/ListItemText";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { useTranslation } from "react-i18next";
 
 import { LineIcon } from "../components/LineIcon";
 import { currentLanguage, i18n } from "../i18n";
+import { displayIsoDate } from "../i18n/format";
 import { Composer, isKeyboardFocus } from "./Composer";
 import { AssistantTurn, UserMessage, turnStatusAnnouncement } from "./TurnView";
-import type { AskStreamEvent, AskTransport, AskTransportSession } from "./contract";
+import type {
+  AskConversationDetail,
+  AskConversationSummary,
+  AskStreamEvent,
+  AskTransport,
+  AskTransportSession,
+} from "./contract";
 import { createAskStreamValidator } from "./contract";
-import { createTurn, turnsReducer } from "./turns";
+import { createTurn, turnsFromConversationMessages, turnsReducer } from "./turns";
 
 type AuthState = "linked" | "not-linked" | "expired" | "not-configured";
 type AuthMode = "oauth" | "local";
@@ -42,6 +56,9 @@ type AskPengePageProps = {
   readonly retryLabel?: string;
   readonly onAuthExpired?: () => void;
   readonly onModelUnavailable?: () => void;
+  readonly onListConversations?: () => Promise<readonly AskConversationSummary[]>;
+  readonly onLoadConversation?: (conversationId: string) => Promise<AskConversationDetail>;
+  readonly onDeleteConversation?: (conversationId: string) => Promise<void>;
 };
 
 const ANSWER_BUFFER_MS = 120;
@@ -148,13 +165,22 @@ export function AskPengePage({
   retryLabel,
   onAuthExpired,
   onModelUnavailable,
+  onListConversations,
+  onLoadConversation,
+  onDeleteConversation,
 }: AskPengePageProps): React.JSX.Element {
   const { t } = useTranslation(["ask", "common"]);
   const [turns, dispatch] = useReducer(turnsReducer, []);
   const [announcement, setAnnouncement] = useState<{ id: number; text: string } | null>(null);
   const [draft, setDraft] = useState<string>("");
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [conversations, setConversations] = useState<readonly AskConversationSummary[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
   const sessionRef = useRef<AskTransportSession | null>(null);
   const unsubscribeRef = useRef<(() => void) | null>(null);
+  const unsubscribeConvRef = useRef<(() => void) | null>(null);
   const attemptRef = useRef<number>(0);
   const turnIdRef = useRef<number>(0);
   const activeTurnIdRef = useRef<number | null>(null);
@@ -210,6 +236,7 @@ export function AskPengePage({
     return () => {
       sessionRef.current?.close();
       unsubscribeRef.current?.();
+      unsubscribeConvRef.current?.();
       discardBufferedAnswer();
     };
   }, []);
@@ -317,13 +344,23 @@ export function AskPengePage({
     if (unsubscribeRef.current !== null) {
       unsubscribeRef.current();
     }
+    if (unsubscribeConvRef.current !== null) {
+      unsubscribeConvRef.current();
+      unsubscribeConvRef.current = null;
+    }
 
     attemptRef.current += 1;
     const normalizedQuestion = question.trim();
     const nextSession = transport.start({
       question: normalizedQuestion,
       language: currentLanguage(),
+      ...(activeConversationId !== null ? { conversationId: activeConversationId } : {}),
     });
+    if (nextSession.onConversationId !== undefined) {
+      unsubscribeConvRef.current = nextSession.onConversationId((conversationId) => {
+        setActiveConversationId(conversationId);
+      });
+    }
     const turnId = ++turnIdRef.current;
     const validateEvent = createAskStreamValidator();
     let protocolFailed = false;
@@ -442,10 +479,77 @@ export function AskPengePage({
     // Invalidates a pending stop failure so it cannot resurface on the cleared transcript.
     attemptRef.current += 1;
     activeTurnIdRef.current = null;
+    setActiveConversationId(null);
     discardBufferedAnswer();
     setAnnouncement(null);
     dispatch({ type: "reset" });
     composerRef.current?.focus();
+  };
+
+  const openHistory = (): void => {
+    setHistoryOpen(true);
+    if (onListConversations === undefined) {
+      return;
+    }
+    setHistoryLoading(true);
+    setHistoryError(null);
+    void onListConversations().then(
+      (list) => {
+        setConversations(list);
+        setHistoryLoading(false);
+      },
+      () => {
+        setHistoryError(t("history.loadFailed"));
+        setHistoryLoading(false);
+      },
+    );
+  };
+
+  const selectConversation = (conversationId: string): void => {
+    if (onLoadConversation === undefined) {
+      return;
+    }
+    if (sessionRef.current !== null) {
+      void stopSession();
+    }
+    setHistoryLoading(true);
+    setHistoryError(null);
+    void onLoadConversation(conversationId).then(
+      (detail) => {
+        const hydrated = turnsFromConversationMessages(detail.messages);
+        turnIdRef.current = hydrated.length;
+        activeTurnIdRef.current = null;
+        setActiveConversationId(detail.id);
+        discardBufferedAnswer();
+        setAnnouncement(null);
+        dispatch({ type: "hydrate", turns: hydrated });
+        setHistoryLoading(false);
+        setHistoryOpen(false);
+      },
+      () => {
+        setHistoryError(t("history.loadFailed"));
+        setHistoryLoading(false);
+      },
+    );
+  };
+
+  const deleteSavedConversation = (conversationId: string): void => {
+    if (onDeleteConversation === undefined) {
+      return;
+    }
+    setHistoryError(null);
+    void onDeleteConversation(conversationId).then(
+      () => {
+        setConversations((prev) => prev.filter((item) => item.id !== conversationId));
+        if (activeConversationId === conversationId) {
+          setActiveConversationId(null);
+          dispatch({ type: "reset" });
+        }
+      },
+      () => {
+        setHistoryError(t("history.deleteFailed"));
+      },
+    );
   };
 
   const notice = chatNotice({
@@ -488,6 +592,11 @@ export function AskPengePage({
           <Typography component="h1" sx={visuallyHidden}>
             {t("page.title")}
           </Typography>
+        ) : null}
+        {onListConversations && canAsk ? (
+          <Button variant="text" color="inherit" size="small" onClick={openHistory} sx={textAction}>
+            {t("page.history")}
+          </Button>
         ) : null}
         {turns.length > 0 ? (
           <Button
@@ -666,6 +775,76 @@ export function AskPengePage({
           }
         />
       </Box>
+
+      <Drawer
+        anchor="right"
+        open={historyOpen}
+        onClose={() => setHistoryOpen(false)}
+        slotProps={{ paper: { sx: { width: { xs: "100%", sm: 360 }, p: 2, gap: 1.5 } } }}
+      >
+        <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <Typography variant="h6" component="h2">
+            {t("history.title")}
+          </Typography>
+          <IconButton
+            size="small"
+            aria-label={t("history.close")}
+            onClick={() => setHistoryOpen(false)}
+          >
+            <LineIcon name="close" />
+          </IconButton>
+        </Box>
+        <Divider />
+        {historyLoading ? (
+          <Typography variant="body2" color="text.secondary" sx={{ py: 2 }}>
+            {t("history.loading")}
+          </Typography>
+        ) : historyError !== null ? (
+          <Typography variant="body2" color="error" sx={{ py: 2 }}>
+            {historyError}
+          </Typography>
+        ) : conversations.length === 0 ? (
+          <Typography variant="body2" color="text.secondary" sx={{ py: 2 }}>
+            {t("history.empty")}
+          </Typography>
+        ) : (
+          <List disablePadding aria-label={t("history.title")}>
+            {conversations.map((item) => (
+              <ListItem
+                key={item.id}
+                disablePadding
+                secondaryAction={
+                  onDeleteConversation ? (
+                    <IconButton
+                      edge="end"
+                      size="small"
+                      aria-label={t("history.deleteAction", { title: item.title })}
+                      onClick={() => deleteSavedConversation(item.id)}
+                    >
+                      <LineIcon name="close" fontSize="inherit" />
+                    </IconButton>
+                  ) : null
+                }
+              >
+                <ListItemButton
+                  selected={item.id === activeConversationId}
+                  onClick={() => selectConversation(item.id)}
+                  sx={{ pr: 5 }}
+                >
+                  <ListItemText
+                    primary={item.title}
+                    secondary={`${displayIsoDate(item.updatedAt.slice(0, 10))} · ${t("history.messages", { count: item.messageCount })}`}
+                    slotProps={{
+                      primary: { noWrap: true, variant: "body2", sx: { fontWeight: 500 } },
+                      secondary: { variant: "caption" },
+                    }}
+                  />
+                </ListItemButton>
+              </ListItem>
+            ))}
+          </List>
+        )}
+      </Drawer>
     </Box>
   );
 }

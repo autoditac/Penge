@@ -4518,10 +4518,14 @@ MitID session on <code>https://www.nordnet.dk</code> (see
 </code></pre></div>
 <ol>
 <li>Sign in to <code>https://www.nordnet.dk</code> via MitID, open the browser DevTools
-   console, and paste the snippet. It fetches only read-only <code>/api/2/...</code>
-   endpoints (<code>accounts</code>, <code>positions</code>, <code>ledgers</code>, <code>transactions</code>) using the
-   active same-origin session, strips CPR/owner/session metadata in-browser,
-   and downloads <code>nordnet-bundle-&lt;YYYY-MM-DD&gt;.json</code>.</li>
+   console on <code>/oversigt</code>, and paste the snippet. It sends the required
+   <code>client-id: NEXT</code> and <code>ntag</code> headers to read-only <code>/api/2/...</code> endpoints
+   (<code>accounts</code>, <code>positions</code>, <code>ledgers</code>, and <code>/info</code> fallback for <code>OPS</code> savings
+   accounts), fetches transactions from
+   <code>api.prod.nntech.io/transaction/transaction-and-notes/v2/transactions/page</code>
+   via a short-lived in-memory JWT from <code>/nnxapi/authorization/v1/tokens</code>,
+   strips CPR/owner/session/token metadata in-browser, and downloads
+   <code>nordnet-bundle-&lt;YYYY-MM-DD&gt;.json</code>.</li>
 <li>Upload the JSON file in Penge <strong>Imports</strong> (auto-detected as
    <code>nordnet_bundle</code>) or load it via the CLI:</li>
 </ol>

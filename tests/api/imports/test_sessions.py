@@ -759,6 +759,91 @@ def test_pfa_summary_edits_must_still_reconcile(client: TestClient, tmp_path: Pa
     assert client.post(f"/imports/{body['id']}/commit").status_code == 409
 
 
+def test_mit_pfa_json_bundle_stages_and_commits_all_sections(
+    client: TestClient, engine: Engine, tmp_path: Path
+) -> None:
+    bundle_path = tmp_path / "mit-pfa-bundle-2026-12-30.json"
+    bundle_path.write_text(
+        json.dumps(
+            {
+                "schema": "penge.mit-pfa-bundle.v1",
+                "policy_number": "12345678",
+                "as_of": "2026-12-30",
+                "period_from": "2026-01-01",
+                "products_total_dkk": "1152.00",
+                "products": [
+                    {"scheme_kind": "ratepension", "balance_dkk": "800.00"},
+                    {"scheme_kind": "livrente", "balance_dkk": "352.00"},
+                ],
+                "policy_summary": {
+                    "opening_balance_dkk": "900.00",
+                    "closing_balance_dkk": "1152.00",
+                    "contributions_dkk": "200.00",
+                    "labour_market_contribution_dkk": "-16.00",
+                    "insurance_dkk": "-12.00",
+                    "administration_dkk": "-5.00",
+                    "other_dkk": "0.00",
+                    "return_dkk": "85.00",
+                    "settled_pal_skat_dkk": "-11.25",
+                    "aaok_dkk": "3450.00",
+                    "aaop_pct": "0.4200",
+                },
+                "historical_balances": [
+                    {"as_of": "2025-12-31", "total_dkk": "900.00"},
+                ],
+                "contributions": [
+                    {
+                        "payment_date": "2026-01-31",
+                        "period_from": "2026-01-01",
+                        "period_to": "2026-01-31",
+                        "amount_dkk": "100.00",
+                        "source": "employer",
+                    },
+                ],
+                "payout_projections": [
+                    {
+                        "year": 2046,
+                        "age": 70,
+                        "ratepension_pre_tax_dkk": "120000.00",
+                        "livrente_pre_tax_dkk": "180000.00",
+                        "aldersopsparing_pre_tax_dkk": "0.00",
+                        "public_pension_pre_tax_dkk": "95000.00",
+                        "after_tax_total_dkk": "260000.00",
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    created = upload(client, bundle_path, entity_name="Owner P")
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert body["source"] == "pfa"
+    assert [row["kind"] for row in body["rows"]] == [
+        "product",
+        "product",
+        "policy_summary",
+        "pfa_historical_balance",
+        "pfa_contribution",
+        "pfa_payout_projection",
+    ]
+
+    committed = client.post(f"/imports/{body['id']}/commit")
+    assert committed.status_code == 200, committed.text
+    counts = committed.json()["counts"]
+    assert counts["holding_snapshots"] == 2
+    assert counts["pfa_summaries"] == 1
+    assert counts["pfa_observations"] == 3
+
+    with engine.connect() as conn:
+        assert conn.scalar(text("SELECT count(*) FROM holding_snapshot")) == 2
+        assert conn.scalar(text("SELECT count(*) FROM pfa_policy_summary")) == 1
+        assert conn.scalar(text("SELECT count(*) FROM pfa_policy_balance_observation")) == 1
+        assert conn.scalar(text("SELECT count(*) FROM pfa_policy_contribution")) == 1
+        assert conn.scalar(text("SELECT count(*) FROM pfa_payout_projection")) == 1
+
+
 def test_growney_commit_requires_entity_name(client: TestClient) -> None:
     created = upload(client, GROWNEY_PDF)
     assert created.status_code == 201

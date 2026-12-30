@@ -77,9 +77,10 @@ just migrate-up             # idempotent; no-op if already at head
 ## 2. Drop statements into the vault inbox — 10 min
 
 Collect every statement issued for the closed month — Nordnet
-transaction CSVs, PFA Pensionsoversigt (annual), Growney/Sutor
-Depotauszug (quarterly), GLS/Ev.Bank/Lunar PDF Kontoauszüge, payroll
-slips — and drop them into:
+transaction CSVs, PFA Pensionsoversigt (annual) or Mit PFA JSON bundle
+(see [PFA connector](../connectors/pfa.md#mit-pfa-json-bundle-pengemit-pfa-bundlev1)),
+Growney/Sutor Depotauszug (quarterly), GLS/Ev.Bank/Lunar PDF Kontoauszüge,
+payroll slips — and drop them into:
 
 ```text
 ~/Nextcloud/Finance/inbox/

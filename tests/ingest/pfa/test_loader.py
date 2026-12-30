@@ -9,6 +9,7 @@ runs without a database remain green.
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 from collections.abc import Iterator, Sequence
@@ -424,3 +425,103 @@ def test_portal_product_rejects_ambiguous_annual_sub_policies(engine: Engine) ->
             )
             == 2
         )
+
+
+def test_mit_pfa_json_bundle_loads_and_reimports_idempotently(
+    engine: Engine, tmp_path: Path
+) -> None:
+    bundle_path = tmp_path / "mit-pfa-bundle-2026-12-30.json"
+    bundle_path.write_text(
+        json.dumps(
+            {
+                "schema": "penge.mit-pfa-bundle.v1",
+                "policy_number": "12345678",
+                "as_of": "2026-12-30",
+                "period_from": "2026-01-01",
+                "products_total_dkk": "1152.00",
+                "products": [
+                    {"scheme_kind": "ratepension", "balance_dkk": "800.00"},
+                    {"scheme_kind": "livrente", "balance_dkk": "352.00"},
+                ],
+                "policy_summary": {
+                    "opening_balance_dkk": "900.00",
+                    "closing_balance_dkk": "1152.00",
+                    "contributions_dkk": "200.00",
+                    "labour_market_contribution_dkk": "-16.00",
+                    "insurance_dkk": "-12.00",
+                    "administration_dkk": "-5.00",
+                    "other_dkk": "0.00",
+                    "return_dkk": "85.00",
+                    "unsettled_pal_skat_dkk": "-13.00",
+                    "pending_rebate_dkk": "4.50",
+                    "settled_pal_skat_dkk": "-11.25",
+                    "aaok_dkk": "3450.00",
+                    "aaop_pct": "0.4200",
+                },
+                "historical_balances": [
+                    {
+                        "as_of": "2025-12-31",
+                        "total_dkk": "900.00",
+                        "fleksibel_dkk": "870.00",
+                        "kundekapital_dkk": "30.00",
+                        "return_ytd_dkk": "60.00",
+                    },
+                    {
+                        "as_of": "2026-06-30",
+                        "total_dkk": "1040.50",
+                        "fleksibel_dkk": "1008.50",
+                        "kundekapital_dkk": "32.00",
+                        "return_ytd_dkk": "45.25",
+                    },
+                ],
+                "contributions": [
+                    {
+                        "payment_date": "2026-01-31",
+                        "period_from": "2026-01-01",
+                        "period_to": "2026-01-31",
+                        "amount_dkk": "100.00",
+                        "source": "employer",
+                    },
+                    {
+                        "payment_date": "2026-02-28",
+                        "period_from": "2026-02-01",
+                        "period_to": "2026-02-28",
+                        "amount_dkk": "100.00",
+                        "source": "employer",
+                    },
+                ],
+                "payout_projections": [
+                    {
+                        "year": 2046,
+                        "age": 70,
+                        "ratepension_pre_tax_dkk": "120000.00",
+                        "livrente_pre_tax_dkk": "180000.00",
+                        "aldersopsparing_pre_tax_dkk": "0.00",
+                        "public_pension_pre_tax_dkk": "95000.00",
+                        "after_tax_total_dkk": "260000.00",
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    for _ in range(2):
+        result = load_files(engine, pdf_paths=[bundle_path], entity_name="Test Person")
+        assert result.holding_snapshots == 2
+        assert result.policy_summaries == 1
+        assert result.policy_balance_observations == 2
+        assert result.policy_contributions == 2
+        assert result.payout_projections == 1
+        assert result.observations_total() == 5
+
+    with engine.connect() as conn:
+        assert conn.scalar(text("SELECT count(*) FROM holding_snapshot")) == 2
+        assert conn.scalar(text("SELECT sum(market_value) FROM holding_snapshot")) == Decimal(
+            "1152.00"
+        )
+        assert conn.scalar(text("SELECT count(*) FROM pfa_policy_summary")) == 1
+        assert conn.scalar(text("SELECT aaok_dkk FROM pfa_policy_summary")) == Decimal("3450.00")
+        assert conn.scalar(text("SELECT count(*) FROM pfa_policy_balance_observation")) == 2
+        assert conn.scalar(text("SELECT count(*) FROM pfa_policy_contribution")) == 2
+        assert conn.scalar(text("SELECT count(*) FROM pfa_payout_projection")) == 1

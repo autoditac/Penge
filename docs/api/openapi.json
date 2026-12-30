@@ -1446,6 +1446,11 @@
             "title": "Instruments",
             "type": "integer"
           },
+          "pfa_observations": {
+            "default": 0,
+            "title": "Pfa Observations",
+            "type": "integer"
+          },
           "pfa_summaries": {
             "title": "Pfa Summaries",
             "type": "integer"

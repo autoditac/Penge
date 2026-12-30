@@ -65,6 +65,17 @@ export function rowSummary(row: Pick<ImportRow, "kind" | "payload" | "issues">):
       balance: formatExactDecimal(row.payload["closing_balance_dkk"]),
     });
   }
+  if (row.kind === "pfa_historical_balance" && typeof row.payload["total_dkk"] === "string") {
+    return `${String(row.payload["as_of"] ?? "")} · ${formatExactDecimal(row.payload["total_dkk"])} DKK`;
+  }
+  if (row.kind === "pfa_contribution" && typeof row.payload["amount_dkk"] === "string") {
+    return `${String(row.payload["payment_date"] ?? "")} · ${formatExactDecimal(row.payload["amount_dkk"])} DKK`;
+  }
+  if (row.kind === "pfa_payout_projection" && row.payload["year"] !== undefined) {
+    const rate = formatExactDecimal(String(row.payload["ratepension_pre_tax_dkk"] ?? "0"));
+    const liv = formatExactDecimal(String(row.payload["livrente_pre_tax_dkk"] ?? "0"));
+    return `${String(row.payload["year"])} · Ratepension ${rate} DKK · Livrente ${liv} DKK`;
+  }
   if (row.kind === "holding" && typeof row.payload["market_value_dkk"] === "string") {
     const { name, quantity, market_value_dkk: marketValue } = row.payload;
     return i18n.t("imports:rows.holding", {

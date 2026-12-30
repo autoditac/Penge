@@ -139,6 +139,7 @@ class CommitCountsOut(_Frozen):
     transactions: int
     holding_snapshots: int
     pfa_summaries: int
+    pfa_observations: int = 0
 
 
 class CommitResponse(_Frozen):

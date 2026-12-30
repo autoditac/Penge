@@ -103,6 +103,24 @@ def test_detects_manual_balances_json(tmp_path: Path) -> None:
     assert detect_source(path) == SOURCE_MANUAL_BALANCES
 
 
+def test_detects_mit_pfa_json_bundle(tmp_path: Path) -> None:
+    path = tmp_path / "mit-pfa-bundle-2026-12-30.json"
+    path.write_text(
+        json.dumps(
+            {
+                "schema": "penge.mit-pfa-bundle.v1",
+                "policy_number": "12345678",
+                "as_of": "2026-12-30",
+                "products": [
+                    {"scheme_kind": "ratepension", "balance_dkk": "800.00"},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert detect_source(path) == SOURCE_PFA
+
+
 def test_unknown_text_file_detects_nothing(tmp_path: Path) -> None:
     path = tmp_path / "notes.txt"
     path.write_text("just some notes, not a statement", encoding="utf-8")

@@ -884,6 +884,7 @@ export const commitCountsSchema = z.object({
   entities: z.number().int(),
   holding_snapshots: z.number().int(),
   instruments: z.number().int(),
+  pfa_observations: z.number().int().default(0),
   pfa_summaries: z.number().int().default(0),
   transactions: z.number().int(),
 });

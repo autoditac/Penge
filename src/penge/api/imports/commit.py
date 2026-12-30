@@ -48,6 +48,7 @@ class CommitCounts:
     transactions: int
     holding_snapshots: int
     pfa_summaries: int = 0
+    pfa_observations: int = 0
 
 
 def _report_writes(
@@ -62,6 +63,7 @@ def _report_writes(
             + counts.transactions
             + counts.holding_snapshots
             + counts.pfa_summaries
+            + counts.pfa_observations
         )
 
 
@@ -247,6 +249,15 @@ def _commit_pfa(
             "schemes": [r.payload for r in rows if r.kind == staging.ROW_KIND_SCHEME],
             "products": [r.payload for r in rows if r.kind == staging.ROW_KIND_PRODUCT],
             "policy_summary": summaries[0] if summaries else None,
+            "historical_balances": [
+                r.payload for r in rows if r.kind == staging.ROW_KIND_PFA_HISTORICAL_BALANCE
+            ],
+            "policy_contributions": [
+                r.payload for r in rows if r.kind == staging.ROW_KIND_PFA_CONTRIBUTION
+            ],
+            "payout_projections": [
+                r.payload for r in rows if r.kind == staging.ROW_KIND_PFA_PAYOUT_PROJECTION
+            ],
         }
     )
     result = load_records(
@@ -262,6 +273,7 @@ def _commit_pfa(
         transactions=result.transactions,
         holding_snapshots=result.holding_snapshots,
         pfa_summaries=result.policy_summaries,
+        pfa_observations=result.observations_total(),
     )
     _report_writes(counts, on_write)
     return counts

@@ -10,6 +10,7 @@ const counts = {
   transactions: 2,
   holding_snapshots: 0,
   pfa_summaries: 0,
+  pfa_observations: 0,
 };
 
 describe("wizardReducer", () => {

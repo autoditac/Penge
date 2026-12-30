@@ -1,13 +1,15 @@
-"""CLI entry point for the PFA pension loader.
+"""CLI entry point for the PFA pension loader and Mit PFA export snippet.
 
 Usage::
 
     penge-pfa --entity-name "Example Owner" path/to/pensionsoversigt.pdf
+    penge-pfa --entity-name "Example Owner" path/to/mit-pfa-bundle-2026-12-30.json
+    penge-pfa --print-export-snippet --year 2026
 
-Multiple PDFs can be passed; they are loaded in the order given
-inside a single DB transaction. The CLI reads ``DATABASE_URL``
-(or the assembled ``POSTGRES_*`` set) the same way as the other
-``penge-*`` ingest commands.
+Multiple PDFs and/or Mit PFA JSON bundles can be passed; they are loaded
+in the order given inside a single DB transaction. The CLI reads
+``DATABASE_URL`` (or the assembled ``POSTGRES_*`` set) the same way as
+the other ``penge-*`` ingest commands.
 """
 
 from __future__ import annotations
@@ -19,6 +21,7 @@ import sys
 
 from sqlalchemy import create_engine
 
+from penge.ingest.pfa.exporter import render_browser_export_snippet
 from penge.ingest.pfa.loader import load_files
 from penge.ops.sentry import init_sentry
 
@@ -40,17 +43,17 @@ def _database_url() -> str:
 def _build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="penge-pfa",
-        description="Load PFA annual or Mit PFA portal PDFs into Postgres.",
+        description="Load PFA PDFs or Mit PFA JSON bundles into Postgres, "
+        "or print the read-only Mit PFA browser export snippet.",
     )
     p.add_argument(
         "pdf",
-        nargs="+",
-        metavar="PDF",
-        help="Pensionsoversigt, Opsparingsoversigt or Opsparingsregnskab PDF (one or more).",
+        nargs="*",
+        metavar="FILE",
+        help="Pensionsoversigt/portal PDF or Mit PFA JSON bundle (one or more).",
     )
     p.add_argument(
         "--entity-name",
-        required=True,
         metavar="NAME",
         help="Local entity (person) name to attach the PFA accounts to.",
     )
@@ -60,12 +63,33 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Disable the OCR fallback (raise instead of falling back when a "
         "PDF has no embedded text).",
     )
+    p.add_argument(
+        "--print-export-snippet",
+        action="store_true",
+        help="Print the read-only DevTools console snippet for https://mit.pfa.dk "
+        "and exit without touching the database.",
+    )
+    p.add_argument(
+        "--year",
+        type=int,
+        default=None,
+        help="Target calendar year for --print-export-snippet (defaults to current year).",
+    )
     p.add_argument("-v", "--verbose", action="store_true")
     return p
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = _build_parser().parse_args(argv)
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    if args.print_export_snippet:
+        sys.stdout.write(render_browser_export_snippet(year=args.year) + "\n")
+        return 0
+    if not args.pdf:
+        parser.error("at least one FILE is required unless --print-export-snippet is given")
+    if not args.entity_name:
+        parser.error("--entity-name is required when loading files")
+
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
@@ -80,13 +104,15 @@ def main(argv: list[str] | None = None) -> int:
         allow_ocr=not args.no_ocr,
     )
     log.info(
-        "loaded entities=%d accounts=%d instruments=%d transactions=%d holdings=%d summaries=%d",
+        "loaded entities=%d accounts=%d instruments=%d transactions=%d "
+        "holdings=%d summaries=%d observations=%d",
         result.entities,
         result.accounts,
         result.instruments,
         result.transactions,
         result.holding_snapshots,
         result.policy_summaries,
+        result.observations_total(),
     )
     return 0
 

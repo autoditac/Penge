@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import MetaData, Table, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
+from penge.ingest.nordnet.bundle import parse_nordnet_bundle
 from penge.ingest.nordnet.config import AccountsConfig
 from penge.ingest.nordnet.constants import TXN_KIND_INTERNAL_TRANSFER
 from penge.ingest.nordnet.models import (
@@ -105,18 +106,54 @@ def load_files(
     )
 
 
+def load_bundle(
+    engine: Engine,
+    *,
+    bundle_path: str | Path,
+    accounts_config: AccountsConfig,
+) -> LoadResult:
+    """Parse a sanitized Nordnet JSON bundle and upsert everything into Postgres."""
+
+    bundle = parse_nordnet_bundle(bundle_path)
+    return load_records(
+        engine,
+        transactions=bundle.transactions,
+        holdings=bundle.holdings,
+        cash_balances=bundle.cash_balances,
+        accounts_config=accounts_config,
+    )
+
+
+def _merge_cash_balances(
+    derived: Sequence[ParsedCashBalance],
+    explicit: Sequence[ParsedCashBalance] | None,
+) -> tuple[ParsedCashBalance, ...]:
+    """Merge explicit ledger cash balances over transaction-derived balances (ADR-0074)."""
+    merged: dict[tuple[str, str], ParsedCashBalance] = {
+        (c.account_number, c.currency): c for c in derived
+    }
+    if explicit:
+        for entry in explicit:
+            merged[(entry.account_number, entry.currency)] = entry
+    return tuple(sorted(merged.values(), key=lambda c: (c.account_number, c.currency)))
+
+
 def load_records(
     engine: Engine,
     *,
     transactions: Sequence[ParsedTransaction],
     holdings: Sequence[ParsedHoldingsFile],
     accounts_config: AccountsConfig,
+    cash_balances: Sequence[ParsedCashBalance] | None = None,
 ) -> LoadResult:
     """Upsert pre-parsed records. Useful for tests and re-runs."""
 
-    _check_accounts_known(transactions, holdings, accounts_config)
+    _check_accounts_known(transactions, holdings, accounts_config, cash_balances=cash_balances)
 
-    cash_balances = derive_cash_balances(transactions)
+    resolved_cash_balances = _merge_cash_balances(
+        derive_cash_balances(transactions),
+        cash_balances,
+    )
 
     meta = MetaData()
     tables = _reflect_tables(engine, meta)
@@ -126,7 +163,11 @@ def load_records(
         names_by_snapshot = _holding_instrument_maps(
             conn, tables, transactions=transactions, holdings=holdings
         )
-        referenced = {t.account_number for t in transactions} | {h.account_number for h in holdings}
+        referenced = (
+            {t.account_number for t in transactions}
+            | {h.account_number for h in holdings}
+            | {c.account_number for c in resolved_cash_balances}
+        )
         active_config = accounts_config.model_copy(
             update={
                 "accounts": tuple(a for a in accounts_config.accounts if a.number in referenced)
@@ -147,7 +188,7 @@ def load_records(
             names_by_isin=instrument_names,
             transactions=transactions,
             holdings=holdings,
-            cash_balances=cash_balances,
+            cash_balances=resolved_cash_balances,
             names_by_snapshot=names_by_snapshot,
         )
         n_txn = _upsert_transactions(
@@ -162,7 +203,7 @@ def load_records(
             tables["holding_snapshot"],
             tables["instrument"],
             holdings=holdings,
-            cash_balances=cash_balances,
+            cash_balances=resolved_cash_balances,
             account_ids=account_ids,
             instrument_ids_by_isin=instrument_ids.by_isin,
             instrument_ids_by_cash_ticker=instrument_ids.by_cash_ticker,
@@ -311,6 +352,8 @@ def _check_accounts_known(
     transactions: Iterable[ParsedTransaction],
     holdings: Iterable[ParsedHoldingsFile],
     cfg: AccountsConfig,
+    *,
+    cash_balances: Iterable[ParsedCashBalance] | None = None,
 ) -> None:
     """Fail fast when a record references an unconfigured account."""
 
@@ -319,6 +362,9 @@ def _check_accounts_known(
         seen.add(t.account_number)
     for h in holdings:
         seen.add(h.account_number)
+    if cash_balances is not None:
+        for c in cash_balances:
+            seen.add(c.account_number)
     missing = sorted(n for n in seen if cfg.by_number(n) is None)
     if missing:
         raise UnknownAccountError(f"Nordnet accounts not present in config: {missing!r}")
@@ -774,6 +820,7 @@ __all__ = [
     "PROVIDER",
     "LoadResult",
     "UnknownAccountError",
+    "load_bundle",
     "load_files",
     "load_records",
 ]

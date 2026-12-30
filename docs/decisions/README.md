@@ -67,3 +67,4 @@ We use the [MADR](https://adr.github.io/madr/) template — see [`adr-template.m
 | [0071](0071-bank-cash-balance-backfill.md) | Reconstruct pre-snapshot Enable Banking cash balances from booked transactions | Proposed |
 | [0072](0072-in-transit-transfer-chart-bridge.md) | In-transit cash for verified own-account transfers in net-worth charts | Proposed |
 | [0073](0073-mit-pfa-json-bundle-import.md) | Mit PFA JSON bundle export and structured import | Proposed |
+| [0074](0074-nordnet-json-bundle-import.md) | Nordnet JSON bundle export and structured import | Proposed |

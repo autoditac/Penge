@@ -17,6 +17,7 @@ describe("sourceLabel", () => {
   it("maps known sources to human labels", () => {
     expect(sourceLabel("nordnet_transactions")).toContain("Nordnet");
     expect(sourceLabel("nordnet_holdings")).toBe("Nordnet holdings (CSV)");
+    expect(sourceLabel("nordnet_bundle")).toBe("Nordnet bundle (JSON)");
     expect(sourceLabel("growney")).toContain("Growney");
     expect(sourceLabel("pfa")).toContain("PFA");
     expect(sourceLabel("manual_balances")).toContain("Manual");
@@ -85,6 +86,18 @@ describe("rowBadge", () => {
           issues: [],
         }),
       ).toBe("2046 · Ratepension 120000.00 DKK · Livrente 180000.00 DKK");
+      expect(
+        rowSummary({
+          kind: "cash_balance",
+          payload: {
+            account_number: "99999990",
+            as_of: "2026-12-30",
+            currency: "EUR",
+            saldo: "42.10",
+          },
+          issues: [],
+        }),
+      ).toBe("99999990 · 2026-12-30 · 42.10 EUR");
     });
 
     it("shows the market value when reviewing a Nordnet holding", () => {

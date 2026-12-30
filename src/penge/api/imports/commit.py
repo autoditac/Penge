@@ -21,6 +21,7 @@ from penge.api.imports import config, staging
 from penge.api.imports.detect import (
     SOURCE_GROWNEY,
     SOURCE_MANUAL_BALANCES,
+    SOURCE_NORDNET_BUNDLE,
     SOURCE_NORDNET_HOLDINGS,
     SOURCE_NORDNET_TRANSACTIONS,
     SOURCE_PFA,
@@ -188,6 +189,99 @@ def _commit_nordnet_holdings(
     return counts
 
 
+def _commit_nordnet_bundle(
+    engine: Engine,
+    session: SessionRecord,
+    rows: Sequence[RowRecord],
+    *,
+    on_write: Callable[[int], None] | None,
+) -> CommitCounts:
+    from datetime import date
+
+    from penge.ingest.nordnet.bundle import parse_nordnet_bundle
+    from penge.ingest.nordnet.config import load_accounts_config
+    from penge.ingest.nordnet.loader import UnknownAccountError, load_records
+    from penge.ingest.nordnet.models import (
+        ParsedCashBalance,
+        ParsedHolding,
+        ParsedHoldingsFile,
+        ParsedTransaction,
+    )
+
+    config_path = config.nordnet_accounts_config_path()
+    if config_path is None:
+        raise ImportCommitError(
+            "PENGE_NORDNET_ACCOUNTS_CONFIG is required for Nordnet bundle commits"
+        )
+    try:
+        accounts_config = load_accounts_config(config_path)
+    except (OSError, ValueError) as exc:
+        raise ImportCommitError(f"could not load Nordnet accounts config: {exc}") from exc
+
+    transactions = [
+        ParsedTransaction.model_validate(r.payload)
+        for r in rows
+        if r.kind == staging.ROW_KIND_TRANSACTION
+    ]
+    cash_balances = [
+        ParsedCashBalance.model_validate(r.payload)
+        for r in rows
+        if r.kind == staging.ROW_KIND_CASH_BALANCE
+    ]
+    grouped: dict[tuple[str, date], list[ParsedHolding]] = {}
+    for row in rows:
+        if row.kind != staging.ROW_KIND_HOLDING:
+            continue
+        staged = staging.StagedNordnetBundleHolding.model_validate(row.payload)
+        holding = ParsedHolding.model_validate(
+            staged.model_dump(exclude={"account_number", "as_of"})
+        )
+        grouped.setdefault((staged.account_number, staged.as_of), []).append(holding)
+
+    raw_empty = session.params.get("empty_holdings_accounts")
+    if isinstance(raw_empty, list) and raw_empty:
+        stored = Path(session.stored_path)
+        if hashlib.sha256(stored.read_bytes()).hexdigest() != session.content_sha256:
+            raise ImportCommitError("Nordnet bundle upload changed since staging")
+        confirmed = parse_nordnet_bundle(stored)
+        confirmed_empty = {
+            (hf.account_number, hf.as_of) for hf in confirmed.holdings if not hf.holdings
+        }
+        for item in raw_empty:
+            if not isinstance(item, dict):
+                continue
+            acc = str(item.get("account_number", ""))
+            as_of_val = date.fromisoformat(str(item.get("as_of", "")))
+            if (acc, as_of_val) not in confirmed_empty:
+                raise ImportCommitError("empty Nordnet holdings entry differs from staged upload")
+            grouped.setdefault((acc, as_of_val), [])
+
+    holdings_files = [
+        ParsedHoldingsFile(account_number=acc, as_of=as_of_val, holdings=tuple(items))
+        for (acc, as_of_val), items in sorted(grouped.items())
+    ]
+
+    try:
+        result = load_records(
+            engine,
+            transactions=transactions,
+            holdings=holdings_files,
+            cash_balances=cash_balances,
+            accounts_config=accounts_config,
+        )
+    except UnknownAccountError as exc:
+        raise ImportCommitError(str(exc)) from exc
+    counts = CommitCounts(
+        entities=result.entities,
+        accounts=result.accounts,
+        instruments=result.instruments,
+        transactions=result.transactions,
+        holding_snapshots=result.holding_snapshots,
+    )
+    _report_writes(counts, on_write)
+    return counts
+
+
 def _commit_growney(
     engine: Engine,
     session: SessionRecord,
@@ -336,9 +430,16 @@ def commit_session(
             "fix them via PATCH or exclude them before committing"
         )
     if not included and not (
-        session.source == SOURCE_NORDNET_HOLDINGS
-        and not rows
-        and session.params.get("empty_snapshot_confirmed") is True
+        (
+            session.source == SOURCE_NORDNET_HOLDINGS
+            and not rows
+            and session.params.get("empty_snapshot_confirmed") is True
+        )
+        or (
+            session.source == SOURCE_NORDNET_BUNDLE
+            and not rows
+            and bool(session.params.get("empty_holdings_accounts"))
+        )
     ):
         raise ImportCommitError("session has no included rows to commit")
 
@@ -347,6 +448,8 @@ def commit_session(
             return _commit_nordnet(engine, included, on_write=on_write)
         if session.source == SOURCE_NORDNET_HOLDINGS:
             return _commit_nordnet_holdings(engine, session, included, on_write=on_write)
+        if session.source == SOURCE_NORDNET_BUNDLE:
+            return _commit_nordnet_bundle(engine, session, included, on_write=on_write)
         if session.source == SOURCE_GROWNEY:
             return _commit_growney(
                 engine,

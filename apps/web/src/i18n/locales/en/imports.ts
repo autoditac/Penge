@@ -14,6 +14,7 @@ const imports = {
   sources: {
     nordnet_transactions: "Nordnet transactions (CSV)",
     nordnet_holdings: "Nordnet holdings (CSV)",
+    nordnet_bundle: "Nordnet bundle (JSON)",
     growney: "Growney Depotauszug (PDF)",
     pfa: "PFA statement (PDF) or Mit PFA bundle (JSON)",
     manual_balances: "Manual balances (JSON)",
@@ -29,7 +30,7 @@ const imports = {
     uploading: "Uploading…",
     dropPrompt: "Drop a file here or browse",
     fileHint:
-      "Nordnet transactions or Depotoversigt CSV · Growney/PFA PDF · Mit PFA or manual balances JSON — max 25 MiB",
+      "Nordnet CSV or JSON bundle · Growney/PFA PDF · Mit PFA or manual balances JSON — max 25 MiB",
     failed: "Upload failed",
   },
   review: {
@@ -92,6 +93,7 @@ const imports = {
     kinds: {
       transaction: "transaction",
       holding: "holding",
+      cash_balance: "Cash balance",
       balance: "balance",
       scheme: "scheme",
       product: "product",

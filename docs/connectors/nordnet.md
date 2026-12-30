@@ -1,11 +1,46 @@
 # Nordnet (Denmark)
 
-Penge ingests Nordnet (DK) CSV exports: a **transaction** export covering
-accounts and a **holdings** export per account per snapshot date. The exports are
-UTF-16LE BOM tab-separated despite the `.csv` extension.
+Penge ingests Nordnet (DK) exports either as a single sanitized **JSON bundle**
+(`penge.nordnet-bundle.v1`, see
+[ADR-0074](../decisions/0074-nordnet-json-bundle-import.md)) or as legacy
+UTF-16LE BOM tab-separated **CSV** exports (one transaction CSV plus one
+holdings CSV per account per snapshot date).
 
 This connector is **DK-only**. The original German Nordnet
 account is closed and out of scope.
+
+## Nordnet JSON bundle (`penge.nordnet-bundle.v1`)
+
+Instead of exporting separate UTF-16LE CSV files for every account, you can
+export one sanitized JSON bundle covering all accounts during your interactive
+MitID session on `https://www.nordnet.dk` (see
+[ADR-0074](../decisions/0074-nordnet-json-bundle-import.md)).
+
+1. Print the read-only browser export snippet:
+
+   ```sh
+   uv run --group db --group http penge-nordnet --print-export-snippet --from 2026-01-01
+   ```
+
+2. Sign in to `https://www.nordnet.dk` via MitID, open the browser DevTools
+   console, and paste the snippet. It fetches only read-only `/api/2/...`
+   endpoints (`accounts`, `positions`, `ledgers`, `transactions`) using the
+   active same-origin session, strips CPR/owner/session metadata in-browser,
+   and downloads `nordnet-bundle-<YYYY-MM-DD>.json`.
+3. Upload the JSON file in Penge **Imports** (auto-detected as
+   `nordnet_bundle`) or load it via the CLI:
+
+   ```sh
+   uv run --group db --group http penge-nordnet \
+       --bundle ~/Downloads/nordnet-bundle-2026-12-30.json \
+       --accounts-config config/nordnet-accounts.yaml
+   ```
+
+Explicit per-currency `cash_balances` from `/ledgers` take precedence over
+transaction-`Saldo` derived cash balances for the same `(account, currency)`
+pair. Unknown top-level fields and forbidden PII/credential keys (`cprnr`,
+`cookies`, `session_key`, `token`, `owner_name`) are rejected on parse and
+upload.
 
 ## Exporting from Nordnet
 

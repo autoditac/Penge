@@ -12,6 +12,7 @@ When neither env var is set, the entire module is skipped — local
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import textwrap
@@ -33,6 +34,7 @@ from penge.ingest.nordnet.loader import (
     CASH_TICKER_PREFIX,
     PROVIDER,
     UnknownAccountError,
+    load_bundle,
     load_files,
     load_records,
 )
@@ -966,3 +968,89 @@ def test_multi_date_explicit_isin_conflict_on_fresh_account_rejects_atomically(
         )
     with engine.connect() as conn:
         assert conn.execute(text("select count(*) from holding_snapshot")).scalar_one() == 0
+
+
+def test_nordnet_json_bundle_loads_and_prefers_ledger_cash(
+    engine: Engine,
+    accounts_config: AccountsConfig,
+    tmp_path: Path,
+) -> None:
+    bundle_path = tmp_path / "nordnet-bundle-2026-12-30.json"
+    bundle_path.write_text(
+        json.dumps(
+            {
+                "schema": "penge.nordnet-bundle.v1",
+                "as_of": "2026-12-30",
+                "transactions": [
+                    {
+                        "nordnet_id": "900001",
+                        "bookkeeping_date": "2026-12-15",
+                        "trade_date": "2026-12-15",
+                        "value_date": "2026-12-17",
+                        "account_number": "99999990",
+                        "nordnet_type": "KØBT",
+                        "canonical_kind": "buy",
+                        "instrument_name": "Synthetic Global ETF",
+                        "isin": "IE00B4L5Y983",
+                        "quantity": "10",
+                        "price": "100.50",
+                        "fees": "29.00",
+                        "amount": "-1034.00",
+                        "amount_currency": "DKK",
+                        "saldo": "500.00",
+                    }
+                ],
+                "holdings": [
+                    {
+                        "account_number": "99999990",
+                        "as_of": "2026-12-30",
+                        "holdings": [
+                            {
+                                "name": "Synthetic Global ETF",
+                                "currency": "EUR",
+                                "quantity": "10",
+                                "avg_cost": "100.50",
+                                "last_price": "110.00",
+                                "market_value_dkk": "8200.00",
+                                "isin": "IE00B4L5Y983",
+                            }
+                        ],
+                    }
+                ],
+                "cash_balances": [
+                    {
+                        "account_number": "99999990",
+                        "currency": "DKK",
+                        "saldo": "650.25",
+                        "as_of": "2026-12-30",
+                    },
+                    {
+                        "account_number": "99999990",
+                        "currency": "EUR",
+                        "saldo": "42.10",
+                        "as_of": "2026-12-30",
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    for _ in range(2):
+        result = load_bundle(engine, bundle_path=bundle_path, accounts_config=accounts_config)
+        assert result.transactions == 1
+        # 1 security + 2 explicit ledger cash snapshots (DKK + EUR; DKK overrides txn saldo 500)
+        assert result.holding_snapshots == 3
+
+    with engine.connect() as conn:
+        cash_rows = conn.execute(
+            text(
+                "select i.ticker, hs.as_of, hs.market_value "
+                "from holding_snapshot hs join instrument i on i.id = hs.instrument_id "
+                "where i.kind = 'cash' order by i.ticker"
+            )
+        ).all()
+    assert [(r.ticker, r.as_of.isoformat(), r.market_value) for r in cash_rows] == [
+        ("CASH:DKK", "2026-12-30", Decimal("650.2500")),
+        ("CASH:EUR", "2026-12-30", Decimal("42.1000")),
+    ]

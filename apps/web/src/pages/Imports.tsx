@@ -919,6 +919,7 @@ function rowKindLabel(kind: string, t: ImportsT): string {
   switch (kind) {
     case "transaction":
     case "holding":
+    case "cash_balance":
     case "balance":
     case "scheme":
     case "product":

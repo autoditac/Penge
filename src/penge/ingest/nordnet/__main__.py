@@ -1,12 +1,17 @@
-"""CLI entry point for the Nordnet loader.
+"""CLI entry point for the Nordnet loader and browser export snippet.
 
 Usage::
 
     penge-nordnet \\
         --transactions /path/to/20260507-...csv \\
         --holdings "/path/to/Depotoversigt for kontonummer 99999990, 7.5.2026.csv" \\
-        --holdings "/path/to/Depotoversigt for kontonummer 99999991, 7.5.2026.csv" \\
         --accounts-config config/nordnet-accounts.yaml
+
+    penge-nordnet \\
+        --bundle /path/to/nordnet-bundle-2026-12-30.json \\
+        --accounts-config config/nordnet-accounts.yaml
+
+    penge-nordnet --print-export-snippet --from 2026-01-01
 
 Reads ``DATABASE_URL`` (or assembled ``POSTGRES_*``) just like the
 ECB FX loader.
@@ -18,11 +23,13 @@ import argparse
 import logging
 import os
 import sys
+from datetime import date
 
 from sqlalchemy import create_engine
 
 from penge.ingest.nordnet.config import load_accounts_config
-from penge.ingest.nordnet.loader import load_files
+from penge.ingest.nordnet.exporter import render_browser_export_snippet
+from penge.ingest.nordnet.loader import load_bundle, load_files
 from penge.ops.sentry import init_sentry
 
 log = logging.getLogger("penge.ingest.nordnet")
@@ -43,11 +50,11 @@ def _database_url() -> str:
 def _build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="penge-nordnet",
-        description="Load Nordnet (DK) CSV exports into Postgres.",
+        description="Load Nordnet (DK) CSV exports or sanitized JSON bundles into Postgres, "
+        "or print the read-only Nordnet browser export snippet.",
     )
     p.add_argument(
         "--transactions",
-        required=True,
         metavar="PATH",
         help="Nordnet transaction CSV (UTF-16LE, tab-separated).",
     )
@@ -59,17 +66,46 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Holdings CSV (Depotoversigt). May be repeated.",
     )
     p.add_argument(
+        "--bundle",
+        metavar="PATH",
+        help="Sanitized Nordnet JSON bundle (penge.nordnet-bundle.v1).",
+    )
+    p.add_argument(
         "--accounts-config",
-        required=True,
         metavar="PATH",
         help="YAML config mapping kontonummer -> entity + account kind.",
+    )
+    p.add_argument(
+        "--print-export-snippet",
+        action="store_true",
+        help="Print the read-only DevTools console snippet for https://www.nordnet.dk "
+        "and exit without touching the database.",
+    )
+    p.add_argument(
+        "--from",
+        dest="from_date",
+        default=None,
+        metavar="YYYY-MM-DD",
+        help="Start date for transaction export in --print-export-snippet.",
     )
     p.add_argument("-v", "--verbose", action="store_true")
     return p
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = _build_parser().parse_args(argv)
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    if args.print_export_snippet:
+        start = date.fromisoformat(args.from_date) if args.from_date else None
+        sys.stdout.write(render_browser_export_snippet(from_date=start) + "\n")
+        return 0
+    if bool(args.bundle) == bool(args.transactions):
+        parser.error("provide either --bundle or --transactions (unless --print-export-snippet)")
+    if args.bundle and args.holdings:
+        parser.error("--holdings cannot be combined with --bundle")
+    if not args.accounts_config:
+        parser.error("--accounts-config is required when loading files")
+
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
@@ -79,12 +115,15 @@ def main(argv: list[str] | None = None) -> int:
     cfg = load_accounts_config(args.accounts_config)
     engine = create_engine(_database_url())
 
-    result = load_files(
-        engine,
-        transactions_csv=args.transactions,
-        holdings_csvs=args.holdings,
-        accounts_config=cfg,
-    )
+    if args.bundle:
+        result = load_bundle(engine, bundle_path=args.bundle, accounts_config=cfg)
+    else:
+        result = load_files(
+            engine,
+            transactions_csv=args.transactions,
+            holdings_csvs=args.holdings,
+            accounts_config=cfg,
+        )
     log.info(
         "loaded entities=%d accounts=%d instruments=%d transactions=%d holdings=%d",
         result.entities,

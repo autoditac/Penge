@@ -23,6 +23,7 @@ from penge.api.imports import store
 from penge.api.imports.detect import (
     SOURCE_GROWNEY,
     SOURCE_MANUAL_BALANCES,
+    SOURCE_NORDNET_BUNDLE,
     SOURCE_NORDNET_HOLDINGS,
     SOURCE_NORDNET_TRANSACTIONS,
     SOURCE_PFA,
@@ -35,6 +36,7 @@ if TYPE_CHECKING:
 
 ROW_KIND_TRANSACTION = "transaction"
 ROW_KIND_HOLDING = "holding"
+ROW_KIND_CASH_BALANCE = "cash_balance"
 ROW_KIND_SCHEME = "scheme"
 ROW_KIND_PRODUCT = "product"
 ROW_KIND_POLICY_SUMMARY = "policy_summary"
@@ -75,6 +77,24 @@ class ManualBalancesFile(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     balances: tuple[dict[str, object], ...]
+
+
+class StagedNordnetBundleHolding(BaseModel):
+    """Self-describing holding row staged from a multi-account Nordnet JSON bundle."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore", strict=False)
+
+    account_number: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+    as_of: date
+    name: str
+    currency: str
+    quantity: Decimal
+    avg_cost: Decimal | None = None
+    last_price: Decimal | None = None
+    market_value_dkk: Decimal | None = None
+    return_pct: Decimal | None = None
+    return_dkk: Decimal | None = None
+    isin: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -182,6 +202,103 @@ def _stage_nordnet_holdings(engine: Engine, path: Path) -> StagingResult:
             )
             for index, holding in enumerate(parsed.holdings)
         ],
+    )
+
+
+def _stage_nordnet_bundle(engine: Engine, path: Path) -> StagingResult:
+    from penge.api.imports import config
+    from penge.ingest.nordnet.bundle import parse_nordnet_bundle
+    from penge.ingest.nordnet.config import load_accounts_config
+    from penge.ingest.nordnet.loader import PROVIDER as NORDNET_PROVIDER
+
+    config_path = config.nordnet_accounts_config_path()
+    if config_path is None:
+        raise ImportStagingError(
+            "PENGE_NORDNET_ACCOUNTS_CONFIG is required for Nordnet bundle uploads"
+        )
+    try:
+        accounts = load_accounts_config(config_path)
+        bundle = parse_nordnet_bundle(path)
+    except (OSError, ValueError, UnicodeError) as exc:
+        raise ImportStagingError(
+            f"could not parse Nordnet JSON bundle or accounts config: {exc}"
+        ) from exc
+
+    referenced = (
+        {t.account_number for t in bundle.transactions}
+        | {h.account_number for h in bundle.holdings}
+        | {c.account_number for c in bundle.cash_balances}
+    )
+    missing = sorted(acc for acc in referenced if accounts.by_number(acc) is None)
+    if missing:
+        raise ImportStagingError(f"Nordnet accounts not present in accounts config: {missing!r}")
+
+    dup_ids_by_account: dict[str, set[str]] = {}
+    for account_number in {t.account_number for t in bundle.transactions}:
+        candidates = [
+            t.nordnet_id for t in bundle.transactions if t.account_number == account_number
+        ]
+        dup_ids_by_account[account_number] = store.existing_transaction_external_ids(
+            engine,
+            provider=NORDNET_PROVIDER,
+            account_external_id=account_number,
+            candidate_ids=candidates,
+        )
+
+    rows: list[store.StagedRow] = []
+    for txn in bundle.transactions:
+        issues: list[dict[str, str]] = []
+        status = store.ROW_STATUS_OK
+        if txn.nordnet_id in dup_ids_by_account[txn.account_number]:
+            issues.append(_duplicate_issue(txn.nordnet_id))
+            status = store.ROW_STATUS_WARNING
+        rows.append(
+            store.StagedRow(
+                row_index=len(rows),
+                kind=ROW_KIND_TRANSACTION,
+                payload=txn.model_dump(mode="json"),
+                status=status,
+                issues=issues,
+            )
+        )
+    empty_holdings_accounts: list[dict[str, str]] = []
+    for hf in bundle.holdings:
+        if not hf.holdings:
+            empty_holdings_accounts.append(
+                {"account_number": hf.account_number, "as_of": hf.as_of.isoformat()}
+            )
+            continue
+        for holding in hf.holdings:
+            staged_holding = StagedNordnetBundleHolding(
+                account_number=hf.account_number,
+                as_of=hf.as_of,
+                **holding.model_dump(),
+            )
+            rows.append(
+                store.StagedRow(
+                    row_index=len(rows),
+                    kind=ROW_KIND_HOLDING,
+                    payload=staged_holding.model_dump(mode="json"),
+                    status=store.ROW_STATUS_OK,
+                    issues=[],
+                )
+            )
+    for cash in bundle.cash_balances:
+        rows.append(
+            store.StagedRow(
+                row_index=len(rows),
+                kind=ROW_KIND_CASH_BALANCE,
+                payload=cash.model_dump(mode="json"),
+                status=store.ROW_STATUS_OK,
+                issues=[],
+            )
+        )
+    return StagingResult(
+        params={
+            "as_of": bundle.as_of.isoformat(),
+            "empty_holdings_accounts": empty_holdings_accounts,
+        },
+        rows=rows,
     )
 
 
@@ -387,6 +504,8 @@ def stage_file(engine: Engine, *, source: str, path: Path) -> StagingResult:
         return _stage_nordnet(engine, path)
     if source == SOURCE_NORDNET_HOLDINGS:
         return _stage_nordnet_holdings(engine, path)
+    if source == SOURCE_NORDNET_BUNDLE:
+        return _stage_nordnet_bundle(engine, path)
     if source == SOURCE_GROWNEY:
         return _stage_growney(engine, path)
     if source == SOURCE_PFA:
@@ -398,45 +517,50 @@ def stage_file(engine: Engine, *, source: str, path: Path) -> StagingResult:
 
 def _payload_model(source: str, kind: str) -> type[BaseModel]:
     """Return the parser model that validates one (source, kind) payload."""
-    if source == SOURCE_NORDNET_TRANSACTIONS and kind == ROW_KIND_TRANSACTION:
-        from penge.ingest.nordnet.models import ParsedTransaction as NordnetTransaction
+    from penge.ingest.growney.models import (
+        ParsedHolding as GrowneyHolding,
+    )
+    from penge.ingest.growney.models import (
+        ParsedTransaction as GrowneyTransaction,
+    )
+    from penge.ingest.nordnet.models import (
+        ParsedCashBalance as NordnetCashBalance,
+    )
+    from penge.ingest.nordnet.models import (
+        ParsedHolding as NordnetHolding,
+    )
+    from penge.ingest.nordnet.models import (
+        ParsedTransaction as NordnetTransaction,
+    )
+    from penge.ingest.pfa.models import (
+        ParsedPayoutProjection,
+        ParsedPolicyBalanceObservation,
+        ParsedPolicyContribution,
+        ParsedPolicySummary,
+        ParsedProduct,
+        ParsedScheme,
+    )
 
-        return NordnetTransaction
-    if source == SOURCE_NORDNET_HOLDINGS and kind == ROW_KIND_HOLDING:
-        from penge.ingest.nordnet.models import ParsedHolding as NordnetHolding
-
-        return NordnetHolding
-    if source == SOURCE_GROWNEY and kind == ROW_KIND_TRANSACTION:
-        from penge.ingest.growney.models import ParsedTransaction as GrowneyTransaction
-
-        return GrowneyTransaction
-    if source == SOURCE_GROWNEY and kind == ROW_KIND_HOLDING:
-        from penge.ingest.growney.models import ParsedHolding as GrowneyHolding
-
-        return GrowneyHolding
-    if source == SOURCE_PFA:
-        from penge.ingest.pfa.models import (
-            ParsedPayoutProjection,
-            ParsedPolicyBalanceObservation,
-            ParsedPolicyContribution,
-            ParsedPolicySummary,
-            ParsedProduct,
-            ParsedScheme,
-        )
-
-        models: dict[str, type[BaseModel]] = {
-            ROW_KIND_SCHEME: ParsedScheme,
-            ROW_KIND_PRODUCT: ParsedProduct,
-            ROW_KIND_POLICY_SUMMARY: ParsedPolicySummary,
-            ROW_KIND_PFA_HISTORICAL_BALANCE: ParsedPolicyBalanceObservation,
-            ROW_KIND_PFA_CONTRIBUTION: ParsedPolicyContribution,
-            ROW_KIND_PFA_PAYOUT_PROJECTION: ParsedPayoutProjection,
-        }
-        if kind in models:
-            return models[kind]
-    if source == SOURCE_MANUAL_BALANCES and kind == ROW_KIND_BALANCE:
-        return ManualBalance
-    raise ImportStagingError(f"no payload model for source {source!r} row kind {kind!r}")
+    dispatch: dict[tuple[str, str], type[BaseModel]] = {
+        (SOURCE_NORDNET_TRANSACTIONS, ROW_KIND_TRANSACTION): NordnetTransaction,
+        (SOURCE_NORDNET_HOLDINGS, ROW_KIND_HOLDING): NordnetHolding,
+        (SOURCE_NORDNET_BUNDLE, ROW_KIND_TRANSACTION): NordnetTransaction,
+        (SOURCE_NORDNET_BUNDLE, ROW_KIND_HOLDING): StagedNordnetBundleHolding,
+        (SOURCE_NORDNET_BUNDLE, ROW_KIND_CASH_BALANCE): NordnetCashBalance,
+        (SOURCE_GROWNEY, ROW_KIND_TRANSACTION): GrowneyTransaction,
+        (SOURCE_GROWNEY, ROW_KIND_HOLDING): GrowneyHolding,
+        (SOURCE_PFA, ROW_KIND_SCHEME): ParsedScheme,
+        (SOURCE_PFA, ROW_KIND_PRODUCT): ParsedProduct,
+        (SOURCE_PFA, ROW_KIND_POLICY_SUMMARY): ParsedPolicySummary,
+        (SOURCE_PFA, ROW_KIND_PFA_HISTORICAL_BALANCE): ParsedPolicyBalanceObservation,
+        (SOURCE_PFA, ROW_KIND_PFA_CONTRIBUTION): ParsedPolicyContribution,
+        (SOURCE_PFA, ROW_KIND_PFA_PAYOUT_PROJECTION): ParsedPayoutProjection,
+        (SOURCE_MANUAL_BALANCES, ROW_KIND_BALANCE): ManualBalance,
+    }
+    model = dispatch.get((source, kind))
+    if model is None:
+        raise ImportStagingError(f"no payload model for source {source!r} row kind {kind!r}")
+    return model
 
 
 def revalidate_payload(
@@ -462,7 +586,10 @@ def revalidate_payload(
     issues: list[dict[str, str]] = []
     status = store.ROW_STATUS_OK
 
-    if source == SOURCE_NORDNET_TRANSACTIONS and kind == ROW_KIND_TRANSACTION:
+    if (
+        source in (SOURCE_NORDNET_TRANSACTIONS, SOURCE_NORDNET_BUNDLE)
+        and kind == ROW_KIND_TRANSACTION
+    ):
         from penge.ingest.nordnet.loader import PROVIDER as NORDNET_PROVIDER
 
         external_id = str(normalised["nordnet_id"])

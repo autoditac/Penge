@@ -15,6 +15,7 @@ import contextlib
 import json
 from typing import TYPE_CHECKING
 
+from penge.ingest.nordnet.bundle import is_nordnet_bundle_bytes
 from penge.ingest.pfa.bundle import is_mit_pfa_bundle_bytes
 from penge.ingest.pfa.portal import is_portal_statement
 
@@ -23,6 +24,7 @@ if TYPE_CHECKING:
 
 SOURCE_NORDNET_TRANSACTIONS = "nordnet_transactions"
 SOURCE_NORDNET_HOLDINGS = "nordnet_holdings"
+SOURCE_NORDNET_BUNDLE = "nordnet_bundle"
 SOURCE_GROWNEY = "growney"
 SOURCE_PFA = "pfa"
 SOURCE_MANUAL_BALANCES = "manual_balances"
@@ -30,6 +32,7 @@ SOURCE_MANUAL_BALANCES = "manual_balances"
 KNOWN_SOURCES = (
     SOURCE_NORDNET_TRANSACTIONS,
     SOURCE_NORDNET_HOLDINGS,
+    SOURCE_NORDNET_BUNDLE,
     SOURCE_GROWNEY,
     SOURCE_PFA,
     SOURCE_MANUAL_BALANCES,
@@ -96,9 +99,11 @@ def _detect_utf16_csv(head: bytes) -> str | None:
 
 
 def _detect_json(head: bytes) -> str | None:
-    """Detect Mit PFA JSON bundles or manual balances JSON."""
+    """Detect Mit PFA JSON bundles, Nordnet JSON bundles, or manual balances JSON."""
     if is_mit_pfa_bundle_bytes(head):
         return SOURCE_PFA
+    if is_nordnet_bundle_bytes(head):
+        return SOURCE_NORDNET_BUNDLE
     try:
         text = head.decode("utf-8")
     except UnicodeDecodeError:

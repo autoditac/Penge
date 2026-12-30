@@ -10,6 +10,7 @@ from reportlab.pdfgen.canvas import Canvas
 from penge.api.imports.detect import (
     SOURCE_GROWNEY,
     SOURCE_MANUAL_BALANCES,
+    SOURCE_NORDNET_BUNDLE,
     SOURCE_NORDNET_HOLDINGS,
     SOURCE_NORDNET_TRANSACTIONS,
     SOURCE_PFA,
@@ -119,6 +120,28 @@ def test_detects_mit_pfa_json_bundle(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     assert detect_source(path) == SOURCE_PFA
+
+
+def test_detects_nordnet_json_bundle(tmp_path: Path) -> None:
+    path = tmp_path / "nordnet-bundle-2026-12-30.json"
+    path.write_text(
+        json.dumps(
+            {
+                "schema": "penge.nordnet-bundle.v1",
+                "as_of": "2026-12-30",
+                "cash_balances": [
+                    {
+                        "account_number": "99999990",
+                        "currency": "DKK",
+                        "saldo": "100.00",
+                        "as_of": "2026-12-30",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert detect_source(path) == SOURCE_NORDNET_BUNDLE
 
 
 def test_unknown_text_file_detects_nothing(tmp_path: Path) -> None:

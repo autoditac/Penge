@@ -13,7 +13,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 const QUESTION = "What is my latest household balance?";
-const READY_NOTICE = "Each question is answered on its own; the conversation is not saved.";
+const READY_NOTICE = "Conversations are saved for your account and used as context for follow-ups.";
 
 async function ask(page: Page, question = QUESTION): Promise<void> {
   await page.getByRole("textbox", { name: "Ask Penge" }).fill(question);

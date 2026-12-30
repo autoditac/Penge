@@ -24,7 +24,7 @@ const REPO_ROOT = findRepoRoot(dirname(fileURLToPath(import.meta.url)));
 
 export const HYDRAFUSION_MODEL = "hydrafusion" as const;
 export const AUTO_MODEL = "auto" as const;
-export const MCP_TOOL_CONTRACT_VERSION = "adr-0075-v1" as const;
+export const MCP_TOOL_CONTRACT_VERSION = "adr-0076-v1" as const;
 export const RuntimeModeSchema = z.enum(["isolated", "local"]);
 export type RuntimeMode = z.infer<typeof RuntimeModeSchema>;
 
@@ -48,6 +48,8 @@ export const MCP_CHAT_TOOL_ALLOWLIST = [
   "run_scenario",
   "answer_planning_question",
   "search_documents",
+  "list_knowledge_concepts",
+  "read_knowledge_concept",
   "suggest_import_mapping",
 ] as const;
 
@@ -72,6 +74,8 @@ export const OAUTH_TABLE_ALLOWLIST = [
   "chat_oauth_state",
   "chat_oauth_link",
   "chat_audit_event",
+  "chat_conversation",
+  "chat_message",
 ] as const;
 
 export function isLoopbackHost(hostname: string): boolean {
@@ -138,6 +142,7 @@ export const ChatConfigSchema = z
     fallbackModel: z.undefined(),
     productionEnabled: z.boolean(),
     enableWebSearch: z.boolean().default(false),
+    trustLocalProxyUser: z.boolean().default(false),
     mcpToolContractVersion: z.literal(MCP_TOOL_CONTRACT_VERSION),
     mcpCommand: z.string().min(1),
     mcpArgs: z.array(z.string().min(1)).min(1),
@@ -147,10 +152,13 @@ export const ChatConfigSchema = z
     mcpRedactText: z.boolean().default(true),
     mcpDuckdbPath: z.string().min(1),
     mcpVaultRoot: z.string().min(1),
+    mcpKnowledgeDir: z.string().min(1).optional(),
+    skillsDirectory: z.string().min(1).optional(),
     mcpSimInputsDir: z.string().min(1).optional(),
     mcpTaxInputsDir: z.string().min(1).optional(),
     mcpLogDir: z.string().min(1),
     databaseUrl: z.string().url(),
+    chatHistoryDatabaseUrl: z.string().url().optional(),
     databaseRole: z.literal("penge_chat_oauth"),
     copilotBaseDirectory: z.string().min(1),
     requestTimeoutMs: z
@@ -220,6 +228,13 @@ export const ChatConfigSchema = z
           code: "custom",
           path: ["enableWebSearch"],
           message: "web search is forbidden in isolated mode",
+        });
+      }
+      if (config.trustLocalProxyUser) {
+        context.addIssue({
+          code: "custom",
+          path: ["trustLocalProxyUser"],
+          message: "local proxy user trust is forbidden in isolated mode",
         });
       }
     }
@@ -467,6 +482,39 @@ function resolveLocalMcpLaunch(env: NodeJS.ProcessEnv): {
   };
 }
 
+function resolveLocalSkillsDirectory(env: NodeJS.ProcessEnv): string | undefined {
+  const configured = env.PENGE_CHAT_SKILLS_DIR?.trim();
+  if (configured !== undefined && configured !== "") {
+    return configured;
+  }
+  const bundled = join(REPO_ROOT, "apps/chat/skills");
+  return existsSync(bundled) ? bundled : undefined;
+}
+
+function resolveOptionalChatHistoryDatabaseUrl(env: NodeJS.ProcessEnv): string | undefined {
+  const filePath = env.PENGE_CHAT_DATABASE_URL_FILE?.trim() ?? "";
+  const directUrl = env.PENGE_CHAT_DATABASE_URL?.trim() ?? "";
+  if (filePath !== "" && directUrl !== "") {
+    throw new ChatConfigError(
+      "Set either PENGE_CHAT_DATABASE_URL or PENGE_CHAT_DATABASE_URL_FILE, not both",
+    );
+  }
+  if (filePath !== "") {
+    const content = readFileSync(
+      validateSecretPath(filePath, "PENGE_CHAT_DATABASE_URL_FILE"),
+      "utf8",
+    ).trim();
+    if (content === "") {
+      throw new ChatConfigError("PENGE_CHAT_DATABASE_URL_FILE must not be empty");
+    }
+    return normalizePostgresUrl(content);
+  }
+  if (directUrl !== "") {
+    return normalizePostgresUrl(directUrl);
+  }
+  return undefined;
+}
+
 function loadLocalConfig(env: NodeJS.ProcessEnv): ChatConfig {
   const mcpWorkingDirectory = env.PENGE_CHAT_MCP_WORKING_DIRECTORY?.trim() || REPO_ROOT;
   const mcpLaunch = resolveLocalMcpLaunch(env);
@@ -474,9 +522,15 @@ function loadLocalConfig(env: NodeJS.ProcessEnv): ChatConfig {
   const model = env.PENGE_CHAT_MODEL?.trim() || AUTO_MODEL;
   const localGitHubToken = resolveLocalGitHubToken(env);
   const allowContainerBind = optionalFlag(env, "PENGE_CHAT_ALLOW_CONTAINER_BIND");
+  const trustLocalProxyUser = optionalFlag(env, "PENGE_CHAT_TRUST_LOCAL_PROXY_USER");
+  const mcpKnowledgeDir =
+    env.PENGE_CHAT_MCP_KNOWLEDGE_DIR?.trim() || env.PENGE_KNOWLEDGE_DIR?.trim() || undefined;
+  const skillsDirectory = resolveLocalSkillsDirectory(env);
+  const chatHistoryDatabaseUrl = resolveOptionalChatHistoryDatabaseUrl(env);
   const raw = {
     runtimeMode: "local" as const,
     allowContainerBind,
+    trustLocalProxyUser,
     httpHost: env.PENGE_CHAT_HTTP_HOST ?? "127.0.0.1",
     httpPort: integer(env, "PENGE_CHAT_HTTP_PORT", 3000),
     httpSocketPath: env.PENGE_CHAT_HTTP_SOCKET_PATH,
@@ -522,6 +576,8 @@ function loadLocalConfig(env: NodeJS.ProcessEnv): ChatConfig {
       env.PENGE_CHAT_MCP_VAULT_ROOT ??
       env.PENGE_VAULT_ROOT ??
       join(mcpWorkingDirectory, "data/vault"),
+    ...(mcpKnowledgeDir !== undefined ? { mcpKnowledgeDir } : {}),
+    ...(skillsDirectory !== undefined ? { skillsDirectory } : {}),
     mcpSimInputsDir:
       env.PENGE_CHAT_MCP_SIM_INPUTS_DIR ??
       env.PENGE_SIM_INPUTS_DIR ??
@@ -532,7 +588,9 @@ function loadLocalConfig(env: NodeJS.ProcessEnv): ChatConfig {
       join(mcpWorkingDirectory, "data/tax"),
     mcpLogDir:
       env.PENGE_CHAT_MCP_LOG_DIR ?? env.PENGE_MCP_LOG_DIR ?? join(mcpWorkingDirectory, "logs/mcp"),
-    databaseUrl: financeDb.mcpDatabaseUrl ?? "postgresql://127.0.0.1:5432/penge",
+    databaseUrl:
+      chatHistoryDatabaseUrl ?? financeDb.mcpDatabaseUrl ?? "postgresql://127.0.0.1:5432/penge",
+    ...(chatHistoryDatabaseUrl !== undefined ? { chatHistoryDatabaseUrl } : {}),
     databaseRole: env.PENGE_CHAT_DATABASE_ROLE ?? "penge_chat_oauth",
     copilotBaseDirectory:
       env.PENGE_CHAT_COPILOT_BASE_DIRECTORY ?? join(tmpdir(), "penge-chat-local"),
@@ -565,6 +623,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ChatConfig {
   if (optionalFlag(env, "PENGE_CHAT_ENABLE_WEB_SEARCH")) {
     throw new ChatConfigError("PENGE_CHAT_ENABLE_WEB_SEARCH is forbidden in isolated mode");
   }
+  if (optionalFlag(env, "PENGE_CHAT_TRUST_LOCAL_PROXY_USER")) {
+    throw new ChatConfigError("PENGE_CHAT_TRUST_LOCAL_PROXY_USER is forbidden in isolated mode");
+  }
 
   const model = env.PENGE_CHAT_MODEL;
   if (model !== HYDRAFUSION_MODEL) {
@@ -593,6 +654,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ChatConfig {
     fallbackModel: undefined,
     productionEnabled: optionalFlag(env, "PENGE_CHAT_ENABLE_PRODUCTION"),
     enableWebSearch: false,
+    trustLocalProxyUser: false,
     mcpToolContractVersion: env.PENGE_CHAT_MCP_TOOL_CONTRACT_VERSION ?? MCP_TOOL_CONTRACT_VERSION,
     mcpCommand: env.PENGE_CHAT_MCP_COMMAND ?? "pnpm",
     mcpArgs: (env.PENGE_CHAT_MCP_ARGS ?? "--filter,@penge/mcp,start").split(","),

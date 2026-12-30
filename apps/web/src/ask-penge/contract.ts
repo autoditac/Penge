@@ -97,15 +97,79 @@ export const askRequestSchema = z
     question: z.string().trim().min(1).max(8_000),
     /** The UI language at submit time; the chat server answers in it. */
     language: z.enum(supportedLanguages),
+    conversationId: z.string().uuid().optional(),
   })
   .strict();
 
 export type AskRequest = z.infer<typeof askRequestSchema>;
 
+export const askConversationSummarySchema = z
+  .object({
+    id: z.string().min(1),
+    actorId: z.string().min(1),
+    title: z.string().min(1),
+    createdAt: z.string().datetime(),
+    updatedAt: z.string().datetime(),
+    messageCount: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export const askStoredToolSchema = z
+  .object({
+    name: z.string().min(1),
+    status: z.enum(["started", "running", "complete", "failed"]),
+    detail: z.string(),
+    startedAt: z.string().datetime().optional(),
+  })
+  .strict();
+
+export const askStoredEvidenceSchema = z
+  .object({
+    title: z.string().min(1),
+    source: z.string().min(1),
+    coverage: z.enum(["full", "partial", "missing"]),
+    freshness: z.enum(["fresh", "stale", "missing"]),
+    currency: z.enum(["EUR", "DKK", "mixed"]),
+    summary: z.string(),
+  })
+  .strict();
+
+export const askConversationMessageSchema = z
+  .object({
+    id: z.string().min(1),
+    conversationId: z.string().min(1),
+    actorId: z.string().min(1),
+    sequence: z.number().int().nonnegative(),
+    role: z.enum(["user", "assistant"]),
+    content: z.string(),
+    status: z.enum(["complete", "cancelled", "error", "interrupted"]),
+    tools: z.array(askStoredToolSchema),
+    evidence: z.array(askStoredEvidenceSchema),
+    assumptions: z.array(z.string()),
+    createdAt: z.string().datetime(),
+  })
+  .strict();
+
+export const askConversationDetailSchema = z
+  .object({
+    id: z.string().min(1),
+    actorId: z.string().min(1),
+    title: z.string().min(1),
+    createdAt: z.string().datetime(),
+    updatedAt: z.string().datetime(),
+    messages: z.array(askConversationMessageSchema),
+  })
+  .strict();
+
+export type AskConversationSummary = z.infer<typeof askConversationSummarySchema>;
+export type AskConversationMessage = z.infer<typeof askConversationMessageSchema>;
+export type AskConversationDetail = z.infer<typeof askConversationDetailSchema>;
+
 export type AskTransportSession = {
   readonly stop: () => Promise<void>;
   readonly close: () => void;
   readonly subscribe: (callback: (event: unknown) => void) => () => void;
+  readonly onConversationId?: (callback: (conversationId: string) => void) => () => void;
 };
 
 export type AskTransport = {

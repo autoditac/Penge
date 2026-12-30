@@ -8,12 +8,14 @@
 import { i18n } from "../i18n";
 import enAsk from "../i18n/locales/en/ask";
 import type {
+  AskConversationMessage,
   AskStreamCompletionEvent,
   AskStreamErrorEvent,
   AskStreamEvent,
   AskStreamEvidenceEvent,
   AskStreamToolEvent,
 } from "./contract";
+import { ASK_STREAM_PROTOCOL_VERSION } from "./contract";
 
 export type StreamState = "streaming" | "complete" | "cancelled" | "error" | "disconnected";
 
@@ -60,7 +62,93 @@ export type TurnAction =
   | { readonly type: "event"; readonly turnId: number; readonly event: StructuredStreamEvent }
   | { readonly type: "state"; readonly turnId: number; readonly state: StreamState }
   | { readonly type: "localError"; readonly turnId: number; readonly error: LocalError }
+  | { readonly type: "hydrate"; readonly turns: readonly Turn[] }
   | { readonly type: "reset" };
+
+export function turnsFromConversationMessages(messages: readonly AskConversationMessage[]): Turn[] {
+  const turns: Turn[] = [];
+  let nextTurnId = 1;
+  for (let i = 0; i < messages.length; i += 1) {
+    const msg = messages[i];
+    if (msg === undefined || msg.role !== "user") {
+      continue;
+    }
+    const next = messages[i + 1];
+    const reply = next !== undefined && next.role === "assistant" ? next : undefined;
+    if (reply !== undefined) {
+      i += 1;
+    }
+    const parts: TurnPart[] = [];
+    if (reply !== undefined) {
+      for (const [idx, tool] of reply.tools.entries()) {
+        parts.push({
+          kind: "tool",
+          id: `${reply.id}-tool-${idx}`,
+          name: tool.name,
+          status: tool.status,
+          detail: tool.detail,
+        });
+      }
+      if (reply.content.length > 0) {
+        parts.push({
+          kind: "text",
+          id: `${reply.id}-text`,
+          text: reply.content,
+        });
+      }
+    }
+    const evidence: AskStreamEvidenceEvent[] =
+      reply?.evidence.map((ev, idx) => ({
+        version: ASK_STREAM_PROTOCOL_VERSION,
+        sessionId: reply.conversationId,
+        id: `${reply.id}-ev-${idx}`,
+        sequence: idx,
+        type: "evidence",
+        ...ev,
+      })) ?? [];
+    const state: StreamState =
+      reply === undefined
+        ? "disconnected"
+        : reply.status === "complete"
+          ? "complete"
+          : reply.status === "cancelled"
+            ? "cancelled"
+            : reply.status === "interrupted"
+              ? "disconnected"
+              : "error";
+    turns.push({
+      id: nextTurnId++,
+      question: msg.content,
+      state,
+      parts,
+      segmentOpen: false,
+      evidence,
+      completion:
+        reply !== undefined && (state === "complete" || state === "cancelled")
+          ? {
+              version: ASK_STREAM_PROTOCOL_VERSION,
+              sessionId: reply.conversationId,
+              id: `${reply.id}-completion`,
+              sequence: evidence.length,
+              type: "completion",
+              summary: "",
+              coverage: evidence.some((e) => e.coverage === "partial" || e.coverage === "missing")
+                ? "partial"
+                : "full",
+              freshness: evidence.some((e) => e.freshness === "stale" || e.freshness === "missing")
+                ? "stale"
+                : "fresh",
+              finishReason: state === "cancelled" ? "cancelled" : "completed",
+              assumptions: reply.assumptions,
+            }
+          : undefined,
+      streamError: null,
+      localError: null,
+      ambiguousTools: [],
+    });
+  }
+  return turns;
+}
 
 export function createTurn(id: number, question: string): Turn {
   return {
@@ -221,6 +309,8 @@ export function turnsReducer(turns: readonly Turn[], action: TurnAction): readon
       return action.replaceLast ? [...turns.slice(0, -1), action.turn] : [...turns, action.turn];
     case "reset":
       return [];
+    case "hydrate":
+      return [...action.turns];
     case "state":
       return updateTurn(turns, action.turnId, (turn) => ({ ...turn, state: action.state }));
     case "localError":

@@ -22,13 +22,66 @@ import {
 import type { ActiveCopilotRun, CopilotRuntime } from "./sdk.js";
 import { assertPromptIsSafe, ToolPolicyError } from "./security.js";
 import { createEventFactory, type StreamEvent, type StreamEventInput } from "./stream.js";
-import type { ChatStore } from "./store.js";
-import { isAllowedCopilotWebTool, type CopilotWebToolName } from "./webGuard.js";
+import type {
+  ChatStore,
+  ConversationDetail,
+  ConversationMessage,
+  ConversationSummary,
+  StoredEvidenceEntry,
+  StoredToolEntry,
+} from "./store.js";
+import {
+  isAllowedCopilotWebTool,
+  isAllowedLocalBuiltInTool,
+  type CopilotWebToolName,
+} from "./webGuard.js";
 
 export type StreamSink = (event: StreamEvent) => void;
 
 export interface ChatStartOptions {
   language?: AnswerLanguage | undefined;
+  conversationId?: string | undefined;
+}
+
+const MAX_HISTORY_MESSAGES = 20;
+const MAX_HISTORY_CHARS = 24_000;
+
+export function deriveConversationTitle(question: string): string {
+  const singleLine = question.replace(/\s+/g, " ").trim();
+  if (singleLine.length <= 80) return singleLine || "New conversation";
+  return `${singleLine.slice(0, 77).trimEnd()}…`;
+}
+
+export function buildContextualPrompt(
+  priorMessages: readonly ConversationMessage[],
+  currentQuestion: string,
+): string {
+  if (priorMessages.length === 0) {
+    return currentQuestion;
+  }
+  const recent = priorMessages.slice(-MAX_HISTORY_MESSAGES);
+  const selected: string[] = [];
+  let usedChars = 0;
+  for (let i = recent.length - 1; i >= 0; i -= 1) {
+    const msg = recent[i]!;
+    const label = msg.role === "user" ? "User" : "Assistant";
+    const block = `${label}: ${msg.content}`;
+    if (usedChars + block.length > MAX_HISTORY_CHARS && selected.length > 0) {
+      break;
+    }
+    selected.unshift(block);
+    usedChars += block.length;
+  }
+  return [
+    "<conversation_history>",
+    "The following prior messages are from this user's ongoing Ask Penge conversation. Use them for conversational continuity, but re-verify live numbers with Penge MCP tools whenever freshness or exact figures matter.",
+    ...selected,
+    "</conversation_history>",
+    "",
+    "<current_question>",
+    currentQuestion,
+    "</current_question>",
+  ].join("\n");
 }
 
 interface TokenProviderFactory {
@@ -43,11 +96,13 @@ interface ToolEvidence {
 
 type ActiveToolCall =
   | { kind: "mcp"; tool: McpToolName; allSourcesRequested: boolean }
-  | { kind: "web"; tool: CopilotWebToolName };
+  | { kind: "web"; tool: CopilotWebToolName }
+  | { kind: "local_builtin"; tool: string };
 
 interface ActiveSession {
   actorId: string;
   sessionId: string;
+  conversationId: string;
   language: AnswerLanguage | undefined;
   startedAt: number;
   touchedAt: number;
@@ -63,6 +118,10 @@ interface ActiveSession {
   serverWebSearchIndexes: Set<number>;
   eventQueue: Promise<void>;
   evidence: ToolEvidence[];
+  answerChunks: string[];
+  recordedTools: StoredToolEntry[];
+  recordedEvidence: StoredEvidenceEntry[];
+  recordedAssumptions: string[];
 }
 
 type TerminalStatus = "completed" | "cancelled" | "timeout" | "error";
@@ -348,6 +407,10 @@ export function summarizeEvidence(evidence: readonly ToolEvidence[]): {
 
 export class ChatRuntime {
   private readonly sessions = new Map<string, ActiveSession>();
+  private readonly sessionConversations = new Map<
+    string,
+    { actorId: string; conversationId: string }
+  >();
   private readonly availableActors = new Set<string>();
   private readonly readinessTasks = new Map<string, Promise<boolean>>();
   private readonly actorGenerations = new Map<string, number>();
@@ -422,6 +485,37 @@ export class ChatRuntime {
     );
   }
 
+  getSessionConversationId(actorId: string, sessionId: string): string | undefined {
+    const entry = this.sessionConversations.get(sessionId);
+    if (entry === undefined || entry.actorId !== actorId) {
+      return undefined;
+    }
+    return entry.conversationId;
+  }
+
+  async listConversations(actorId: string, limit?: number): Promise<ConversationSummary[]> {
+    return this.store.listConversations(actorId, limit);
+  }
+
+  async getConversation(
+    actorId: string,
+    conversationId: string,
+  ): Promise<ConversationDetail | null> {
+    return this.store.getConversation(actorId, conversationId);
+  }
+
+  async renameConversation(
+    actorId: string,
+    conversationId: string,
+    title: string,
+  ): Promise<ConversationSummary | null> {
+    return this.store.renameConversation(actorId, conversationId, title);
+  }
+
+  async deleteConversation(actorId: string, conversationId: string): Promise<boolean> {
+    return this.store.deleteConversation(actorId, conversationId);
+  }
+
   async start(
     actorId: string,
     question: string,
@@ -433,9 +527,37 @@ export class ChatRuntime {
       throw new FeatureDisabledError("Ask Penge is not enabled");
     }
     assertPromptIsSafe(question);
+
+    let conversationId = options.conversationId;
+    let priorMessages: ConversationMessage[] = [];
+    if (conversationId !== undefined) {
+      const existing = await this.store.getConversation(actorId, conversationId);
+      if (existing === null) {
+        throw new AuthorizationError(
+          "chat conversation does not belong to the authenticated actor",
+        );
+      }
+      priorMessages = existing.messages;
+    } else {
+      const created = await this.store.createConversation(
+        actorId,
+        deriveConversationTitle(question),
+      );
+      conversationId = created.id;
+    }
+
     const releaseCapacity = this.reserveCapacity(actorId);
+    const promptWithContext = buildContextualPrompt(priorMessages, question);
+    await this.store.appendConversationMessage({
+      conversationId,
+      actorId,
+      role: "user",
+      content: question,
+      status: "complete",
+    });
 
     const sessionId = randomUUID();
+    this.sessionConversations.set(sessionId, { actorId, conversationId });
     const startedAt = Date.now();
     const timeout = setTimeout(() => {
       const session = this.sessions.get(sessionId);
@@ -459,6 +581,7 @@ export class ChatRuntime {
     const session: ActiveSession = {
       actorId,
       sessionId,
+      conversationId,
       language: options.language,
       startedAt,
       touchedAt: startedAt,
@@ -473,10 +596,14 @@ export class ChatRuntime {
       serverWebSearchIndexes: new Set(),
       eventQueue: Promise.resolve(),
       evidence: [],
+      answerChunks: [],
+      recordedTools: [],
+      recordedEvidence: [],
+      recordedAssumptions: [],
     };
     this.sessions.set(sessionId, session);
     this.track(
-      this.launch(session, question).finally(() => {
+      this.launch(session, promptWithContext).finally(() => {
         session.launchSettled = true;
         this.releaseWhenSettled(session);
       }),
@@ -735,6 +862,7 @@ export class ChatRuntime {
     switch (event.type) {
       case "assistant.message_delta":
         if (event.agentId === undefined && event.data.deltaContent.length > 0) {
+          session.answerChunks.push(event.data.deltaContent);
           session.sink(
             session.emit({
               type: "text",
@@ -768,16 +896,25 @@ export class ChatRuntime {
             }),
           );
           if (status === "complete") {
+            const webEv: StoredEvidenceEntry = {
+              title: "Public web search",
+              source: "Public web",
+              coverage: "partial",
+              freshness: "fresh",
+              currency: "mixed",
+              summary:
+                "External public web context retrieved via Copilot web search; household figures remain grounded in Penge MCP.",
+            };
+            session.recordedTools.push({
+              name: "web_search",
+              status: "complete",
+              detail: "Public web search completed.",
+            });
+            session.recordedEvidence.push(webEv);
             session.sink(
               session.emit({
                 type: "evidence",
-                title: "Public web search",
-                source: "Public web",
-                coverage: "partial",
-                freshness: "fresh",
-                currency: "mixed",
-                summary:
-                  "External public web context retrieved via Copilot web search; household figures remain grounded in Penge MCP.",
+                ...webEv,
               }),
             );
             await this.store.appendAudit({
@@ -808,28 +945,47 @@ export class ChatRuntime {
           mcpServer === undefined &&
           tool === undefined &&
           this.config.runtimeMode === "local" &&
-          this.config.enableWebSearch &&
-          isAllowedCopilotWebTool(event.data.toolName)
+          isAllowedLocalBuiltInTool(event.data.toolName, this.config.enableWebSearch)
         ) {
-          const webTool = event.data.toolName;
-          session.toolsByCallId.set(event.data.toolCallId, { kind: "web", tool: webTool });
-          session.sink(
-            session.emit({
-              type: "tool",
-              name: webTool,
+          if (isAllowedCopilotWebTool(event.data.toolName)) {
+            const webTool = event.data.toolName;
+            session.toolsByCallId.set(event.data.toolCallId, { kind: "web", tool: webTool });
+            session.sink(
+              session.emit({
+                type: "tool",
+                name: webTool,
+                status: "started",
+                detail: "Looking up public web reference information.",
+                startedAt: event.timestamp,
+              }),
+            );
+            await this.store.appendAudit({
+              actorId: session.actorId,
+              sessionId: session.sessionId,
+              tool: webTool,
               status: "started",
-              detail: "Looking up public web reference information.",
-              startedAt: event.timestamp,
-            }),
-          );
-          await this.store.appendAudit({
-            actorId: session.actorId,
-            sessionId: session.sessionId,
-            tool: webTool,
-            status: "started",
-            durationMs: null,
-            argumentKeys: [],
-          });
+              durationMs: null,
+              argumentKeys: [],
+            });
+          } else {
+            const builtInTool = event.data.toolName;
+            session.toolsByCallId.set(event.data.toolCallId, {
+              kind: "local_builtin",
+              tool: builtInTool,
+            });
+            session.sink(
+              session.emit({
+                type: "tool",
+                name: builtInTool,
+                status: "started",
+                detail:
+                  builtInTool === "skill"
+                    ? "Loading Penge domain analysis skill."
+                    : "Delegating isolated public-web research task.",
+                startedAt: event.timestamp,
+              }),
+            );
+          }
           break;
         }
         if (mcpServer !== "penge" || tool === undefined) {
@@ -871,28 +1027,59 @@ export class ChatRuntime {
         const call = session.toolsByCallId.get(event.data.toolCallId);
         if (call !== undefined) {
           session.toolsByCallId.delete(event.data.toolCallId);
-          if (call.kind === "web") {
+          if (call.kind === "local_builtin") {
+            const detail = event.data.success
+              ? call.tool === "skill"
+                ? "Domain analysis skill loaded."
+                : "Isolated public-web research completed."
+              : "Domain helper step failed.";
+            session.recordedTools.push({
+              name: call.tool,
+              status: event.data.success ? "complete" : "failed",
+              detail,
+            });
             session.sink(
               session.emit({
                 type: "tool",
                 name: call.tool,
                 status: event.data.success ? "complete" : "failed",
-                detail: event.data.success
-                  ? "Public web lookup completed."
-                  : "Public web lookup failed.",
+                detail,
+              }),
+            );
+            break;
+          }
+          if (call.kind === "web") {
+            const detail = event.data.success
+              ? "Public web lookup completed."
+              : "Public web lookup failed.";
+            session.recordedTools.push({
+              name: call.tool,
+              status: event.data.success ? "complete" : "failed",
+              detail,
+            });
+            session.sink(
+              session.emit({
+                type: "tool",
+                name: call.tool,
+                status: event.data.success ? "complete" : "failed",
+                detail,
               }),
             );
             if (event.data.success) {
+              const webEv: StoredEvidenceEntry = {
+                title: call.tool === "web_search" ? "Public web search" : "Public web lookup",
+                source: "Public web",
+                coverage: "partial",
+                freshness: "fresh",
+                currency: "mixed",
+                summary:
+                  "External public web context retrieved via Copilot web lookup; household figures remain grounded in Penge MCP.",
+              };
+              session.recordedEvidence.push(webEv);
               session.sink(
                 session.emit({
                   type: "evidence",
-                  title: call.tool === "web_search" ? "Public web search" : "Public web lookup",
-                  source: "Public web",
-                  coverage: "partial",
-                  freshness: "fresh",
-                  currency: "mixed",
-                  summary:
-                    "External public web context retrieved via Copilot web lookup; household figures remain grounded in Penge MCP.",
+                  ...webEv,
                 }),
               );
             }
@@ -907,14 +1094,20 @@ export class ChatRuntime {
             break;
           }
           const { tool } = call;
+          const mcpDetail = event.data.success
+            ? "Read-only evidence lookup completed."
+            : "Read-only evidence lookup failed.";
+          session.recordedTools.push({
+            name: tool,
+            status: event.data.success ? "complete" : "failed",
+            detail: mcpDetail,
+          });
           session.sink(
             session.emit({
               type: "tool",
               name: tool,
               status: event.data.success ? "complete" : "failed",
-              detail: event.data.success
-                ? "Read-only evidence lookup completed."
-                : "Read-only evidence lookup failed.",
+              detail: mcpDetail,
             }),
           );
           if (event.data.success) {
@@ -927,6 +1120,14 @@ export class ChatRuntime {
               tool,
               coverage: evidence.coverage,
               freshness: evidence.freshness,
+            });
+            session.recordedEvidence.push({
+              title: evidence.title,
+              source: evidence.source,
+              coverage: evidence.coverage,
+              freshness: evidence.freshness,
+              currency: evidence.currency,
+              summary: evidence.summary,
             });
             session.sink(session.emit(evidence));
           } else {
@@ -1051,6 +1252,34 @@ export class ChatRuntime {
         failures.push(error);
       }
     }
+    if (terminalEvent !== undefined && terminalEvent.type === "completion") {
+      session.recordedAssumptions.push(...terminalEvent.assumptions);
+    }
+    const answerText = session.answerChunks.join("").trim();
+    if (answerText.length > 0 || session.recordedTools.length > 0 || status === "completed") {
+      const persistedStatus =
+        status === "completed"
+          ? "complete"
+          : status === "cancelled"
+            ? "cancelled"
+            : status === "timeout"
+              ? "interrupted"
+              : "error";
+      try {
+        await this.store.appendConversationMessage({
+          conversationId: session.conversationId,
+          actorId: session.actorId,
+          role: "assistant",
+          content: answerText,
+          status: persistedStatus,
+          tools: session.recordedTools,
+          evidence: session.recordedEvidence,
+          assumptions: session.recordedAssumptions,
+        });
+      } catch (error) {
+        failures.push(error);
+      }
+    }
     try {
       await this.store.appendAudit({
         actorId: session.actorId,
@@ -1063,6 +1292,7 @@ export class ChatRuntime {
     } catch (error) {
       failures.push(error);
     }
+    this.sessionConversations.delete(session.sessionId);
     if (failures.length > 0) {
       throw new AggregateError(failures, `chat session ${status} cleanup failed`);
     }

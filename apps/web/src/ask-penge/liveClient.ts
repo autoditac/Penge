@@ -1,8 +1,16 @@
 import { z } from "zod";
 
 import { i18n } from "../i18n";
-import { ASK_STREAM_PROTOCOL_VERSION, askRequestSchema, askStreamEventSchema } from "./contract";
+import {
+  ASK_STREAM_PROTOCOL_VERSION,
+  askConversationDetailSchema,
+  askConversationSummarySchema,
+  askRequestSchema,
+  askStreamEventSchema,
+} from "./contract";
 import type {
+  AskConversationDetail,
+  AskConversationSummary,
   AskRequest,
   AskStreamErrorEvent,
   AskStreamEvent,
@@ -61,6 +69,13 @@ export const askAuthStatusSchema = z.union([oauthAskAuthStatusSchema, localAskAu
 
 const unlinkResponseSchema = z.object({ status: z.literal("unlinked") }).strict();
 const stopResponseSchema = z.object({ status: z.literal("cancelling") }).strict();
+const conversationsListResponseSchema = z
+  .object({ conversations: z.array(askConversationSummarySchema) })
+  .strict();
+const conversationDetailResponseSchema = z
+  .object({ conversation: askConversationDetailSchema })
+  .strict();
+const deleteConversationResponseSchema = z.object({ status: z.literal("deleted") }).strict();
 
 export type AskAuthStatus = z.infer<typeof askAuthStatusSchema>;
 export type FetchLike = typeof fetch;
@@ -81,6 +96,9 @@ export type AskChatClient = {
   readonly getStatus: () => Promise<AskAuthStatus>;
   readonly githubStartUrl: string;
   readonly unlinkGitHub: () => Promise<void>;
+  readonly listConversations: () => Promise<readonly AskConversationSummary[]>;
+  readonly getConversation: (conversationId: string) => Promise<AskConversationDetail>;
+  readonly deleteConversation: (conversationId: string) => Promise<void>;
   readonly transport: AskTransport;
 };
 
@@ -117,6 +135,53 @@ export function createAskChatClient(
           throw httpError("github_unlink_failed", i18n.t("ask:errors.unlinkFailed"), response);
         }
         unlinkResponseSchema.parse(await response.json());
+      }),
+    listConversations: () =>
+      withAuthRequestDeadline(async (signal) => {
+        const response = await fetchFn(endpoint(baseUrl, "v1/conversations"), {
+          credentials: "same-origin",
+          headers: { Accept: "application/json" },
+          signal,
+        });
+        if (!response.ok) {
+          throw httpError("conversations_list_failed", i18n.t("ask:history.loadFailed"), response);
+        }
+        return conversationsListResponseSchema.parse(await response.json()).conversations;
+      }),
+    getConversation: (conversationId: string) =>
+      withAuthRequestDeadline(async (signal) => {
+        const response = await fetchFn(
+          endpoint(baseUrl, `v1/conversations/${encodeURIComponent(conversationId)}`),
+          {
+            credentials: "same-origin",
+            headers: { Accept: "application/json" },
+            signal,
+          },
+        );
+        if (!response.ok) {
+          throw httpError("conversation_load_failed", i18n.t("ask:history.loadFailed"), response);
+        }
+        return conversationDetailResponseSchema.parse(await response.json()).conversation;
+      }),
+    deleteConversation: (conversationId: string) =>
+      withAuthRequestDeadline(async (signal) => {
+        const response = await fetchFn(
+          endpoint(baseUrl, `v1/conversations/${encodeURIComponent(conversationId)}`),
+          {
+            method: "DELETE",
+            credentials: "same-origin",
+            headers: { Accept: "application/json" },
+            signal,
+          },
+        );
+        if (!response.ok) {
+          throw httpError(
+            "conversation_delete_failed",
+            i18n.t("ask:history.deleteFailed"),
+            response,
+          );
+        }
+        deleteConversationResponseSchema.parse(await response.json());
       }),
     transport: createFetchAskTransport(baseUrl, fetchFn),
   };
@@ -228,6 +293,8 @@ function createFetchAskTransport(baseUrl: URL, fetchFn: FetchLike): AskTransport
       const request = askRequestSchema.parse(candidate);
       const controller = new AbortController();
       const listeners = new Set<(event: unknown) => void>();
+      const conversationListeners = new Set<(conversationId: string) => void>();
+      let resolvedConversationId: string | null = null;
       let started = false;
       let closed = false;
       let userStopped = false;
@@ -383,6 +450,15 @@ function createFetchAskTransport(baseUrl: URL, fetchFn: FetchLike): AskTransport
           if (responseSessionId) {
             sessionId = responseSessionId;
           }
+          const responseConversationId = response.headers
+            .get("X-Penge-Chat-Conversation-Id")
+            ?.trim();
+          if (responseConversationId) {
+            resolvedConversationId = responseConversationId;
+            for (const listener of conversationListeners) {
+              listener(responseConversationId);
+            }
+          }
           if (response.body === null) {
             emitClientError("session_interrupted", i18n.t("ask:errors.bodyUnavailable"), true);
             return;
@@ -472,6 +548,15 @@ function createFetchAskTransport(baseUrl: URL, fetchFn: FetchLike): AskTransport
           }
           return () => {
             listeners.delete(callback);
+          };
+        },
+        onConversationId: (callback) => {
+          conversationListeners.add(callback);
+          if (resolvedConversationId !== null) {
+            callback(resolvedConversationId);
+          }
+          return () => {
+            conversationListeners.delete(callback);
           };
         },
       };

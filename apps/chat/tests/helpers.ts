@@ -1,8 +1,18 @@
+import { randomUUID } from "node:crypto";
 import { ToolSet, type SessionConfig } from "@github/copilot-sdk";
 
 import type { ChatConfig } from "../src/config.js";
 import type { EncryptedEnvelope } from "../src/identity.js";
-import type { AuditEvent, ChatStore, LockedOAuthActorStore, OAuthLink } from "../src/store.js";
+import type {
+  AppendConversationMessageInput,
+  AuditEvent,
+  ChatStore,
+  ConversationDetail,
+  ConversationMessage,
+  ConversationSummary,
+  LockedOAuthActorStore,
+  OAuthLink,
+} from "../src/store.js";
 
 export function syntheticConfig(overrides: Partial<ChatConfig> = {}): ChatConfig {
   return {
@@ -31,7 +41,8 @@ export function syntheticConfig(overrides: Partial<ChatConfig> = {}): ChatConfig
     fallbackModel: undefined,
     productionEnabled: true,
     enableWebSearch: false,
-    mcpToolContractVersion: "adr-0075-v1",
+    trustLocalProxyUser: false,
+    mcpToolContractVersion: "adr-0076-v1",
     mcpCommand: "pnpm",
     mcpArgs: ["--filter", "@penge/mcp", "start"],
     mcpWorkingDirectory: "/srv/penge",
@@ -52,18 +63,21 @@ export function syntheticConfig(overrides: Partial<ChatConfig> = {}): ChatConfig
   };
 }
 
+function toComparableValue(value: unknown): unknown {
+  if (value instanceof ToolSet) return value.toArray();
+  if (typeof value === "function") return "[function]";
+  if (Array.isArray(value)) return value.map(toComparableValue);
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([k, v]) => [k, toComparableValue(v)]),
+    );
+  }
+  return value;
+}
+
 /** Session config with functions and ToolSets replaced by comparable values for deep equality. */
 export function comparableSessionConfig(session: SessionConfig): Record<string, unknown> {
-  return Object.fromEntries(
-    Object.entries(session).map(([key, value]: [string, unknown]) => [
-      key,
-      value instanceof ToolSet
-        ? value.toArray()
-        : typeof value === "function"
-          ? "[function]"
-          : value,
-    ]),
-  );
+  return toComparableValue(session) as Record<string, unknown>;
 }
 
 export class MemoryChatStore implements ChatStore {
@@ -73,6 +87,7 @@ export class MemoryChatStore implements ChatStore {
   >();
   readonly links = new Map<string, OAuthLink>();
   readonly audits: AuditEvent[] = [];
+  readonly conversations = new Map<string, ConversationDetail>();
   private readonly oauthActorLocks = new Map<string, Promise<void>>();
 
   async withOAuthActorLock<T>(
@@ -191,6 +206,99 @@ export class MemoryChatStore implements ChatStore {
 
   async appendAudit(event: AuditEvent): Promise<void> {
     this.audits.push(event);
+  }
+
+  async listConversations(actorId: string, limit = 100): Promise<ConversationSummary[]> {
+    return [...this.conversations.values()]
+      .filter((c) => c.actorId === actorId)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.id.localeCompare(a.id))
+      .slice(0, limit)
+      .map((c) => ({
+        id: c.id,
+        actorId: c.actorId,
+        title: c.title,
+        createdAt: c.createdAt,
+        updatedAt: c.updatedAt,
+        messageCount: c.messages.length,
+      }));
+  }
+
+  async getConversation(
+    actorId: string,
+    conversationId: string,
+  ): Promise<ConversationDetail | null> {
+    const conv = this.conversations.get(conversationId);
+    if (conv === undefined || conv.actorId !== actorId) return null;
+    return { ...conv, messages: [...conv.messages] };
+  }
+
+  async createConversation(
+    actorId: string,
+    title: string,
+    id = randomUUID(),
+  ): Promise<ConversationSummary> {
+    const now = new Date().toISOString();
+    const detail: ConversationDetail = {
+      id,
+      actorId,
+      title,
+      createdAt: now,
+      updatedAt: now,
+      messages: [],
+    };
+    this.conversations.set(id, detail);
+    return { id, actorId, title, createdAt: now, updatedAt: now, messageCount: 0 };
+  }
+
+  async appendConversationMessage(
+    input: AppendConversationMessageInput,
+  ): Promise<ConversationMessage> {
+    const conv = this.conversations.get(input.conversationId);
+    if (conv === undefined || conv.actorId !== input.actorId) {
+      throw new Error("conversation not found for actor");
+    }
+    const now = new Date().toISOString();
+    const msg: ConversationMessage = {
+      id: randomUUID(),
+      conversationId: input.conversationId,
+      actorId: input.actorId,
+      sequence: conv.messages.length,
+      role: input.role,
+      content: input.content,
+      status: input.status,
+      tools: input.tools ?? [],
+      evidence: input.evidence ?? [],
+      assumptions: input.assumptions ?? [],
+      createdAt: now,
+    };
+    conv.messages.push(msg);
+    conv.updatedAt = now;
+    return msg;
+  }
+
+  async renameConversation(
+    actorId: string,
+    conversationId: string,
+    title: string,
+  ): Promise<ConversationSummary | null> {
+    const conv = this.conversations.get(conversationId);
+    if (conv === undefined || conv.actorId !== actorId) return null;
+    conv.title = title;
+    conv.updatedAt = new Date().toISOString();
+    return {
+      id: conv.id,
+      actorId: conv.actorId,
+      title: conv.title,
+      createdAt: conv.createdAt,
+      updatedAt: conv.updatedAt,
+      messageCount: conv.messages.length,
+    };
+  }
+
+  async deleteConversation(actorId: string, conversationId: string): Promise<boolean> {
+    const conv = this.conversations.get(conversationId);
+    if (conv === undefined || conv.actorId !== actorId) return false;
+    return this.conversations.delete(conversationId);
   }
 
   async close(): Promise<void> {}

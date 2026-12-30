@@ -74,6 +74,7 @@ async function main(): Promise<void> {
     extraTools: createPengeTools({
       runner: snapshotRunner,
       vaultRoot: config.vaultRoot,
+      knowledgeDir: config.knowledgeDir,
       unrestrictedLocal: !config.redactText,
     }),
   });

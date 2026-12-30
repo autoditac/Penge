@@ -26,6 +26,8 @@ const expectedTools = [
   "run_scenario",
   "answer_planning_question",
   "search_documents",
+  "list_knowledge_concepts",
+  "read_knowledge_concept",
   "suggest_import_mapping",
 ];
 
@@ -47,7 +49,7 @@ describe("MCP stdio tools/list contract", () => {
       const list = await client.listTools();
 
       expect(list.tools.map((tool) => tool.name)).toEqual(expectedTools);
-      expect(list.tools).toHaveLength(21);
+      expect(list.tools).toHaveLength(23);
       expect(list.tools.every((tool) => tool.annotations?.readOnlyHint === true)).toBe(true);
       expect(list.tools.every((tool) => tool.outputSchema?.type === "object")).toBe(true);
 

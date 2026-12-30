@@ -155,7 +155,7 @@ function createIdleTransport(onStart?: (request: AskRequest) => void): AskTransp
 }
 
 const QUESTION = "Synthetic question";
-const READY_NOTICE = "Each question is answered on its own; the conversation is not saved.";
+const READY_NOTICE = "Conversations are saved for your account and used as context for follow-ups.";
 
 function composer(): HTMLElement {
   return screen.getByRole("textbox", { name: "Ask Penge" });
@@ -1539,7 +1539,9 @@ describe("AskPengePage", () => {
     render(<AskPengePage authState="linked" modelAvailable transport={transport} />);
 
     expect(
-      screen.getByText("Jede Frage wird für sich beantwortet; der Chat wird nicht gespeichert."),
+      screen.getByText(
+        "Gespräche werden für dein Konto gespeichert und als Kontext für Rückfragen genutzt.",
+      ),
     ).toBeInTheDocument();
     const user = userEvent.setup();
     await user.type(screen.getByRole("textbox", { name: "Frag Penge" }), QUESTION);
@@ -1588,6 +1590,94 @@ describe("AskPengePage", () => {
     for (const button of within(group).getAllByRole("button")) {
       expect(button).toBeDisabled();
     }
+  });
+
+  it("loads saved conversations from History and sends conversationId on follow-ups", async () => {
+    const convId = "11111111-1111-4111-8111-111111111111";
+    const requests: AskRequest[] = [];
+    const events = createImmediateTransport([
+      textEvent(0, "Follow-up answer."),
+      completionEvent(1),
+    ]);
+    const transport: AskTransport = {
+      start(request) {
+        requests.push(request);
+        return events.start(request);
+      },
+    };
+    const onListConversations = vi.fn().mockResolvedValue([
+      {
+        id: convId,
+        actorId: "local-owner",
+        title: "FIRE age-60 check",
+        createdAt: "2026-12-30T10:00:00.000Z",
+        updatedAt: "2026-12-30T10:05:00.000Z",
+        messageCount: 2,
+      },
+    ]);
+    const onLoadConversation = vi.fn().mockResolvedValue({
+      id: convId,
+      actorId: "local-owner",
+      title: "FIRE age-60 check",
+      createdAt: "2026-12-30T10:00:00.000Z",
+      updatedAt: "2026-12-30T10:05:00.000Z",
+      messages: [
+        {
+          id: "m1",
+          conversationId: convId,
+          actorId: "local-owner",
+          sequence: 0,
+          role: "user" as const,
+          content: "Can we retire at 60?",
+          status: "complete" as const,
+          tools: [],
+          evidence: [],
+          assumptions: [],
+          createdAt: "2026-12-30T10:00:00.000Z",
+        },
+        {
+          id: "m2",
+          conversationId: convId,
+          actorId: "local-owner",
+          sequence: 1,
+          role: "assistant" as const,
+          content: "Yes, with a liquid bridge.",
+          status: "complete" as const,
+          tools: [],
+          evidence: [],
+          assumptions: [],
+          createdAt: "2026-12-30T10:05:00.000Z",
+        },
+      ],
+    });
+    const onDeleteConversation = vi.fn().mockResolvedValue(undefined);
+
+    const user = userEvent.setup();
+    render(
+      <AskPengePage
+        authState="linked"
+        modelAvailable
+        transport={transport}
+        onListConversations={onListConversations}
+        onLoadConversation={onLoadConversation}
+        onDeleteConversation={onDeleteConversation}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "History" }));
+    expect(await screen.findByText("FIRE age-60 check")).toBeInTheDocument();
+    await user.click(screen.getByText("FIRE age-60 check"));
+
+    const transcript = await screen.findByRole("list", { name: "Conversation transcript" });
+    expect(within(transcript).getByText("Can we retire at 60?")).toBeInTheDocument();
+    expect(within(transcript).getByText("Yes, with a liquid bridge.")).toBeInTheDocument();
+
+    await askQuestion(user, "What about the emergency fund?");
+    expect(requests[0]).toEqual({
+      question: "What about the emergency fund?",
+      language: "en",
+      conversationId: convId,
+    });
   });
 
   it("rejects gaps, cross-session events, and events after a terminal event", () => {

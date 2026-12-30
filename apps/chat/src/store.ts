@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { z } from "zod/v3";
 
@@ -5,6 +6,81 @@ import { DatabasePolicyError } from "./errors.js";
 import type { EncryptedEnvelope } from "./identity.js";
 
 const { Pool } = pg;
+
+export const StoredToolEntrySchema = z
+  .object({
+    name: z.string().min(1),
+    status: z.enum(["started", "running", "complete", "failed"]),
+    detail: z.string(),
+    startedAt: z.string().datetime().optional(),
+  })
+  .strict();
+
+export const StoredEvidenceEntrySchema = z
+  .object({
+    title: z.string().min(1),
+    source: z.string().min(1),
+    coverage: z.enum(["full", "partial", "missing"]),
+    freshness: z.enum(["fresh", "stale", "missing"]),
+    currency: z.enum(["EUR", "DKK", "mixed"]),
+    summary: z.string(),
+  })
+  .strict();
+
+export const ConversationMessageSchema = z
+  .object({
+    id: z.string().min(1),
+    conversationId: z.string().min(1),
+    actorId: z.string().min(1),
+    sequence: z.number().int().nonnegative(),
+    role: z.enum(["user", "assistant"]),
+    content: z.string(),
+    status: z.enum(["complete", "cancelled", "error", "interrupted"]),
+    tools: z.array(StoredToolEntrySchema),
+    evidence: z.array(StoredEvidenceEntrySchema),
+    assumptions: z.array(z.string()),
+    createdAt: z.string().datetime(),
+  })
+  .strict();
+
+export const ConversationSummarySchema = z
+  .object({
+    id: z.string().min(1),
+    actorId: z.string().min(1),
+    title: z.string().min(1).max(160),
+    createdAt: z.string().datetime(),
+    updatedAt: z.string().datetime(),
+    messageCount: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export const ConversationDetailSchema = z
+  .object({
+    id: z.string().min(1),
+    actorId: z.string().min(1),
+    title: z.string().min(1).max(160),
+    createdAt: z.string().datetime(),
+    updatedAt: z.string().datetime(),
+    messages: z.array(ConversationMessageSchema),
+  })
+  .strict();
+
+export type StoredToolEntry = z.infer<typeof StoredToolEntrySchema>;
+export type StoredEvidenceEntry = z.infer<typeof StoredEvidenceEntrySchema>;
+export type ConversationMessage = z.infer<typeof ConversationMessageSchema>;
+export type ConversationSummary = z.infer<typeof ConversationSummarySchema>;
+export type ConversationDetail = z.infer<typeof ConversationDetailSchema>;
+
+export interface AppendConversationMessageInput {
+  conversationId: string;
+  actorId: string;
+  role: "user" | "assistant";
+  content: string;
+  status: "complete" | "cancelled" | "error" | "interrupted";
+  tools?: StoredToolEntry[];
+  evidence?: StoredEvidenceEntry[];
+  assumptions?: string[];
+}
 
 export const OAuthLinkSchema = z
   .object({
@@ -76,6 +152,16 @@ export interface ChatStore {
   getOAuthLink(actorId: string): Promise<OAuthLink | null>;
   deleteOAuthLink(actorId: string): Promise<void>;
   appendAudit(event: AuditEvent): Promise<void>;
+  listConversations(actorId: string, limit?: number): Promise<ConversationSummary[]>;
+  getConversation(actorId: string, conversationId: string): Promise<ConversationDetail | null>;
+  createConversation(actorId: string, title: string, id?: string): Promise<ConversationSummary>;
+  appendConversationMessage(input: AppendConversationMessageInput): Promise<ConversationMessage>;
+  renameConversation(
+    actorId: string,
+    conversationId: string,
+    title: string,
+  ): Promise<ConversationSummary | null>;
+  deleteConversation(actorId: string, conversationId: string): Promise<boolean>;
   close(): Promise<void>;
 }
 
@@ -428,6 +514,250 @@ export class PostgresChatStore implements ChatStore {
     );
   }
 
+  async listConversations(actorId: string, limit = 100): Promise<ConversationSummary[]> {
+    const boundedLimit = Math.max(1, Math.min(limit, 200));
+    const result = await this.pool.query<{
+      id: string;
+      actor_id: string;
+      title: string;
+      created_at: Date;
+      updated_at: Date;
+      message_count: string | number;
+    }>(
+      `SELECT
+         c.id,
+         c.actor_id,
+         c.title,
+         c.created_at,
+         c.updated_at,
+         COUNT(m.id)::int AS message_count
+       FROM chat_conversation AS c
+       LEFT JOIN chat_message AS m ON m.conversation_id = c.id
+       WHERE c.actor_id = $1
+       GROUP BY c.id, c.actor_id, c.title, c.created_at, c.updated_at
+       ORDER BY c.updated_at DESC, c.id DESC
+       LIMIT $2`,
+      [actorId, boundedLimit],
+    );
+    return result.rows.map((row) =>
+      ConversationSummarySchema.parse({
+        id: row.id,
+        actorId: row.actor_id,
+        title: row.title,
+        createdAt: row.created_at.toISOString(),
+        updatedAt: row.updated_at.toISOString(),
+        messageCount: Number(row.message_count),
+      }),
+    );
+  }
+
+  async getConversation(
+    actorId: string,
+    conversationId: string,
+  ): Promise<ConversationDetail | null> {
+    const convResult = await this.pool.query<{
+      id: string;
+      actor_id: string;
+      title: string;
+      created_at: Date;
+      updated_at: Date;
+    }>(
+      `SELECT id, actor_id, title, created_at, updated_at
+       FROM chat_conversation
+       WHERE id = $1 AND actor_id = $2`,
+      [conversationId, actorId],
+    );
+    const conv = convResult.rows[0];
+    if (conv === undefined) {
+      return null;
+    }
+    const msgResult = await this.pool.query<{
+      id: string;
+      conversation_id: string;
+      actor_id: string;
+      sequence: number;
+      role: "user" | "assistant";
+      content: string;
+      status: "complete" | "cancelled" | "error" | "interrupted";
+      tools_json: unknown;
+      evidence_json: unknown;
+      assumptions_json: unknown;
+      created_at: Date;
+    }>(
+      `SELECT
+         id, conversation_id, actor_id, sequence, role, content, status,
+         tools_json, evidence_json, assumptions_json, created_at
+       FROM chat_message
+       WHERE conversation_id = $1 AND actor_id = $2
+       ORDER BY sequence ASC`,
+      [conversationId, actorId],
+    );
+    return ConversationDetailSchema.parse({
+      id: conv.id,
+      actorId: conv.actor_id,
+      title: conv.title,
+      createdAt: conv.created_at.toISOString(),
+      updatedAt: conv.updated_at.toISOString(),
+      messages: msgResult.rows.map((row) => ({
+        id: row.id,
+        conversationId: row.conversation_id,
+        actorId: row.actor_id,
+        sequence: row.sequence,
+        role: row.role,
+        content: row.content,
+        status: row.status,
+        tools: Array.isArray(row.tools_json) ? row.tools_json : [],
+        evidence: Array.isArray(row.evidence_json) ? row.evidence_json : [],
+        assumptions: Array.isArray(row.assumptions_json) ? row.assumptions_json : [],
+        createdAt: row.created_at.toISOString(),
+      })),
+    });
+  }
+
+  async createConversation(
+    actorId: string,
+    title: string,
+    id = randomUUID(),
+  ): Promise<ConversationSummary> {
+    const safeTitle = title.trim().slice(0, 160) || "New conversation";
+    const result = await this.pool.query<{
+      id: string;
+      actor_id: string;
+      title: string;
+      created_at: Date;
+      updated_at: Date;
+    }>(
+      `INSERT INTO chat_conversation (id, actor_id, title)
+       VALUES ($1, $2, $3)
+       RETURNING id, actor_id, title, created_at, updated_at`,
+      [id, actorId, safeTitle],
+    );
+    const row = result.rows[0]!;
+    return ConversationSummarySchema.parse({
+      id: row.id,
+      actorId: row.actor_id,
+      title: row.title,
+      createdAt: row.created_at.toISOString(),
+      updatedAt: row.updated_at.toISOString(),
+      messageCount: 0,
+    });
+  }
+
+  async appendConversationMessage(
+    input: AppendConversationMessageInput,
+  ): Promise<ConversationMessage> {
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const convCheck = await client.query<{ id: string }>(
+        `SELECT id FROM chat_conversation WHERE id = $1 AND actor_id = $2 FOR UPDATE`,
+        [input.conversationId, input.actorId],
+      );
+      if (convCheck.rows.length === 0) {
+        throw new DatabasePolicyError("conversation not found for actor");
+      }
+      const seqResult = await client.query<{ next_seq: number }>(
+        `SELECT COALESCE(MAX(sequence) + 1, 0)::int AS next_seq
+         FROM chat_message
+         WHERE conversation_id = $1`,
+        [input.conversationId],
+      );
+      const nextSeq = seqResult.rows[0]?.next_seq ?? 0;
+      const msgId = randomUUID();
+      const tools = (input.tools ?? []).map((t) => StoredToolEntrySchema.parse(t));
+      const evidence = (input.evidence ?? []).map((e) => StoredEvidenceEntrySchema.parse(e));
+      const assumptions = input.assumptions ?? [];
+      const insertResult = await client.query<{ created_at: Date }>(
+        `INSERT INTO chat_message
+           (id, conversation_id, actor_id, sequence, role, content, status, tools_json, evidence_json, assumptions_json)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb, $10::jsonb)
+         RETURNING created_at`,
+        [
+          msgId,
+          input.conversationId,
+          input.actorId,
+          nextSeq,
+          input.role,
+          input.content,
+          input.status,
+          JSON.stringify(tools),
+          JSON.stringify(evidence),
+          JSON.stringify(assumptions),
+        ],
+      );
+      await client.query(
+        `UPDATE chat_conversation SET updated_at = now() WHERE id = $1 AND actor_id = $2`,
+        [input.conversationId, input.actorId],
+      );
+      await client.query("COMMIT");
+      return ConversationMessageSchema.parse({
+        id: msgId,
+        conversationId: input.conversationId,
+        actorId: input.actorId,
+        sequence: nextSeq,
+        role: input.role,
+        content: input.content,
+        status: input.status,
+        tools,
+        evidence,
+        assumptions,
+        createdAt: insertResult.rows[0]!.created_at.toISOString(),
+      });
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async renameConversation(
+    actorId: string,
+    conversationId: string,
+    title: string,
+  ): Promise<ConversationSummary | null> {
+    const safeTitle = title.trim().slice(0, 160);
+    if (safeTitle === "") return null;
+    const result = await this.pool.query<{
+      id: string;
+      actor_id: string;
+      title: string;
+      created_at: Date;
+      updated_at: Date;
+      message_count: string | number;
+    }>(
+      `UPDATE chat_conversation
+       SET title = $3, updated_at = now()
+       WHERE id = $1 AND actor_id = $2
+       RETURNING
+         id,
+         actor_id,
+         title,
+         created_at,
+         updated_at,
+         (SELECT COUNT(*)::int FROM chat_message WHERE conversation_id = chat_conversation.id) AS message_count`,
+      [conversationId, actorId, safeTitle],
+    );
+    const row = result.rows[0];
+    if (row === undefined) return null;
+    return ConversationSummarySchema.parse({
+      id: row.id,
+      actorId: row.actor_id,
+      title: row.title,
+      createdAt: row.created_at.toISOString(),
+      updatedAt: row.updated_at.toISOString(),
+      messageCount: Number(row.message_count),
+    });
+  }
+
+  async deleteConversation(actorId: string, conversationId: string): Promise<boolean> {
+    const result = await this.pool.query(
+      `DELETE FROM chat_conversation WHERE id = $1 AND actor_id = $2`,
+      [conversationId, actorId],
+    );
+    return (result.rowCount ?? 0) > 0;
+  }
+
   async close(): Promise<void> {
     await this.pool.end();
   }
@@ -458,7 +788,15 @@ export async function assertNoFinanceTableAccess(queryable: Queryable): Promise<
            'SELECT,INSERT,UPDATE,REFERENCES'
          )
        )`,
-    [["chat_oauth_state", "chat_oauth_link", "chat_audit_event"]],
+    [
+      [
+        "chat_oauth_state",
+        "chat_oauth_link",
+        "chat_audit_event",
+        "chat_conversation",
+        "chat_message",
+      ],
+    ],
   );
   if (result.rows.length > 0) {
     throw new DatabasePolicyError(
@@ -478,6 +816,7 @@ export class InMemoryChatStore implements ChatStore {
   >();
   private readonly links = new Map<string, OAuthLink>();
   private readonly oauthActorLocks = new Map<string, Promise<void>>();
+  private readonly conversations = new Map<string, ConversationDetail>();
 
   constructor(private readonly maxAuditEntries = 1_000) {}
 
@@ -595,8 +934,119 @@ export class InMemoryChatStore implements ChatStore {
     this.audits.push(parsed);
   }
 
+  async listConversations(actorId: string, limit = 100): Promise<ConversationSummary[]> {
+    const boundedLimit = Math.max(1, Math.min(limit, 200));
+    return [...this.conversations.values()]
+      .filter((conv) => conv.actorId === actorId)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.id.localeCompare(a.id))
+      .slice(0, boundedLimit)
+      .map((conv) => ({
+        id: conv.id,
+        actorId: conv.actorId,
+        title: conv.title,
+        createdAt: conv.createdAt,
+        updatedAt: conv.updatedAt,
+        messageCount: conv.messages.length,
+      }));
+  }
+
+  async getConversation(
+    actorId: string,
+    conversationId: string,
+  ): Promise<ConversationDetail | null> {
+    const conv = this.conversations.get(conversationId);
+    if (conv === undefined || conv.actorId !== actorId) {
+      return null;
+    }
+    return { ...conv, messages: [...conv.messages] };
+  }
+
+  async createConversation(
+    actorId: string,
+    title: string,
+    id = randomUUID(),
+  ): Promise<ConversationSummary> {
+    const now = new Date().toISOString();
+    const safeTitle = title.trim().slice(0, 160) || "New conversation";
+    const detail: ConversationDetail = {
+      id,
+      actorId,
+      title: safeTitle,
+      createdAt: now,
+      updatedAt: now,
+      messages: [],
+    };
+    this.conversations.set(id, detail);
+    return {
+      id,
+      actorId,
+      title: safeTitle,
+      createdAt: now,
+      updatedAt: now,
+      messageCount: 0,
+    };
+  }
+
+  async appendConversationMessage(
+    input: AppendConversationMessageInput,
+  ): Promise<ConversationMessage> {
+    const conv = this.conversations.get(input.conversationId);
+    if (conv === undefined || conv.actorId !== input.actorId) {
+      throw new DatabasePolicyError("conversation not found for actor");
+    }
+    const now = new Date().toISOString();
+    const message: ConversationMessage = ConversationMessageSchema.parse({
+      id: randomUUID(),
+      conversationId: input.conversationId,
+      actorId: input.actorId,
+      sequence: conv.messages.length,
+      role: input.role,
+      content: input.content,
+      status: input.status,
+      tools: input.tools ?? [],
+      evidence: input.evidence ?? [],
+      assumptions: input.assumptions ?? [],
+      createdAt: now,
+    });
+    conv.messages.push(message);
+    conv.updatedAt = now;
+    return message;
+  }
+
+  async renameConversation(
+    actorId: string,
+    conversationId: string,
+    title: string,
+  ): Promise<ConversationSummary | null> {
+    const conv = this.conversations.get(conversationId);
+    if (conv === undefined || conv.actorId !== actorId) {
+      return null;
+    }
+    const safeTitle = title.trim().slice(0, 160);
+    if (safeTitle === "") return null;
+    conv.title = safeTitle;
+    conv.updatedAt = new Date().toISOString();
+    return {
+      id: conv.id,
+      actorId: conv.actorId,
+      title: conv.title,
+      createdAt: conv.createdAt,
+      updatedAt: conv.updatedAt,
+      messageCount: conv.messages.length,
+    };
+  }
+
+  async deleteConversation(actorId: string, conversationId: string): Promise<boolean> {
+    const conv = this.conversations.get(conversationId);
+    if (conv === undefined || conv.actorId !== actorId) {
+      return false;
+    }
+    return this.conversations.delete(conversationId);
+  }
+
   async close(): Promise<void> {
     this.states.clear();
     this.links.clear();
+    this.conversations.clear();
   }
 }

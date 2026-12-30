@@ -17,7 +17,7 @@ import type { FetchLike } from "../src/ask-penge/liveClient";
 
 const currentLocation = "https://penge.example/app/ask";
 const baseUrl = "/chat/";
-const READY_NOTICE = "Each question is answered on its own; the conversation is not saved.";
+const READY_NOTICE = "Conversations are saved for your account and used as context for follow-ups.";
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {

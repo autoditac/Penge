@@ -141,16 +141,25 @@ Before starting `penge-chat.service` for the first time on a self-hosted server:
    podman secret create penge-chat-github-token /secure/path/copilot-github-token
    sudo install -d -o 1000 -g 1000 -m 0755 \
      /var/lib/penge/chat/vault \
+     /var/lib/penge/chat/knowledge \
      /var/lib/penge/chat/sim \
      /var/lib/penge/chat/tax
    ```
 
    Remove the temporary secret files immediately after `podman secret create`.
    Place your household simulation baseline JSON at
-   `/var/lib/penge/chat/sim/baseline.json` and per-year tax holding specs at
-   `/var/lib/penge/chat/tax/<year>.json` (readable by UID/GID `1000`); the
-   Quadlet mounts `/var/lib/penge/chat/{vault,sim,tax}` read-only into
-   `/data/{vault,sim,tax}` inside `penge-chat`.
+   `/var/lib/penge/chat/sim/baseline.json`, per-year tax holding specs at
+   `/var/lib/penge/chat/tax/<year>.json`, and your private Open Knowledge Format
+   (OKF) Markdown bundle under `/var/lib/penge/chat/knowledge/` (readable by
+   UID/GID `1000`); the Quadlet mounts `/var/lib/penge/chat/{vault,knowledge,sim,tax}`
+   read-only into `/data/{vault,knowledge,sim,tax}` inside `penge-chat`.
+   To persist Ask Penge conversations indefinitely per `oauth2-proxy` user in
+   PostgreSQL ([ADR-0076](../decisions/0076-ask-penge-persistent-history-okf-and-skills.md)),
+   provision the dedicated chat database (`apps/chat/migrations`) with role
+   `penge_chat_oauth` granted `SELECT, INSERT, UPDATE, DELETE` on
+   `chat_oauth_link`, `chat_oauth_state`, `chat_conversation`, `chat_message`
+   and `INSERT` on `chat_audit_event`, store its URL as a `0400` Podman secret,
+   and set `PENGE_CHAT_DATABASE_URL_FILE` in `/etc/penge/penge-chat.env`.
 
 ## Scheduled Enable Banking and net-worth refresh
 

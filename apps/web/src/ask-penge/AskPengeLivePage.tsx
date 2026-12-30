@@ -168,6 +168,9 @@ function ConfiguredAskPengePage({
       {...(retrySignOut ? { retryLabel: t("live.retrySignOut") } : {})}
       onAuthExpired={refreshStatusUnlessUnlinking}
       onModelUnavailable={refreshStatusUnlessUnlinking}
+      onListConversations={client.listConversations}
+      onLoadConversation={client.getConversation}
+      onDeleteConversation={client.deleteConversation}
       {...(!isLocalAuth ? { onLinkGitHub: () => navigate(client.githubStartUrl) } : {})}
       {...(!isLocalAuth && (status?.github.state === "linked" || status?.github.state === "expired")
         ? { onUnlinkGitHub: unlinkGitHub }

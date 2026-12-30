@@ -21,10 +21,12 @@ async function main(): Promise<void> {
   const logger = pino({ level: "info" });
   let shutdown: ((reason: string) => Promise<void>) | undefined;
   let poolFailed = false;
+  const chatDatabaseUrl =
+    config.runtimeMode === "local" ? config.chatHistoryDatabaseUrl : config.databaseUrl;
   const store: ChatStore =
-    config.runtimeMode === "local"
+    chatDatabaseUrl === undefined
       ? new InMemoryChatStore()
-      : await PostgresChatStore.connect(config.databaseUrl, config.databaseRole, {
+      : await PostgresChatStore.connect(chatDatabaseUrl, config.databaseRole, {
           timeoutMs: Math.min(config.requestTimeoutMs, 5_000),
           onPoolError: (error) => {
             poolFailed = true;

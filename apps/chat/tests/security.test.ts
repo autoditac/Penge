@@ -35,6 +35,8 @@ describe("read-only MCP policy", () => {
     "run_scenario",
     "answer_planning_question",
     "search_documents",
+    "list_knowledge_concepts",
+    "read_knowledge_concept",
     "suggest_import_mapping",
   ] as const;
 

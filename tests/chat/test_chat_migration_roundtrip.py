@@ -16,7 +16,13 @@ from alembic import command
 from alembic.config import Config
 
 ADMIN_URL_ENV = "PENGE_CHAT_MIGRATION_TEST_ADMIN_URL"
-CHAT_TABLES = {"chat_oauth_link", "chat_oauth_state", "chat_audit_event"}
+CHAT_TABLES = {
+    "chat_oauth_link",
+    "chat_oauth_state",
+    "chat_audit_event",
+    "chat_conversation",
+    "chat_message",
+}
 
 
 def _synthetic_password(suffix: str) -> str:
@@ -177,8 +183,9 @@ def _run_store_postgres_tests(admin_url: str, resources: IsolatedResources) -> N
             connection.execute(sa.text(f'GRANT USAGE ON SCHEMA public TO "{store_role}"'))
             connection.execute(
                 sa.text(
-                    f"GRANT SELECT, INSERT, UPDATE, DELETE ON "
-                    f'chat_oauth_link, chat_oauth_state TO "{store_role}"'
+                    "GRANT SELECT, INSERT, UPDATE, DELETE ON "
+                    "chat_oauth_link, chat_oauth_state, chat_conversation, chat_message "
+                    f'TO "{store_role}"'
                 )
             )
             connection.execute(sa.text(f'GRANT INSERT ON chat_audit_event TO "{store_role}"'))

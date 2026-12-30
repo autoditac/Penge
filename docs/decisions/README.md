@@ -69,3 +69,4 @@ We use the [MADR](https://adr.github.io/madr/) template — see [`adr-template.m
 | [0073](0073-mit-pfa-json-bundle-import.md) | Mit PFA JSON bundle export and structured import | Proposed |
 | [0074](0074-nordnet-json-bundle-import.md) | Nordnet JSON bundle export and structured import | Accepted |
 | [0075](0075-ask-penge-portfolio-tools-and-web-search.md) | Ask Penge full-portfolio MCP tools, starter questions, and bounded Copilot web lookup | Proposed |
+| [0076](0076-ask-penge-persistent-history-okf-and-skills.md) | Persistent per-user Ask Penge history, OKF knowledge MCP tools, domain skills, PII hooks, and isolated web subagent | Proposed |

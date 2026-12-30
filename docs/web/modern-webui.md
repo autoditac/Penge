@@ -415,6 +415,13 @@ The WebUI is available in English and German
 - **Demo mode**: `VITE_PENGE_DEMO=true` serves deterministic synthetic
   fixtures (`src/demo/fixtures.ts`) through dynamic import; the production
   path always reads the API. A "Demo data" badge marks the mode.
+- **Installable PWA (Android & iOS)**: Penge ships a Web App Manifest
+  (`public/manifest.webmanifest`), 192 px / 512 px / maskable Chomsky Fraktur
+  `P` icons, `viewport-fit=cover` + iOS standalone metadata, dynamic
+  `<meta name="theme-color">` syncing with light/dark mode, and a minimal
+  network-only Service Worker (`public/sw.js`) with no `CacheStorage` usage and
+  no `fetch` interception ([ADR-0078](../decisions/0078-progressive-web-app-installability.md)).
+  Financial data is never cached offline.
 
 ## AI integration direction
 

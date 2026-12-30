@@ -71,3 +71,4 @@ We use the [MADR](https://adr.github.io/madr/) template — see [`adr-template.m
 | [0075](0075-ask-penge-portfolio-tools-and-web-search.md) | Ask Penge full-portfolio MCP tools, starter questions, and bounded Copilot web lookup | Proposed |
 | [0076](0076-ask-penge-persistent-history-okf-and-skills.md) | Persistent per-user Ask Penge history, OKF knowledge MCP tools, domain skills, PII hooks, and isolated web subagent | Proposed |
 | [0077](0077-returns-onboarding-transfers-and-sparse-flow-alignment.md) | Returns onboarding capital, verified transfer alignment, and sparse-snapshot flow dating | Proposed |
+| [0078](0078-progressive-web-app-installability.md) | Progressive Web App installability without offline financial caching | Proposed |

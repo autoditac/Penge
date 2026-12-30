@@ -206,13 +206,66 @@ def test_build_bundle_from_nordnet_api_responses_strips_pii() -> None:
     assert len(parsed.cash_balances) == 2
 
 
+def test_build_bundle_supports_nntech_camelcase_and_ops_info() -> None:
+    bundle = build_bundle_from_nordnet_api_responses(
+        as_of=date(2026, 12, 30),
+        exported_at=datetime(2026, 12, 30, 12, 0, tzinfo=UTC),
+        accounts=[
+            {"accid": 1, "accno": 99999990, "symbol": "AKT"},
+            {"accid": 2, "accno": 99999991, "symbol": "OPS"},
+        ],
+        ledgers_by_account={
+            "2": {
+                "accid": 2,
+                "account_currency": "DKK",
+                "account_sum": {"currency": "DKK", "value": 15250.5},
+            }
+        },
+        transactions_by_account={
+            "1": [
+                {
+                    "transactionId": "11111111-2222-3333-4444-555555555555",
+                    "backofficeTransactionId": 987654321,
+                    "accountNumber": 99999990,
+                    "transactionTypeName": "KØBT",
+                    "instrumentName": "Synthetic World ETF",
+                    "isinCode": _ISIN_A,
+                    "accountingDate": "2026-12-15",
+                    "businessDate": "2026-12-15",
+                    "valueDate": "2026-12-17",
+                    "quantity": 5,
+                    "price": {"currencyCode": "DKK", "value": 100.0},
+                    "amount": {"currencyCode": "DKK", "value": -529.0},
+                    "balance": {"currencyCode": "DKK", "value": 3000.0},
+                    "totalCharges": {"currencyCode": "DKK", "value": 29.0},
+                }
+            ]
+        },
+    )
+
+    assert len(bundle.cash_balances) == 1
+    assert bundle.cash_balances[0].account_number == "99999991"
+    assert bundle.cash_balances[0].saldo == Decimal("15250.5")
+    assert len(bundle.transactions) == 1
+    # Must prefer numeric backofficeTransactionId for CSV dedup compatibility.
+    assert bundle.transactions[0].nordnet_id == "987654321"
+    assert bundle.transactions[0].canonical_kind == "buy"
+    assert bundle.transactions[0].isin == _ISIN_A
+    assert bundle.transactions[0].amount_currency == "DKK"
+    assert bundle.transactions[0].fees == Decimal("29.0")
+
+
 def test_render_browser_export_snippet_and_cli(capsys: pytest.CaptureFixture[str]) -> None:
     snippet = render_browser_export_snippet(from_date=date(2026, 1, 1))
     assert NORDNET_BUNDLE_SCHEMA in snippet
     assert 'credentials: "same-origin"' in snippet
+    assert '"client-id": "NEXT"' in snippet
     assert "/api/2/accounts" in snippet
     assert "/positions" in snippet
     assert "/ledgers" in snippet
+    assert "/info?include_interest_rate=false" in snippet
+    assert "/nnxapi/authorization/v1/tokens" in snippet
+    assert "api.prod.nntech.io/transaction/transaction-and-notes/v2/transactions/page" in snippet
 
     exit_code = nordnet_cli_main(["--print-export-snippet", "--from", "2026-01-01"])
     assert exit_code == 0

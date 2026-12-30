@@ -4442,7 +4442,7 @@
 <ol>
 <li>Ensure local PostgreSQL is running (<code>just up</code>) and migrated/built (<code>just migrate-up</code>, <code>just refresh-net-worth</code> or dbt build).</li>
 <li>Ensure local GitHub Copilot authentication is active (<code>gh auth status</code> / Copilot CLI login, <code>COPILOT_GITHUB_TOKEN</code>, or <code>PENGE_CHAT_GITHUB_TOKEN_FILE</code> inside <code>penge-chat.container</code>).</li>
-<li>Run terminal analysis directly with <code>just ask "&lt;question&gt;"</code> (pass <code>--model &lt;id&gt;</code> to select a specific model, <code>--language de</code> for a German answer, <code>--verify-mcp</code> to verify the 17-tool MCP contract before running, or <code>--json</code> for structured output).</li>
+<li>Run terminal analysis directly with <code>just ask "&lt;question&gt;"</code> (pass <code>--model &lt;id&gt;</code> to select a specific model, <code>--language de</code> for a German answer, <code>--verify-mcp</code> to verify the 21-tool <code>adr-0075-v1</code> MCP contract before running, or <code>--json</code> for structured output). Public web lookups (<code>web_fetch</code>, <code>web_search</code> with HTTPS/SSRF/PII URL guards per <a href="../../decisions/0075-ask-penge-portfolio-tools-and-web-search/">ADR-0075</a>) are enabled by default in <code>local</code> mode and can be turned off with <code>PENGE_CHAT_ENABLE_WEB_SEARCH=0</code>.</li>
 <li>For browser use, start <code>just chat-local</code> (<code>127.0.0.1:3000</code>) and <code>just web-ui-ask-local</code> (<code>http://127.0.0.1:5173/ask</code>).</li>
 <li>Never expose a <code>PENGE_CHAT_RUNTIME_MODE=local</code> listener directly to a LAN or WAN; non-loopback <code>PENGE_CHAT_HTTP_HOST</code> values are rejected at startup unless <code>PENGE_CHAT_ALLOW_CONTAINER_BIND=1</code> is set inside a loopback-published container (<code>PublishPort=127.0.0.1:8002:3000</code>) behind an authenticated reverse proxy (<a href="../../decisions/0059-self-hosted-copilot-sdk-chat-container/">ADR-0059</a>).</li>
 </ol>
@@ -4451,7 +4451,7 @@
 <ol>
 <li>Complete GitHub OAuth using that person's own GitHub identity.</li>
 <li>Verify an exact <code>hydrafusion</code> session with that actor's token provider reports one matching model with an explicitly enabled policy through the session-scoped model list.</li>
-<li>Confirm issue #344's <code>issue-344-v1</code> MCP contract is installed.</li>
+<li>Confirm the <code>adr-0075-v1</code> MCP contract is installed.</li>
 <li>Confirm the MCP accepts file-only <code>PENGE_DB_URL_FILE</code> configuration.</li>
 <li>Run <code>just chat-check</code> and <code>just chat-migration-integration</code>, plus process-cleanup checks.
    The integration test needs <code>PENGE_CHAT_MIGRATION_TEST_ADMIN_URL</code> for a disposable PostgreSQL superuser; it creates uniquely suffixed databases and roles, refuses to reuse existing names, and drops only resources it created.

@@ -4773,6 +4773,7 @@ required today.</p>
 <span class="k">GRANT</span><span class="w"> </span><span class="k">USAGE</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="k">SCHEMA</span><span class="w"> </span><span class="k">public</span><span class="p">,</span><span class="w"> </span><span class="n">analytics_staging</span><span class="p">,</span><span class="w"> </span><span class="n">analytics_marts</span><span class="w"> </span><span class="k">TO</span><span class="w"> </span><span class="n">penge_chat_ro</span><span class="p">;</span>
 <span class="k">GRANT</span><span class="w"> </span><span class="k">SELECT</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="k">TABLE</span>
 <span class="w">  </span><span class="k">public</span><span class="p">.</span><span class="n">account</span><span class="p">,</span>
+<span class="w">  </span><span class="k">public</span><span class="p">.</span><span class="n">entity</span><span class="p">,</span>
 <span class="w">  </span><span class="k">public</span><span class="p">.</span><span class="n">fx_rate</span><span class="p">,</span>
 <span class="w">  </span><span class="k">public</span><span class="p">.</span><span class="n">holding_snapshot</span><span class="p">,</span>
 <span class="w">  </span><span class="k">public</span><span class="p">.</span><span class="n">household_allocation</span><span class="p">,</span>
@@ -4786,10 +4787,17 @@ required today.</p>
 <span class="w">  </span><span class="k">public</span><span class="p">.</span><span class="n">household_rule</span><span class="p">,</span>
 <span class="w">  </span><span class="k">public</span><span class="p">.</span><span class="n">import_row</span><span class="p">,</span>
 <span class="w">  </span><span class="k">public</span><span class="p">.</span><span class="n">import_session</span><span class="p">,</span>
+<span class="w">  </span><span class="k">public</span><span class="p">.</span><span class="n">instrument</span><span class="p">,</span>
+<span class="w">  </span><span class="k">public</span><span class="p">.</span><span class="n">instrument_dk_abis_listing</span><span class="p">,</span>
 <span class="w">  </span><span class="k">public</span><span class="p">.</span><span class="n">merchant_reference</span><span class="p">,</span>
 <span class="w">  </span><span class="k">public</span><span class="p">.</span><span class="n">merchant_reference_alias</span><span class="p">,</span>
 <span class="w">  </span><span class="k">public</span><span class="p">.</span><span class="n">merchant_reference_generation</span><span class="p">,</span>
 <span class="w">  </span><span class="k">public</span><span class="p">.</span><span class="n">merchant_reference_refresh_state</span><span class="p">,</span>
+<span class="w">  </span><span class="k">public</span><span class="p">.</span><span class="n">pfa_payout_projection</span><span class="p">,</span>
+<span class="w">  </span><span class="k">public</span><span class="p">.</span><span class="n">pfa_policy_balance_observation</span><span class="p">,</span>
+<span class="w">  </span><span class="k">public</span><span class="p">.</span><span class="n">pfa_policy_contribution</span><span class="p">,</span>
+<span class="w">  </span><span class="k">public</span><span class="p">.</span><span class="n">pfa_policy_summary</span><span class="p">,</span>
+<span class="w">  </span><span class="k">public</span><span class="p">.</span><span class="n">price_history</span><span class="p">,</span>
 <span class="w">  </span><span class="k">public</span><span class="p">.</span><span class="k">transaction</span>
 <span class="k">TO</span><span class="w"> </span><span class="n">penge_chat_ro</span><span class="p">;</span>
 <span class="k">GRANT</span><span class="w"> </span><span class="k">SELECT</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="k">ALL</span><span class="w"> </span><span class="n">TABLES</span><span class="w"> </span><span class="k">IN</span><span class="w"> </span><span class="k">SCHEMA</span><span class="w"> </span><span class="n">analytics_staging</span><span class="p">,</span><span class="w"> </span><span class="n">analytics_marts</span><span class="w"> </span><span class="k">TO</span><span class="w"> </span><span class="n">penge_chat_ro</span><span class="p">;</span>

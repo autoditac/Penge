@@ -4845,6 +4845,10 @@ This content negotiation applies only to household children, not legacy API
 or vendor paths.
 The API routing block sends <code>Vary: Accept</code> on all responses, including 304,
 so caches cannot reuse a document response for a JSON fetch at the same URL.
+It also sets <code>proxy_read_timeout 300s</code> and <code>proxy_send_timeout 300s</code> so
+long-running synchronous endpoints such as <code>POST /meta/refresh</code> (dbt shadow
+build + promotion) and multi-account bank syncs do not hit nginx's 60-second
+default and return HTTP 504.
 An HTTP 200 with <code>text/html</code> from a household API request indicates SPA fallback,
 not a valid API response.
 After installing the tracked configuration, validate with <code>nginx -t</code> before

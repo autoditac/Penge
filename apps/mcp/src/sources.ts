@@ -58,6 +58,10 @@ export const SourceCapabilitySchema = z.enum([
 export const EvidenceToolNameSchema = z.enum([
   "query_net_worth",
   "query_cashflow",
+  "query_positions",
+  "query_returns",
+  "query_investment_transactions",
+  "query_pfa_policy",
   "query_household_report",
   "get_source_coverage",
   "search_household_transactions",
@@ -74,6 +78,10 @@ export const MCP_READ_ONLY_TOOL_ALLOWLIST = [
   "_meta",
   "query_net_worth",
   "query_cashflow",
+  "query_positions",
+  "query_returns",
+  "query_investment_transactions",
+  "query_pfa_policy",
   "query_household_report",
   "search_household_transactions",
   "get_household_transaction_detail",
@@ -217,6 +225,18 @@ const entries = {
     capabilities: ["transactions", "holdings", "balances"],
     evidence_paths: [
       {
+        tool: "query_positions",
+        evidence: "Instrument-level Nordnet holdings, prices, cost basis, and EUR/DKK values.",
+      },
+      {
+        tool: "query_returns",
+        evidence: "Account and asset-class time-weighted returns in EUR and DKK.",
+      },
+      {
+        tool: "query_investment_transactions",
+        evidence: "Bounded Nordnet trades, dividends, interest, fees, and taxes.",
+      },
+      {
         tool: "search_household_transactions",
         evidence: "Bounded Nordnet transaction search.",
       },
@@ -239,6 +259,14 @@ const entries = {
     capabilities: ["transactions", "holdings", "balances"],
     evidence_paths: [
       {
+        tool: "query_pfa_policy",
+        evidence: "PFA policy summaries, PAL-Skat, ÅOK/ÅOP, contributions, and payout projections.",
+      },
+      {
+        tool: "query_positions",
+        evidence: "PFA pension balance positions in DKK and EUR.",
+      },
+      {
         tool: "search_household_transactions",
         evidence: "Bounded pension transaction evidence when present.",
       },
@@ -256,6 +284,18 @@ const entries = {
     kind: "brokerage",
     capabilities: ["transactions", "holdings", "balances"],
     evidence_paths: [
+      {
+        tool: "query_positions",
+        evidence: "Instrument-level Growney holdings and EUR/DKK valuations.",
+      },
+      {
+        tool: "query_returns",
+        evidence: "Account and asset-class time-weighted returns in EUR and DKK.",
+      },
+      {
+        tool: "query_investment_transactions",
+        evidence: "Bounded Growney trades, distributions, fees, and taxes.",
+      },
       {
         tool: "search_household_transactions",
         evidence: "Bounded Growney transaction evidence when present.",

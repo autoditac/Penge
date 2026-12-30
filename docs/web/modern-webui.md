@@ -183,13 +183,10 @@ adapt to the available space, and tables keep their columns for comparison.
   provenance and an "AI mapped" badge; rejections stay local. When the
   endpoint answers 503 (no `PENGE_MCP_SUGGEST_COMMAND` configured) the
   wizard says so and falls back to manual review.
-- **Planning** — labelled example-data preview of the MCP
-  `answer_planning_question` surface until live wiring lands. Its copy is
-  plain household language ("Can we stop working when we planned?"); tax
-  terms such as lagerbeskatning or Vorabpauschale keep their official names
-  with a short explanation, and status chips show words, not codes.
 - **Ask Penge** — fail-closed evidence-first workbench for the private chat
-  backend in #346.
+  backend in #346 ([ADR-0075](../decisions/0075-ask-penge-portfolio-tools-and-web-search.md)
+  replaces the former static `/planning` preview tab with clickable starter
+  questions on the empty Ask Penge screen, and redirects `/planning` to `/ask`).
   The route consumes a strict `1.0` zod-validated event envelope for ordered
   text, sanitized tool activity, evidence, completion, and typed errors behind
   an injectable transport.
@@ -202,7 +199,8 @@ adapt to the available space, and tables keep their columns for comparison.
   unknown major contracts and extra event fields, never persists transcripts,
   and does not call finance endpoints directly.
   The page is a modern chat surface in Penge's own styling: one centered
-  column, each question as its own turn, answers as unframed Markdown prose,
+  column, clickable starter questions before the first turn, each question as
+  its own turn, answers as unframed Markdown prose,
   and a composer pinned to the bottom (above the navigation bar on mobile)
   that turns into a stop button while an answer streams.
   Text before and after a tool call renders as separate blocks, tool activity
@@ -215,9 +213,9 @@ adapt to the available space, and tables keep their columns for comparison.
   Production enables the fetch-stream adapter only when
   `VITE_PENGE_CHAT_BASE_URL` is set to a same-origin base path. The adapter reads
   GitHub linkage, the backend feature gate, and exact `hydrafusion` availability
-  from `GET <base>/v1/auth/status`. The page is only the chat: a transcript
-  and the composer, with no model or provider branding and no empty-state
-  panel. One line under the composer says why asking is blocked (connecting,
+  from `GET <base>/v1/auth/status`. The page keeps the chrome minimal: starter
+  questions when empty, then only the transcript and the composer, with no model
+  or provider branding. One line under the composer says why asking is blocked (connecting,
   not set up, turned off, sign-in needed or expired, model unavailable) with
   the single action that unblocks it (**Retry**, **Sign in**, **Sign in again**),
   and **Sign out** sits next to **New chat**. It never derives identity or

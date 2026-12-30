@@ -95,6 +95,7 @@ Before starting `penge-chat.service` for the first time on a self-hosted server:
    GRANT USAGE ON SCHEMA public, analytics_staging, analytics_marts TO penge_chat_ro;
    GRANT SELECT ON TABLE
      public.account,
+     public.entity,
      public.fx_rate,
      public.holding_snapshot,
      public.household_allocation,
@@ -108,10 +109,17 @@ Before starting `penge-chat.service` for the first time on a self-hosted server:
      public.household_rule,
      public.import_row,
      public.import_session,
+     public.instrument,
+     public.instrument_dk_abis_listing,
      public.merchant_reference,
      public.merchant_reference_alias,
      public.merchant_reference_generation,
      public.merchant_reference_refresh_state,
+     public.pfa_payout_projection,
+     public.pfa_policy_balance_observation,
+     public.pfa_policy_contribution,
+     public.pfa_policy_summary,
+     public.price_history,
      public.transaction
    TO penge_chat_ro;
    GRANT SELECT ON ALL TABLES IN SCHEMA analytics_staging, analytics_marts TO penge_chat_ro;

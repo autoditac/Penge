@@ -47,6 +47,15 @@ type AskPengePageProps = {
 const ANSWER_BUFFER_MS = 120;
 const FOLLOW_THRESHOLD_PX = 160;
 
+const SUGGESTION_KEYS = [
+  "netWorthYtd",
+  "portfolioPerformance",
+  "spendingDrivers",
+  "pfaPension",
+  "dkDeTaxCheck",
+  "idleCash",
+] as const;
+
 type ChatNotice = {
   readonly text: string;
   readonly action?: { readonly label: string; readonly onClick: () => void };
@@ -416,6 +425,11 @@ export function AskPengePage({
     refocusComposerRef.current = active !== null && isKeyboardFocus(active);
   };
 
+  const askSuggestion = (question: string): void => {
+    rememberKeyboardFocus();
+    ask(question);
+  };
+
   const retry = (question: string): void => {
     rememberKeyboardFocus();
     startSession(question, true);
@@ -470,9 +484,11 @@ export function AskPengePage({
         component="header"
         sx={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 0.5 }}
       >
-        <Typography component="h1" sx={visuallyHidden}>
-          {t("page.title")}
-        </Typography>
+        {turns.length > 0 ? (
+          <Typography component="h1" sx={visuallyHidden}>
+            {t("page.title")}
+          </Typography>
+        ) : null}
         {turns.length > 0 ? (
           <Button
             variant="text"
@@ -499,7 +515,74 @@ export function AskPengePage({
       </Box>
 
       <Box sx={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
-        {turns.length === 0 ? null : (
+        {turns.length === 0 ? (
+          <Box
+            sx={{
+              flex: 1,
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "center",
+              gap: 3,
+              py: { xs: 2, md: 4 },
+            }}
+          >
+            <Box sx={{ display: "flex", flexDirection: "column", gap: 0.75 }}>
+              <Typography component="h1" variant="h4">
+                {t("suggestions.heading")}
+              </Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ maxWidth: "42rem" }}>
+                {t("suggestions.lead")}
+              </Typography>
+            </Box>
+            <Box
+              role="group"
+              aria-label={t("suggestions.groupLabel")}
+              sx={{
+                display: "grid",
+                gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))" },
+                gap: 1.5,
+              }}
+            >
+              {SUGGESTION_KEYS.map((key) => {
+                const title = t(`suggestions.items.${key}.title`);
+                const prompt = t(`suggestions.items.${key}.prompt`);
+                return (
+                  <Button
+                    key={key}
+                    variant="outlined"
+                    color="inherit"
+                    disabled={!canAsk || isStreaming}
+                    onClick={() => askSuggestion(prompt)}
+                    sx={{
+                      justifyContent: "flex-start",
+                      alignItems: "flex-start",
+                      textAlign: "left",
+                      flexDirection: "column",
+                      gap: 0.5,
+                      p: 2,
+                      borderColor: "divider",
+                      borderRadius: 1,
+                      textTransform: "none",
+                      fontWeight: 400,
+                      color: "text.primary",
+                      "&:hover": {
+                        borderColor: "text.secondary",
+                        bgcolor: "action.hover",
+                      },
+                    }}
+                  >
+                    <Typography component="span" variant="subtitle2" sx={{ fontWeight: 600 }}>
+                      {title}
+                    </Typography>
+                    <Typography component="span" variant="body2" color="text.secondary">
+                      {prompt}
+                    </Typography>
+                  </Button>
+                );
+              })}
+            </Box>
+          </Box>
+        ) : (
           <Stack
             component="ol"
             aria-label={t("page.transcript")}

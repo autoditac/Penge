@@ -179,7 +179,7 @@ async function startInjectedStream(): Promise<void> {
 }
 
 describe("AskPengePage", () => {
-  it("renders only the chat, without an empty-state panel, suggestions, or model and account branding", async () => {
+  it("renders starter questions and the chat without model or account branding", async () => {
     const assertChatOnly = (): void => {
       expect(screen.getAllByRole("heading").map((heading) => heading.textContent)).toEqual([
         "Ask Penge",
@@ -1550,6 +1550,44 @@ describe("AskPengePage", () => {
     expect(screen.getByText("Einnahmen und Ausgaben abfragen ×2")).toBeVisible();
     expect(screen.getByText("2 Aufrufe: 1 fertig, 1 fehlgeschlagen")).toBeVisible();
     expect(screen.getByText("teilweise fehlgeschlagen")).toBeVisible();
+  });
+
+  it("shows clickable starter questions on an empty chat and submits the chosen question", async () => {
+    let started: AskRequest | null = null;
+    const events = createImmediateTransport([
+      textEvent(0, "Net worth answer."),
+      completionEvent(1),
+    ]);
+    const transport: AskTransport = {
+      start(request) {
+        started = request;
+        return events.start(request);
+      },
+    };
+    const user = userEvent.setup();
+    render(<AskPengePage authState="linked" modelAvailable transport={transport} />);
+
+    const group = screen.getByRole("group", { name: "Suggested questions" });
+    const buttons = within(group).getAllByRole("button");
+    expect(buttons).toHaveLength(6);
+
+    await user.click(within(group).getByRole("button", { name: /Net worth this year/i }));
+    expect(started).toEqual({
+      question:
+        "How has our household net worth changed this year in EUR and DKK, and which accounts drove the change?",
+      language: "en",
+    });
+    expect(screen.queryByRole("group", { name: "Suggested questions" })).not.toBeInTheDocument();
+    const transcript = screen.getByRole("list", { name: "Conversation transcript" });
+    expect(await within(transcript).findByText("Net worth answer.")).toBeInTheDocument();
+  });
+
+  it("disables starter questions while asking is unavailable", () => {
+    render(<AskPengePage authState="not-linked" modelAvailable={false} />);
+    const group = screen.getByRole("group", { name: "Suggested questions" });
+    for (const button of within(group).getAllByRole("button")) {
+      expect(button).toBeDisabled();
+    }
   });
 
   it("rejects gaps, cross-session events, and events after a terminal event", () => {

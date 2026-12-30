@@ -8,6 +8,43 @@ const ask = {
     answerUpdates: "Answer updates",
     answerStatus: "Answer status",
   },
+  suggestions: {
+    heading: "Ask Penge",
+    lead: "Ask anything about your accounts, portfolio, spending, pensions, or DK/DE tax rules.",
+    groupLabel: "Suggested questions",
+    items: {
+      netWorthYtd: {
+        title: "Net worth this year",
+        prompt:
+          "How has our household net worth changed this year in EUR and DKK, and which accounts drove the change?",
+      },
+      portfolioPerformance: {
+        title: "Holdings & performance",
+        prompt:
+          "Show our current investment positions across Nordnet, PFA, and Growney along with year-to-date time-weighted returns.",
+      },
+      spendingDrivers: {
+        title: "Spending & cashflow",
+        prompt:
+          "What were our largest spending categories and recurring expense drivers over the last 3 months, and what was our net surplus?",
+      },
+      pfaPension: {
+        title: "PFA pension & payout outlook",
+        prompt:
+          "Summarize our PFA pension balances, PAL-Skat, annual fees (ÅOK/ÅOP), and projected retirement payouts from 2045 onward.",
+      },
+      dkDeTaxCheck: {
+        title: "DK/DE tax check",
+        prompt:
+          "Check our holdings against the current Danish Aktiesparekonto ceiling, lagerbeskatning rules, and German Vorabpauschale rules.",
+      },
+      idleCash: {
+        title: "Liquidity & idle cash",
+        prompt:
+          "How much cash do we currently hold across all bank and brokerage accounts in EUR and DKK, and how many months of household spending does it cover?",
+      },
+    },
+  },
   notice: {
     notSetUp: "Ask Penge is not set up here.",
     connecting: "Connecting…",
@@ -98,10 +135,14 @@ const ask = {
     callsAnswerWide:
       "{{calls}} calls in this answer: {{counts}}. Results cannot be matched to individual calls.",
     calls: "{{calls}} calls: {{counts}}",
-    // Labels for the allowlisted Penge MCP tools; unknown names fall back to the humanised identifier.
+    // Labels for the allowlisted Penge MCP tools and web lookups; unknown names fall back to the humanised identifier.
     names: {
       query_net_worth: "Query net worth",
       query_cashflow: "Query cashflow",
+      query_positions: "Query positions",
+      query_returns: "Query returns",
+      query_investment_transactions: "Query investment transactions",
+      query_pfa_policy: "Query PFA pension",
       query_household_report: "Query household report",
       search_household_transactions: "Search household transactions",
       get_household_transaction_detail: "Get household transaction detail",
@@ -116,6 +157,8 @@ const ask = {
       answer_planning_question: "Answer planning question",
       search_documents: "Search documents",
       suggest_import_mapping: "Suggest import mapping",
+      web_search: "Web search",
+      web_fetch: "Web lookup",
     },
   },
   sources: {

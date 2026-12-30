@@ -529,14 +529,18 @@ combined as (
 
 final as (
     select
-        account_id,
-        as_of,
-        sum(delta_acct_ccy)::numeric(20, 4) as delta_acct_ccy
-    from combined
+        c.account_id,
+        c.as_of,
+        sum(c.delta_acct_ccy)::numeric(20, 4) as delta_acct_ccy
+    from combined as c
+    inner join {{ ref('mart_net_worth_daily') }} as nw
+        on
+            c.account_id = nw.account_id
+            and c.as_of = nw.as_of
     group by
-        account_id,
-        as_of
-    having round(sum(delta_acct_ccy), 4) <> 0
+        c.account_id,
+        c.as_of
+    having round(sum(c.delta_acct_ccy), 4) <> 0
 )
 
 select * from final

@@ -219,7 +219,7 @@ button {
     box-shadow: inset 0 2px currentColor;
 }
 
-@media (width < 1200px) {
+@media (width < 940px) {
     .shellBar {
         flex-wrap: wrap;
     }

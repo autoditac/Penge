@@ -12,12 +12,12 @@ models:
       product-level cash flows, or on a linked PFA handover date when a
       manual valuation predates the first imported valuation. Flows on
       linked accounts are restricted to their active manual/PFA source
-      windows. Account/household flows are deposits,
-      withdrawals, and (account only) internal transfers, so those
-      returns are net of fees and taxes as recorded; asset-class flows
-      move value between instrument classes and the account's
-      attribution class. Chain-linking and MWR/XIRR live in
-      `penge.analytics.returns`. See ADR-0039.
+      windows. Verified `household_classification` transfers are treated
+      as internal transfers and bridged with `int_transfer_in_transit_daily`,
+      non-bank account onboarding balances adjust `begin_mv`, and non-bank
+      flows between sparse holding snapshots align to the next observed
+      snapshot date (ADR-0077). Chain-linking and MWR/XIRR live in
+      `penge.analytics.returns`. See ADR-0039 and ADR-0077.
     columns:
       - name: scope
         description: Aggregation level of the row.
@@ -38,9 +38,16 @@ models:
       - name: begin_mv_eur
         description: >
           Previous day's end-of-day value in EUR; 0 on the first spine
-          day.
+          day. Strictly value-continuous with the prior row's `end_mv_eur`.
       - name: end_mv_eur
         description: End-of-day value in EUR.
+      - name: onboarding_eur
+        description: >
+          Pre-existing capital entering coverage on `as_of` from newly
+          onboarded non-bank accounts not explained by signed same-day
+          flows, in EUR (0 on normal days; ADR-0077).
+        data_tests:
+          - not_null
       - name: net_flow_eur
         description: >
           Net external flow dated `as_of`, converted at the flow-date
@@ -60,6 +67,13 @@ models:
         description: Previous day's end-of-day value in DKK.
       - name: end_mv_dkk
         description: End-of-day value in DKK.
+      - name: onboarding_dkk
+        description: >
+          Pre-existing capital entering coverage on `as_of` from newly
+          onboarded non-bank accounts not explained by signed same-day
+          flows, in DKK (0 on normal days; ADR-0077).
+        data_tests:
+          - not_null
       - name: net_flow_dkk
         description: Net external flow dated `as_of` in DKK.
       - name: return_factor_dkk

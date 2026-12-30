@@ -236,8 +236,9 @@ class ReturnsPoint(_FrozenModel):
     """One scope-day row of ``mart_returns_daily``.
 
     The return factor follows the start-of-day flow convention
-    ``end_mv / (begin_mv + net_flow)`` and is ``None`` on days without
-    capital at risk or when external cash flows are unknown (ADR-0039).
+    ``end_mv / (begin_mv + onboarding + net_flow)`` and is ``None`` on
+    days without capital at risk or when external cash flows are
+    unknown (ADR-0039, ADR-0077).
     """
 
     as_of: date
@@ -245,10 +246,12 @@ class ReturnsPoint(_FrozenModel):
     scope_key: str
     begin_mv_eur: Decimal | None
     end_mv_eur: Decimal | None
+    onboarding_eur: Decimal | None = Decimal("0")
     net_flow_eur: Decimal | None
     return_factor_eur: Decimal | None
     begin_mv_dkk: Decimal | None
     end_mv_dkk: Decimal | None
+    onboarding_dkk: Decimal | None = Decimal("0")
     net_flow_dkk: Decimal | None
     return_factor_dkk: Decimal | None
     is_pfa_handover: bool

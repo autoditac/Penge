@@ -23,6 +23,7 @@ const common: Translation<typeof en> = {
     fund: "Fonds",
     etf: "ETFs",
     stock: "Aktien",
+    security: "Wertpapiere",
     bond: "Anleihen",
     pension: "Altersvorsorge",
     real_estate: "Immobilien",

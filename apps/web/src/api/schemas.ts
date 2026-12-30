@@ -177,6 +177,8 @@ export const returnsPointSchema = z.object({
   begin_mv_eur: decimalString.nullable(),
   end_mv_dkk: decimalString.nullable(),
   end_mv_eur: decimalString.nullable(),
+  onboarding_dkk: decimalString.nullable(),
+  onboarding_eur: decimalString.nullable(),
   net_flow_dkk: decimalString.nullable(),
   net_flow_eur: decimalString.nullable(),
   return_factor_dkk: decimalString.nullable(),

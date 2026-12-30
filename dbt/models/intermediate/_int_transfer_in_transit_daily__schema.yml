@@ -21,11 +21,34 @@ models:
         description: Calendar date of the transit adjustment.
         data_tests:
           - not_null
+      - name: booked_delta_acct_ccy
+        description: >
+          Portion of `delta_acct_ccy` from booked clearing-lag days between
+          verified transfer legs (used by `mart_net_worth_chart_daily` and
+          household scope of `mart_returns_daily`, ADR-0077).
+        data_tests:
+          - not_null
+      - name: booked_cash_delta_acct_ccy
+        description: >
+          Portion of `booked_delta_acct_ccy` from eligible all-cash transfer
+          components only (used by the `cash` asset-class scope of
+          `mart_returns_daily` so cash-to-fund transfers are not double-counted,
+          ADR-0077).
+        data_tests:
+          - not_null
+      - name: pending_delta_acct_ccy
+        description: >
+          Portion of `delta_acct_ccy` from pre-booking Enable Banking pending
+          transfer holds ahead of the debit booking date (used across all
+          relevant scopes of `mart_returns_daily` and `mart_net_worth_chart_daily`,
+          ADR-0077).
+        data_tests:
+          - not_null
       - name: delta_acct_ccy
         description: >
           Signed chart adjustment in `account.currency` added to the statement
           balance in `mart_net_worth_chart_daily` (positive for cash in transit
           or pending holds, negative when an early credit booked ahead of its
-          debit).
+          debit). Equals `booked_delta_acct_ccy + pending_delta_acct_ccy`.
         data_tests:
           - not_null

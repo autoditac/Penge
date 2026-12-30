@@ -120,10 +120,12 @@ describe("kind labels", () => {
 
   it("names known account and instrument kinds and keeps unknown ones as stored", async () => {
     expect(accountKindLabel("real_estate")).toBe("Real estate");
+    expect(assetClassLabel("security")).toBe("Securities");
     await i18n.changeLanguage("de");
     expect(accountKindLabel("checking")).toBe("Girokonto");
     expect(accountKindLabel("ratepension")).toBe("Ratepension");
     expect(assetClassLabel("fund")).toBe("Fonds");
+    expect(assetClassLabel("security")).toBe("Wertpapiere");
     expect(accountKindLabel("opsparingskonto")).toBe("opsparingskonto");
     expect(assetClassLabel("crypto")).toBe("crypto");
   });

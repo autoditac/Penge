@@ -21,6 +21,7 @@ const common = {
     fund: "Funds",
     etf: "ETFs",
     stock: "Stocks",
+    security: "Securities",
     bond: "Bonds",
     pension: "Pension",
     real_estate: "Real estate",

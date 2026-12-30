@@ -1050,6 +1050,7 @@ def _currency_summary(rows: list[dict[str, object]], suffix: str) -> CurrencyRet
         begin = row[f"begin_mv_{suffix}"]
         end = row[f"end_mv_{suffix}"]
         flow = row[f"net_flow_{suffix}"]
+        raw_onboarding = row.get(f"onboarding_{suffix}")
         as_of = row["as_of"]
         if not isinstance(begin, Decimal) or not isinstance(end, Decimal):
             missing += 1
@@ -1058,7 +1059,8 @@ def _currency_summary(rows: list[dict[str, object]], suffix: str) -> CurrencyRet
             missing += 1
             continue
         net_flow = flow if isinstance(flow, Decimal) else Decimal(0)
-        if row[f"return_factor_{suffix}"] is None and begin + net_flow > 0 and end > 0:
+        onboarding = raw_onboarding if isinstance(raw_onboarding, Decimal) else Decimal(0)
+        if row[f"return_factor_{suffix}"] is None and begin + onboarding + net_flow > 0 and end > 0:
             return _summary_error("external cash flows are unknown for one or more days")
         points.append(
             ReturnPoint(
@@ -1066,6 +1068,7 @@ def _currency_summary(rows: list[dict[str, object]], suffix: str) -> CurrencyRet
                 begin_value=begin,
                 end_value=end,
                 net_flow=net_flow,
+                onboarding=onboarding,
             )
         )
     if missing:

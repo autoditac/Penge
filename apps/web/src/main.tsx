@@ -12,6 +12,7 @@ import { AskSignOutGuardProvider } from "./ask-penge/signOutGuard";
 import { NotificationsProvider } from "./components/Notifications";
 import { DisplayCurrencyProvider } from "./displayCurrency";
 import { LanguageSettingProvider } from "./i18n/languageSetting";
+import { registerServiceWorker } from "./pwa";
 import { router } from "./router";
 import { ThemeModeContext, useTheme } from "./theme";
 import "./styles.css";
@@ -63,3 +64,5 @@ createRoot(root).render(
     </QueryClientProvider>
   </StrictMode>,
 );
+
+registerServiceWorker();

@@ -324,3 +324,38 @@ def test_ask_routes_proxy_authenticated_api_and_block_multiuser_oauth() -> None:
     assert "proxy_buffering off;" in nginx
     assert "proxy_request_buffering off;" in nginx
     assert "proxy_pass http://127.0.0.1:8123;" not in nginx
+
+
+@pytest.mark.parametrize(
+    ("path", "is_public_pwa_asset"),
+    [
+        ("/manifest.webmanifest", True),
+        ("/favicon.svg", True),
+        ("/favicon.ico", True),
+        ("/apple-touch-icon.png", True),
+        ("/icon-192.png", True),
+        ("/icon-512.png", True),
+        ("/icon-maskable-512.png", True),
+        ("/sw.js", False),
+        ("/", False),
+        ("/index.html", False),
+        ("/ask", False),
+        ("/accounts", False),
+        ("/household/transactions", False),
+        ("/manifest.webmanifest.bak", False),
+        ("/icon-192.png/extra", False),
+    ],
+)
+def test_host_nginx_allows_only_static_pwa_manifest_and_icons_without_auth(
+    path: str, is_public_pwa_asset: bool
+) -> None:
+    nginx = (ROOT / "deploy/host/penge.nginx.conf").read_text()
+    matches = list(re.finditer(r"location ~ (\S+) \{([^}]+)\}", nginx))
+    assert len(matches) == 2
+    pwa_pattern, pwa_block = matches[1].group(1), matches[1].group(2)
+
+    assert bool(re.search(pwa_pattern, path)) is is_public_pwa_asset
+    assert "auth_request" not in pwa_block
+    assert "proxy_pass http://127.0.0.1:8082;" in pwa_block
+    assert 'add_header X-Robots-Tag "noindex, nofollow" always;' in pwa_block
+    assert 'add_header X-Content-Type-Options "nosniff" always;' in pwa_block

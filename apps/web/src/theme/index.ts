@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { syncThemeColor } from "../pwa";
 import { applyThemeTokens, paletteTokens } from "./tokens";
 import { isLanguage } from "../i18n";
 import { buildMuiTheme } from "./muiTheme";
@@ -38,6 +39,7 @@ export function useTheme(): {
   useEffect(() => {
     document.documentElement.dataset["theme"] = theme;
     applyThemeTokens(theme);
+    syncThemeColor(theme);
     try {
       window.localStorage.setItem(storageKey, theme);
     } catch {
@@ -54,6 +56,7 @@ export function useTheme(): {
       // during render), which otherwise leaves charts one toggle behind.
       document.documentElement.dataset["theme"] = next;
       applyThemeTokens(next);
+      syncThemeColor(next);
       return next;
     });
   }, []);

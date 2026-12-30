@@ -44,7 +44,14 @@ const languageChoices: readonly LanguageChoice[] = ["auto", "de", "en"];
 
 const shellBounds = {
   maxWidth: "80rem",
-  px: { xs: 1.5, sm: "clamp(1.25rem, 8vw - 2rem, 4rem)" },
+  pl: {
+    xs: "calc(0.75rem + env(safe-area-inset-left, 0px))",
+    sm: "calc(clamp(1.25rem, 8vw - 2rem, 4rem) + env(safe-area-inset-left, 0px))",
+  },
+  pr: {
+    xs: "calc(0.75rem + env(safe-area-inset-right, 0px))",
+    sm: "calc(clamp(1.25rem, 8vw - 2rem, 4rem) + env(safe-area-inset-right, 0px))",
+  },
 };
 
 export function AppShell(): React.JSX.Element {
@@ -57,7 +64,11 @@ export function AppShell(): React.JSX.Element {
     <>
       <AppBar
         position={topNavigation ? "static" : "sticky"}
-        sx={{ bgcolor: "background.paper", color: "text.primary" }}
+        sx={{
+          bgcolor: "background.paper",
+          color: "text.primary",
+          pt: "env(safe-area-inset-top, 0px)",
+        }}
       >
         <Box className="shellBar" sx={shellBounds}>
           <Link to="/" className="wordmark">
@@ -97,7 +108,9 @@ export function AppShell(): React.JSX.Element {
           width: "100%",
           mx: "auto",
           pt: { xs: 2.5, md: 4 },
-          pb: topNavigation ? 6 : "calc(5rem + env(safe-area-inset-bottom))",
+          pb: topNavigation
+            ? "calc(3rem + env(safe-area-inset-bottom, 0px))"
+            : "calc(5rem + env(safe-area-inset-bottom, 0px))",
         }}
       >
         <Outlet />

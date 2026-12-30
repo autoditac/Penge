@@ -26,12 +26,23 @@ import {
 import { answerLanguageInstruction, type AnswerLanguage } from "./language.js";
 import { BoundedMemorySessionFs } from "./memorySessionFs.js";
 import { buildMcpServerConfig } from "./mcp.js";
+import {
+  COPILOT_BLOCKED_BUILTIN_TOOLS,
+  COPILOT_WEB_TOOLS,
+  isAllowedPublicWebUrl,
+} from "./webGuard.js";
 
 const LOCAL_FINANCIAL_SYSTEM_MESSAGE = [
   "You are Penge's deterministic financial analyst for a DK/DE household.",
-  "Ground every balance, cashflow, allocation, scenario, tax, and transaction figure strictly in Penge MCP tool outputs; never invent, extrapolate, or guess numbers.",
+  "Ground every balance, holding, return, cashflow, allocation, pension, scenario, tax, and transaction figure strictly in Penge MCP tool outputs (including query_net_worth, query_positions, query_returns, query_investment_transactions, query_pfa_policy, query_cashflow, query_household_report, search_household_transactions, search_documents, and get_source_coverage); never invent, extrapolate, or guess numbers.",
   "Always present both EUR and DKK side-by-side when reporting monetary figures, because EUR and DKK are first-class parallel currencies in Penge.",
   "Call get_source_coverage first when answering household-wide questions, and state any partial or stale source coverage explicitly.",
+].join(" ");
+
+const LOCAL_WEB_SEARCH_INSTRUCTION = [
+  "You may also use web_search or web_fetch solely to verify general public financial, tax, ETF, or pension rules (such as DK Aktiesparekonto ceilings, SKAT ABIS lists, DE Vorabpauschale base rates, or fund TERs).",
+  "Never include personal names, account numbers, IBANs, CPR numbers, balances, salaries, or transaction descriptions in any web search query or fetched URL.",
+  "Always distinguish Penge MCP household facts from public web facts, and cite the source URL and date for any external web information.",
 ].join(" ");
 
 export interface CopilotEventSink {
@@ -135,6 +146,10 @@ export function buildSessionConfig(
     availableTools.addMcp(`penge-${tool}`);
   }
   const isLocal = config.runtimeMode === "local";
+  const webSearchEnabled = isLocal && config.enableWebSearch;
+  if (webSearchEnabled) {
+    availableTools.addBuiltIn(COPILOT_WEB_TOOLS);
+  }
   if (!isLocal && tokenProvider === undefined) {
     throw new AuthenticationError("linked GitHub identity is required");
   }
@@ -148,8 +163,12 @@ export function buildSessionConfig(
   const languageInstruction = answerLanguageInstruction(language);
   const systemMessageParts = [
     ...(isLocal ? [LOCAL_FINANCIAL_SYSTEM_MESSAGE] : []),
+    ...(webSearchEnabled ? [LOCAL_WEB_SEARCH_INSTRUCTION] : []),
     ...(languageInstruction !== undefined ? [languageInstruction] : []),
   ];
+  const excludedTools = webSearchEnabled
+    ? new ToolSet().addBuiltIn(COPILOT_BLOCKED_BUILTIN_TOOLS).addCustom("*")
+    : new ToolSet().addBuiltIn("*").addCustom("*");
   return {
     sessionId,
     ...(explicitModel !== undefined
@@ -174,7 +193,7 @@ export function buildSessionConfig(
         }
       : {}),
     availableTools,
-    excludedTools: new ToolSet().addBuiltIn("*").addCustom("*"),
+    excludedTools,
     onPermissionRequest: (request) => {
       if (
         request.kind === "mcp" &&
@@ -182,6 +201,15 @@ export function buildSessionConfig(
           request.managedApprovalRequired === false) &&
         request.serverName === "penge" &&
         MCP_CHAT_TOOL_ALLOWLIST.some((tool) => tool === request.toolName)
+      ) {
+        return { kind: "approve-once" };
+      }
+      if (
+        webSearchEnabled &&
+        request.kind === "url" &&
+        request.managedApprovalRequired !== true &&
+        request.requestSandboxBypass !== true &&
+        isAllowedPublicWebUrl(request.url, config.publicAppOrigin).allowed
       ) {
         return { kind: "approve-once" };
       }

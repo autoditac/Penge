@@ -92,7 +92,8 @@ Rotate by adding the new key, changing `currentKeyId`, restarting, and retaining
 
 ## Non-secret configuration
 
-Required values include `PENGE_CHAT_MODEL=hydrafusion`, proxy issuer, GitHub client ID, MCP working/log/vault paths, Copilot base directory, and `PENGE_CHAT_MCP_TOOL_CONTRACT_VERSION=issue-344-v1`.
+Required values include `PENGE_CHAT_MODEL=hydrafusion`, proxy issuer, GitHub client ID, MCP working/log/vault paths, Copilot base directory, and `PENGE_CHAT_MCP_TOOL_CONTRACT_VERSION=adr-0075-v1`.
+In `local` mode (`PENGE_CHAT_RUNTIME_MODE=local`), Copilot built-in public web lookup (`web_fetch`, `web_search` with HTTPS/SSRF/PII URL guards per ADR-0075) is enabled by default and can be disabled with `PENGE_CHAT_ENABLE_WEB_SEARCH=0`; enabling web search in `isolated` mode is rejected at startup.
 `PENGE_CHAT_PUBLIC_API_BASE` is the trailing-slash external HTTPS API base and may contain a proxy prefix such as `https://host/ask/api/`.
 `PENGE_CHAT_PUBLIC_APP_ORIGIN` contains only the external browser origin used to redirect to `/ask`.
 Both are intentionally separate from the loopback-only `PENGE_CHAT_HTTP_HOST`.

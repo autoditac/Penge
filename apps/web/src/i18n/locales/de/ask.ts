@@ -10,6 +10,43 @@ const ask: Translation<typeof en> = {
     answerUpdates: "Neues in der Antwort",
     answerStatus: "Status der Antwort",
   },
+  suggestions: {
+    heading: "Frag Penge",
+    lead: "Stell Fragen zu Konten, Depot, Ausgaben, Altersvorsorge oder aktuellen DK/DE-Steuerregeln.",
+    groupLabel: "Vorgeschlagene Fragen",
+    items: {
+      netWorthYtd: {
+        title: "Nettovermögen dieses Jahr",
+        prompt:
+          "Wie hat sich unser Nettovermögen in diesem Jahr in EUR und DKK entwickelt, und welche Konten haben den größten Beitrag geleistet?",
+      },
+      portfolioPerformance: {
+        title: "Depot & Rendite",
+        prompt:
+          "Zeig unsere aktuellen Positionen bei Nordnet, PFA und Growney sowie die zeitgewichtete Rendite (TWR) in diesem Jahr.",
+      },
+      spendingDrivers: {
+        title: "Ausgaben & Überschuss",
+        prompt:
+          "Was waren unsere größten Ausgabenkategorien und laufenden Kostentreiber in den letzten 3 Monaten, und wie hoch war unser Überschuss?",
+      },
+      pfaPension: {
+        title: "PFA-Rente & Projektion",
+        prompt:
+          "Fasse unsere PFA-Altersvorsorge zusammen: Stand, PAL-Skat, jährliche Kosten (ÅOK/ÅOP) und projizierte Auszahlungen ab 2045.",
+      },
+      dkDeTaxCheck: {
+        title: "DK/DE-Steuercheck",
+        prompt:
+          "Prüfe unsere Bestände anhand der aktuellen dänischen Aktiesparekonto-Grenze, Lagerbeskatning-Regeln und deutschen Vorabpauschale.",
+      },
+      idleCash: {
+        title: "Liquidität & Bargeldreserve",
+        prompt:
+          "Wie viel Liquidität liegt aktuell auf allen Bank- und Verrechnungskonten in EUR und DKK, und wie viele Monate Haushaltsausgaben deckt das ab?",
+      },
+    },
+  },
   notice: {
     notSetUp: "Frag Penge ist hier nicht eingerichtet.",
     connecting: "Verbinde…",
@@ -105,6 +142,10 @@ const ask: Translation<typeof en> = {
     names: {
       query_net_worth: "Nettovermögen abfragen",
       query_cashflow: "Einnahmen und Ausgaben abfragen",
+      query_positions: "Positionen abfragen",
+      query_returns: "Renditen abfragen",
+      query_investment_transactions: "Wertpapierumsätze abfragen",
+      query_pfa_policy: "PFA-Altersvorsorge abfragen",
       query_household_report: "Haushaltsbericht abfragen",
       search_household_transactions: "Umsätze des Haushalts suchen",
       get_household_transaction_detail: "Umsatzdetails abrufen",
@@ -119,6 +160,8 @@ const ask: Translation<typeof en> = {
       answer_planning_question: "Planungsfrage beantworten",
       search_documents: "Dokumente durchsuchen",
       suggest_import_mapping: "Importzuordnung vorschlagen",
+      web_search: "Websuche",
+      web_fetch: "Webseite abrufen",
     },
   },
   sources: {

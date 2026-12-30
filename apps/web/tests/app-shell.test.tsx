@@ -112,25 +112,24 @@ describe("AppShell", () => {
     expect(nav).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Overview/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Performance/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Spending/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Ask Penge/ })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Planning/ })).not.toBeInTheDocument();
     expect(screen.getByText("page body")).toBeInTheDocument();
   });
 
-  it("renders compact mobile navigation and opens the More menu", async () => {
+  it("renders compact mobile navigation with four primary tabs and no Planning tab", () => {
     useMediaQueryMock.mockReturnValue(false);
-    const user = userEvent.setup();
     renderShell();
     expect(screen.queryByRole("navigation", { name: "Primary" })).not.toBeInTheDocument();
     const nav = screen.getByRole("navigation", { name: "Primary (mobile)" });
     expect(nav).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Overview/ })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Performance/ })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Spending/ })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "More" }));
-    expect(screen.getByRole("menu", { name: "More pages" })).toBeInTheDocument();
-    expect(screen.getByRole("menuitem", { name: "Planning" })).toBeInTheDocument();
-    expect(screen.getByRole("menuitem", { name: "Ask Penge" })).toBeInTheDocument();
-    expect(screen.queryByRole("menuitem", { name: "Imports" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("menuitem", { name: "Connections" })).not.toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: /Overview/ })).toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: /Performance/ })).toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: /Spending/ })).toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: /Ask Penge/ })).toBeInTheDocument();
+    expect(within(nav).queryByRole("link", { name: /Planning/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "More" })).not.toBeInTheDocument();
     expect(screen.getByText("page body")).toBeInTheDocument();
   });
 

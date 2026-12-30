@@ -28,11 +28,7 @@ const primary = [
   { to: "/", page: "overview", icon: "overview" },
   { to: "/performance", page: "performance", icon: "performance" },
   { to: "/household", page: "spending", icon: "spending" },
-] as const;
-
-const more = [
-  { to: "/planning", page: "planning" },
-  { to: "/ask", page: "ask" },
+  { to: "/ask", page: "ask", icon: "ask" },
 ] as const;
 
 // Maintenance surfaces live behind the settings menu; their routes are
@@ -69,7 +65,7 @@ export function AppShell(): React.JSX.Element {
           </Link>
           {topNavigation ? (
             <nav className="topNav" aria-label={t("nav.primary")}>
-              {[...primary, ...more].map(({ to, page }) => (
+              {primary.map(({ to, page }) => (
                 <NavLink key={to} to={to} end={to === "/"}>
                   {t(`nav.${page}`)}
                 </NavLink>
@@ -113,9 +109,6 @@ export function AppShell(): React.JSX.Element {
 
 function MobileNav(): React.JSX.Element {
   const { t } = useTranslation("shell");
-  const { pathname } = useLocation();
-  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
-  const current = more.find(({ to }) => matchPath({ path: to, end: false }, pathname));
 
   return (
     <Box
@@ -130,41 +123,6 @@ function MobileNav(): React.JSX.Element {
           {t(`nav.${page}`)}
         </NavLink>
       ))}
-      <button
-        type="button"
-        aria-label={
-          current ? t("nav.moreCurrent", { page: t(`nav.${current.page}`) }) : t("nav.more")
-        }
-        aria-haspopup="menu"
-        aria-expanded={anchor !== null}
-        aria-controls={anchor ? "more-pages" : undefined}
-        data-active={current !== undefined}
-        onClick={(event) => setAnchor(event.currentTarget)}
-      >
-        <LineIcon name="more" />
-        {t("nav.more")}
-      </button>
-      <Menu
-        anchorEl={anchor}
-        anchorOrigin={{ horizontal: "right", vertical: "top" }}
-        transformOrigin={{ horizontal: "right", vertical: "bottom" }}
-        open={anchor !== null}
-        onClose={() => setAnchor(null)}
-        slotProps={{ list: { id: "more-pages", "aria-label": t("nav.morePages") } }}
-      >
-        {more.map(({ to, page }) => (
-          <MenuItem
-            key={to}
-            component={NavLink}
-            to={to}
-            selected={current?.to === to}
-            onClick={() => setAnchor(null)}
-            sx={{ minHeight: 48, minWidth: 200 }}
-          >
-            {t(`nav.${page}`)}
-          </MenuItem>
-        ))}
-      </Menu>
     </Box>
   );
 }

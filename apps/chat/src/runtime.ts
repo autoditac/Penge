@@ -23,6 +23,7 @@ import type { ActiveCopilotRun, CopilotRuntime } from "./sdk.js";
 import { assertPromptIsSafe, ToolPolicyError } from "./security.js";
 import { createEventFactory, type StreamEvent, type StreamEventInput } from "./stream.js";
 import type { ChatStore } from "./store.js";
+import { isAllowedCopilotWebTool, type CopilotWebToolName } from "./webGuard.js";
 
 export type StreamSink = (event: StreamEvent) => void;
 
@@ -40,6 +41,10 @@ interface ToolEvidence {
   freshness: "fresh" | "stale" | "missing";
 }
 
+type ActiveToolCall =
+  | { kind: "mcp"; tool: McpToolName; allSourcesRequested: boolean }
+  | { kind: "web"; tool: CopilotWebToolName };
+
 interface ActiveSession {
   actorId: string;
   sessionId: string;
@@ -54,7 +59,8 @@ interface ActiveSession {
   releaseCapacity: () => void;
   launchSettled: boolean;
   teardownSettled: boolean;
-  toolsByCallId: Map<string, { tool: McpToolName; allSourcesRequested: boolean }>;
+  toolsByCallId: Map<string, ActiveToolCall>;
+  serverWebSearchIndexes: Set<number>;
   eventQueue: Promise<void>;
   evidence: ToolEvidence[];
 }
@@ -464,6 +470,7 @@ export class ChatRuntime {
       launchSettled: false,
       teardownSettled: false,
       toolsByCallId: new Map(),
+      serverWebSearchIndexes: new Set(),
       eventQueue: Promise.resolve(),
       evidence: [],
     };
@@ -738,9 +745,93 @@ export class ChatRuntime {
           );
         }
         break;
+      case "assistant.server_tool_progress": {
+        if (
+          this.config.runtimeMode === "local" &&
+          this.config.enableWebSearch &&
+          event.data.kind === "web_search"
+        ) {
+          const isFirst = !session.serverWebSearchIndexes.has(event.data.outputIndex);
+          session.serverWebSearchIndexes.add(event.data.outputIndex);
+          const status =
+            event.data.status === "completed" ? "complete" : isFirst ? "started" : "running";
+          session.sink(
+            session.emit({
+              type: "tool",
+              name: "web_search",
+              status,
+              detail:
+                status === "complete"
+                  ? "Public web search completed."
+                  : "Searching public web references.",
+              ...(status === "started" ? { startedAt: event.timestamp } : {}),
+            }),
+          );
+          if (status === "complete") {
+            session.sink(
+              session.emit({
+                type: "evidence",
+                title: "Public web search",
+                source: "Public web",
+                coverage: "partial",
+                freshness: "fresh",
+                currency: "mixed",
+                summary:
+                  "External public web context retrieved via Copilot web search; household figures remain grounded in Penge MCP.",
+              }),
+            );
+            await this.store.appendAudit({
+              actorId: session.actorId,
+              sessionId: session.sessionId,
+              tool: "web_search",
+              status: "completed",
+              durationMs: null,
+              argumentKeys: [],
+            });
+          } else if (isFirst) {
+            await this.store.appendAudit({
+              actorId: session.actorId,
+              sessionId: session.sessionId,
+              tool: "web_search",
+              status: "started",
+              durationMs: null,
+              argumentKeys: [],
+            });
+          }
+        }
+        break;
+      }
       case "tool.execution_start": {
         const tool = event.data.mcpToolName;
         const mcpServer = event.data.mcpConfigServerName ?? event.data.mcpServerName;
+        if (
+          mcpServer === undefined &&
+          tool === undefined &&
+          this.config.runtimeMode === "local" &&
+          this.config.enableWebSearch &&
+          isAllowedCopilotWebTool(event.data.toolName)
+        ) {
+          const webTool = event.data.toolName;
+          session.toolsByCallId.set(event.data.toolCallId, { kind: "web", tool: webTool });
+          session.sink(
+            session.emit({
+              type: "tool",
+              name: webTool,
+              status: "started",
+              detail: "Looking up public web reference information.",
+              startedAt: event.timestamp,
+            }),
+          );
+          await this.store.appendAudit({
+            actorId: session.actorId,
+            sessionId: session.sessionId,
+            tool: webTool,
+            status: "started",
+            durationMs: null,
+            argumentKeys: [],
+          });
+          break;
+        }
         if (mcpServer !== "penge" || tool === undefined) {
           await this.denyTool(session, event.data.arguments);
           return;
@@ -752,6 +843,7 @@ export class ChatRuntime {
           return;
         }
         session.toolsByCallId.set(event.data.toolCallId, {
+          kind: "mcp",
           tool,
           allSourcesRequested:
             tool === "get_source_coverage" && requestedAllSources(event.data.arguments),
@@ -779,6 +871,41 @@ export class ChatRuntime {
         const call = session.toolsByCallId.get(event.data.toolCallId);
         if (call !== undefined) {
           session.toolsByCallId.delete(event.data.toolCallId);
+          if (call.kind === "web") {
+            session.sink(
+              session.emit({
+                type: "tool",
+                name: call.tool,
+                status: event.data.success ? "complete" : "failed",
+                detail: event.data.success
+                  ? "Public web lookup completed."
+                  : "Public web lookup failed.",
+              }),
+            );
+            if (event.data.success) {
+              session.sink(
+                session.emit({
+                  type: "evidence",
+                  title: call.tool === "web_search" ? "Public web search" : "Public web lookup",
+                  source: "Public web",
+                  coverage: "partial",
+                  freshness: "fresh",
+                  currency: "mixed",
+                  summary:
+                    "External public web context retrieved via Copilot web lookup; household figures remain grounded in Penge MCP.",
+                }),
+              );
+            }
+            await this.store.appendAudit({
+              actorId: session.actorId,
+              sessionId: session.sessionId,
+              tool: call.tool,
+              status: event.data.success ? "completed" : "error",
+              durationMs: null,
+              argumentKeys: [],
+            });
+            break;
+          }
           const { tool } = call;
           session.sink(
             session.emit({

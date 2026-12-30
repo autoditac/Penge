@@ -24,13 +24,17 @@ const REPO_ROOT = findRepoRoot(dirname(fileURLToPath(import.meta.url)));
 
 export const HYDRAFUSION_MODEL = "hydrafusion" as const;
 export const AUTO_MODEL = "auto" as const;
-export const MCP_TOOL_CONTRACT_VERSION = "issue-344-v1" as const;
+export const MCP_TOOL_CONTRACT_VERSION = "adr-0075-v1" as const;
 export const RuntimeModeSchema = z.enum(["isolated", "local"]);
 export type RuntimeMode = z.infer<typeof RuntimeModeSchema>;
 
 export const MCP_CHAT_TOOL_ALLOWLIST = [
   "query_net_worth",
   "query_cashflow",
+  "query_positions",
+  "query_returns",
+  "query_investment_transactions",
+  "query_pfa_policy",
   "query_household_report",
   "search_household_transactions",
   "get_household_transaction_detail",
@@ -133,6 +137,7 @@ export const ChatConfigSchema = z
     model: z.string().trim().min(1).max(128),
     fallbackModel: z.undefined(),
     productionEnabled: z.boolean(),
+    enableWebSearch: z.boolean().default(false),
     mcpToolContractVersion: z.literal(MCP_TOOL_CONTRACT_VERSION),
     mcpCommand: z.string().min(1),
     mcpArgs: z.array(z.string().min(1)).min(1),
@@ -208,6 +213,13 @@ export const ChatConfigSchema = z
           code: "custom",
           path: ["mcpRedactText"],
           message: "isolated mode requires MCP text redaction",
+        });
+      }
+      if (config.enableWebSearch) {
+        context.addIssue({
+          code: "custom",
+          path: ["enableWebSearch"],
+          message: "web search is forbidden in isolated mode",
         });
       }
     }
@@ -493,6 +505,10 @@ function loadLocalConfig(env: NodeJS.ProcessEnv): ChatConfig {
       env.PENGE_CHAT_ENABLE_PRODUCTION === undefined
         ? true
         : optionalFlag(env, "PENGE_CHAT_ENABLE_PRODUCTION"),
+    enableWebSearch:
+      env.PENGE_CHAT_ENABLE_WEB_SEARCH === undefined
+        ? true
+        : optionalFlag(env, "PENGE_CHAT_ENABLE_WEB_SEARCH"),
     mcpToolContractVersion: env.PENGE_CHAT_MCP_TOOL_CONTRACT_VERSION ?? MCP_TOOL_CONTRACT_VERSION,
     ...mcpLaunch,
     mcpWorkingDirectory,
@@ -546,6 +562,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ChatConfig {
   if (optionalFlag(env, "PENGE_CHAT_ALLOW_CONTAINER_BIND")) {
     throw new ChatConfigError("PENGE_CHAT_ALLOW_CONTAINER_BIND is forbidden in isolated mode");
   }
+  if (optionalFlag(env, "PENGE_CHAT_ENABLE_WEB_SEARCH")) {
+    throw new ChatConfigError("PENGE_CHAT_ENABLE_WEB_SEARCH is forbidden in isolated mode");
+  }
 
   const model = env.PENGE_CHAT_MODEL;
   if (model !== HYDRAFUSION_MODEL) {
@@ -573,6 +592,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ChatConfig {
     model,
     fallbackModel: undefined,
     productionEnabled: optionalFlag(env, "PENGE_CHAT_ENABLE_PRODUCTION"),
+    enableWebSearch: false,
     mcpToolContractVersion: env.PENGE_CHAT_MCP_TOOL_CONTRACT_VERSION ?? MCP_TOOL_CONTRACT_VERSION,
     mcpCommand: env.PENGE_CHAT_MCP_COMMAND ?? "pnpm",
     mcpArgs: (env.PENGE_CHAT_MCP_ARGS ?? "--filter,@penge/mcp,start").split(","),

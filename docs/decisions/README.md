@@ -65,3 +65,4 @@ We use the [MADR](https://adr.github.io/madr/) template — see [`adr-template.m
 | [0069](0069-web-ui-translation-i18next.md) | Translate the web UI with i18next | Proposed |
 | [0070](0070-chart-valuation-between-statements.md) | Chart valuation between statements | Proposed |
 | [0071](0071-bank-cash-balance-backfill.md) | Reconstruct pre-snapshot Enable Banking cash balances from booked transactions | Proposed |
+| [0072](0072-in-transit-transfer-chart-bridge.md) | In-transit cash for verified own-account transfers in net-worth charts | Proposed |

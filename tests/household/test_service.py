@@ -596,6 +596,38 @@ def test_transfer_and_refund_links_reference_valid_opposite_bank_movements(
     assert service.classification_out(session, refund).links[0].kind == "refund"
 
 
+def test_same_account_opposite_sign_transfer_return_link_is_allowed(
+    session: Session, synthetic_sources: dict[str, uuid.UUID]
+) -> None:
+    """Bounced or excess transfer returns back to the originating account may link."""
+    debit_id = synthetic_sources["ebank"]
+    debit_txn, debit_acct = service.source(session, debit_id)
+    excess_id = uuid.uuid5(uuid.NAMESPACE_URL, "synthetic-ebank-transfer-excess")
+    session.add(
+        m.SourceTransaction(
+            id=excess_id,
+            account_id=debit_acct.id,
+            ts=datetime(2026, 9, 4, 12, tzinfo=UTC),
+            amount=abs(debit_txn.amount),
+            kind="deposit",
+            counterparty="Synthetic FX Bridge Excess",
+        )
+    )
+    session.flush()
+
+    saved = service.save_classification(
+        session,
+        excess_id,
+        s.ClassificationWrite(
+            expected_revision=0,
+            treatment="transfer",
+            links=[s.ReconciliationLink(related_transaction_id=debit_id, kind="transfer")],
+            explanation="Returned excess of own-account transfer",
+        ),
+    )
+    assert len(service.classification_out(session, saved).links) == 1
+
+
 def test_transaction_link_validation_rejects_bad_transfer_and_refund_refs(
     session: Session, synthetic_sources: dict[str, uuid.UUID]
 ) -> None:

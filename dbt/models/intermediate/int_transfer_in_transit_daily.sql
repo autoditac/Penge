@@ -141,9 +141,9 @@ component_legs as (
         lr.account_currency,
         lr.amount,
         lr.tx_date,
-        count(distinct lr.account_currency) over (
-            partition by lr.component_id
-        ) = 1 as is_single_currency,
+        min(lr.account_currency) over (partition by lr.component_id)
+        = max(lr.account_currency) over (partition by lr.component_id)
+            as is_single_currency,
         case
             when lr.account_currency = 'EUR' then lr.amount
             else lr.amount / nullif(fx.eur_to_ccy, 0)

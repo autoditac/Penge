@@ -128,6 +128,14 @@ async function isolateCoverageFacts(
      ORDER BY completed_at DESC
      LIMIT 1`,
   );
+  // Pin seeded observation timestamps before the test clock (2026-12-31T00:00:00Z)
+  // so runs on or after 2026-12-31 never trip future-observation validation.
+  await client.query("UPDATE household_audit SET created_at = '2026-12-30T12:00:00Z'");
+  await client.query("UPDATE household_payment_detail SET last_seen_at = '2026-12-30T12:00:00Z'");
+  await client.query("UPDATE fx_rate SET as_of = LEAST(as_of, DATE '2026-12-30')");
+  await client.query(
+    "UPDATE merchant_reference_generation SET completed_at = '2026-12-30T12:00:00Z'",
+  );
 }
 
 describe.skipIf(!enabled)("source coverage tools on disposable PostgreSQL", () => {

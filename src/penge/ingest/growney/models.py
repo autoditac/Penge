@@ -100,3 +100,11 @@ class ParsedDepotauszug(_Frozen):
     cash_balance_eur: Decimal = Field(
         default=Decimal("0"), description="Geldsaldo at as_of, in EUR."
     )
+    reconcile_holdings: bool = Field(
+        default=True,
+        description=(
+            "When True, treat holdings as a complete snapshot for as_of and zero "
+            "previously held security ISINs absent on as_of. Set False for partial "
+            "staged reviews where some holding rows were excluded."
+        ),
+    )

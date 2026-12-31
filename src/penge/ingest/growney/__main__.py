@@ -20,7 +20,7 @@ import os
 import sys
 
 from penge.ingest.growney.exporter import render_browser_export_snippet
-from penge.ingest.growney.loader import load_bundle, load_files
+from penge.ingest.growney.loader import load_files
 from penge.ops.sentry import init_sentry
 
 log = logging.getLogger("penge.ingest.growney")
@@ -96,22 +96,26 @@ def main(argv: list[str] | None = None) -> int:
 
     engine = create_engine(_database_url())
     if args.bundle:
-        totals = [
-            load_bundle(
-                engine,
-                bundle_path=path,
-                entity_name=args.entity_name,
-                account_name=args.account_name,
-            )
-            for path in args.files
+        from penge.ingest.growney.bundle import parse_growney_bundle
+        from penge.ingest.growney.loader import load_records
+
+        parsed_records = [
+            da for path in args.files for da in parse_growney_bundle(path).to_depotauszuege()
         ]
+        result = load_records(
+            engine,
+            depotauszuege=parsed_records,
+            entity_name=args.entity_name,
+            account_name=args.account_name,
+        )
         log.info(
-            "loaded bundles=%d accounts=%d instruments=%d transactions=%d holdings=%d",
-            len(totals),
-            sum(r.accounts for r in totals),
-            sum(r.instruments for r in totals),
-            sum(r.transactions for r in totals),
-            sum(r.holding_snapshots for r in totals),
+            "loaded bundles=%d entities=%d accounts=%d instruments=%d transactions=%d holdings=%d",
+            len(args.files),
+            result.entities,
+            result.accounts,
+            result.instruments,
+            result.transactions,
+            result.holding_snapshots,
         )
         return 0
 

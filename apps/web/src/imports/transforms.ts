@@ -84,6 +84,12 @@ export function rowSummary(row: Pick<ImportRow, "kind" | "payload" | "issues">):
   ) {
     return `${String(row.payload["as_of"] ?? "")} · ${formatExactDecimal(row.payload["market_value_eur"])} EUR`;
   }
+  if (row.kind === "cash_balance" && typeof row.payload["cash_balance_eur"] === "string") {
+    const depot = String(row.payload["depot_number"] ?? "");
+    const asOf = String(row.payload["as_of"] ?? "");
+    const currency = String(row.payload["currency"] ?? "EUR");
+    return `${depot} · ${asOf} · ${formatExactDecimal(row.payload["cash_balance_eur"])} ${currency}`;
+  }
   if (row.kind === "cash_balance" && typeof row.payload["saldo"] === "string") {
     const account = String(row.payload["account_number"] ?? "");
     const asOf = String(row.payload["as_of"] ?? "");

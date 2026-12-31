@@ -384,6 +384,17 @@ class StagedGrowneyBundleValuation(BaseModel):
     invested_eur: Decimal | None = Field(default=None, allow_inf_nan=False)
 
 
+class StagedGrowneyBundleCashBalance(BaseModel):
+    """Cash balance row staged from a Growney JSON bundle."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore", strict=False)
+
+    depot_number: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+    as_of: date
+    currency: Annotated[str, StringConstraints(strip_whitespace=True, to_upper=True)] = "EUR"
+    cash_balance_eur: Decimal = Field(..., allow_inf_nan=False)
+
+
 def _stage_growney_bundle(engine: Engine, path: Path) -> StagingResult:
     from penge.ingest.growney.bundle import parse_growney_bundle
     from penge.ingest.growney.loader import PROVIDER as GROWNEY_PROVIDER
@@ -470,6 +481,22 @@ def _stage_growney_bundle(engine: Engine, path: Path) -> StagingResult:
                     row_index=len(rows),
                     kind=ROW_KIND_GROWNEY_HISTORICAL_VALUATION,
                     payload=staged_v.model_dump(mode="json"),
+                    status=store.ROW_STATUS_OK,
+                    issues=[],
+                )
+            )
+        if goal.cash_balance_eur != 0:
+            staged_cash = StagedGrowneyBundleCashBalance(
+                depot_number=goal.depot_number,
+                as_of=goal.as_of,
+                currency="EUR",
+                cash_balance_eur=goal.cash_balance_eur,
+            )
+            rows.append(
+                store.StagedRow(
+                    row_index=len(rows),
+                    kind=ROW_KIND_CASH_BALANCE,
+                    payload=staged_cash.model_dump(mode="json"),
                     status=store.ROW_STATUS_OK,
                     issues=[],
                 )
@@ -710,6 +737,7 @@ def _payload_model(source: str, kind: str) -> type[BaseModel]:
             SOURCE_GROWNEY_BUNDLE,
             ROW_KIND_GROWNEY_HISTORICAL_VALUATION,
         ): StagedGrowneyBundleValuation,
+        (SOURCE_GROWNEY_BUNDLE, ROW_KIND_CASH_BALANCE): StagedGrowneyBundleCashBalance,
         (SOURCE_PFA, ROW_KIND_SCHEME): ParsedScheme,
         (SOURCE_PFA, ROW_KIND_PRODUCT): ParsedProduct,
         (SOURCE_PFA, ROW_KIND_POLICY_SUMMARY): ParsedPolicySummary,

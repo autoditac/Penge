@@ -272,3 +272,51 @@ def test_browser_exporter_snippet_and_cli_flag(capsys: pytest.CaptureFixture[str
     assert exit_code == 0
     captured = capsys.readouterr()
     assert GROWNEY_BUNDLE_SCHEMA in captured.out
+    assert "Unparseable Growney ETF holding" in snippet
+    assert "Nonzero shared transactionAccountBalance" in snippet
+    assert "Cannot determine stable depot_number" in snippet
+
+
+def test_rejects_unknown_extra_fields_on_nested_bundle_models() -> None:
+    payload = _sample_bundle_dict()
+    goals = payload["goals"]
+    assert isinstance(goals, list)
+    goals[0]["holdings"][0]["customer_name"] = "Leaked Name"
+    with pytest.raises(ValueError, match="Invalid Growney JSON bundle"):
+        parse_growney_bundle_data(payload)
+
+
+def test_rejects_nonzero_shared_cash_across_multiple_goals_and_missing_depot_number() -> None:
+    multi_cash_portfolios: dict[str, object] = {
+        "combined_totals": {"transactionAccountBalance": "50,00 €"},
+        "savings_target": [
+            {"st_id": 11111, "product_title": "grow100"},
+            {"st_id": 22222, "product_title": "grow70"},
+        ],
+    }
+    with pytest.raises(ValueError, match="Nonzero combined transactionAccountBalance"):
+        build_bundle_from_growney_portal_responses(
+            portfolios_data=multi_cash_portfolios,
+            performance_data={"graphs": {}, "assets": {"depots": {}}},
+        )
+
+    history_only_portfolios: dict[str, object] = {
+        "combined_totals": {"transactionAccountBalance": "0"},
+        "savings_target": [{"st_id": 11111, "product_title": "grow100"}],
+    }
+    history_only_perf: dict[str, object] = {
+        "graphs": {"depots": json.dumps({"11111": [[{"date": "2026-12-29", "value": 100.0}], []]})},
+        "assets": {"depots": {}},
+    }
+    with pytest.raises(ValueError, match="Cannot determine stable depot_number"):
+        build_bundle_from_growney_portal_responses(
+            portfolios_data=history_only_portfolios,
+            performance_data=history_only_perf,
+        )
+    # Explicit mapping resolves stable depot_number cleanly.
+    mapped = build_bundle_from_growney_portal_responses(
+        portfolios_data=history_only_portfolios,
+        performance_data=history_only_perf,
+        depot_numbers_by_goal={"11111": "998877665544"},
+    )
+    assert mapped.goals[0].depot_number == "998877665544"

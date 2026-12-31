@@ -51,6 +51,18 @@ _FORBIDDEN_KEYS: frozenset[str] = frozenset(
 )
 
 
+class BundleHolding(ParsedHolding):
+    model_config = ConfigDict(frozen=True, extra="forbid", strict=False)
+
+
+class BundleTransaction(ParsedTransaction):
+    model_config = ConfigDict(frozen=True, extra="forbid", strict=False)
+
+
+class BundleHistoricalValuation(ParsedHistoricalValuation):
+    model_config = ConfigDict(frozen=True, extra="forbid", strict=False)
+
+
 class GrowneyGoalBundle(BaseModel):
     """Sanitized export for one Growney savings goal (Anlageziel)."""
 
@@ -61,9 +73,9 @@ class GrowneyGoalBundle(BaseModel):
     strategy: str | None = None
     as_of: date
     cash_balance_eur: Decimal = Field(default=Decimal("0"), allow_inf_nan=False)
-    holdings: tuple[ParsedHolding, ...] = ()
-    transactions: tuple[ParsedTransaction, ...] = ()
-    historical_valuations: tuple[ParsedHistoricalValuation, ...] = ()
+    holdings: tuple[BundleHolding, ...] = ()
+    transactions: tuple[BundleTransaction, ...] = ()
+    historical_valuations: tuple[BundleHistoricalValuation, ...] = ()
 
     @model_validator(mode="after")
     def validate_goal(self) -> Self:
@@ -107,10 +119,16 @@ class GrowneyGoalBundle(BaseModel):
             as_of=self.as_of,
             period_from=period_from,
             period_to=period_to,
-            holdings=self.holdings,
-            transactions=self.transactions,
-            historical_valuations=self.historical_valuations,
+            holdings=tuple(ParsedHolding.model_validate(h.model_dump()) for h in self.holdings),
+            transactions=tuple(
+                ParsedTransaction.model_validate(t.model_dump()) for t in self.transactions
+            ),
+            historical_valuations=tuple(
+                ParsedHistoricalValuation.model_validate(hv.model_dump())
+                for hv in self.historical_valuations
+            ),
             cash_balance_eur=self.cash_balance_eur,
+            reconcile_holdings=True,
         )
 
 
@@ -184,6 +202,9 @@ def parse_growney_bundle(path: str | Path) -> GrowneyBundle:
 
 __all__ = [
     "GROWNEY_BUNDLE_SCHEMA",
+    "BundleHistoricalValuation",
+    "BundleHolding",
+    "BundleTransaction",
     "GrowneyBundle",
     "GrowneyGoalBundle",
     "is_growney_bundle_bytes",

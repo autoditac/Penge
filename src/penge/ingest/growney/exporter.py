@@ -27,6 +27,9 @@ from decimal import Decimal, InvalidOperation
 
 from penge.ingest.growney.bundle import (
     GROWNEY_BUNDLE_SCHEMA,
+    BundleHistoricalValuation,
+    BundleHolding,
+    BundleTransaction,
     GrowneyBundle,
     GrowneyGoalBundle,
 )
@@ -314,6 +317,7 @@ def build_bundle_from_growney_portal_responses(
     portfolios_data: Mapping[str, object],
     performance_data: Mapping[str, object],
     transaction_rows: Sequence[Mapping[str, object]] = (),
+    depot_numbers_by_goal: Mapping[str, str] | None = None,
     exported_at: datetime | None = None,
 ) -> GrowneyBundle:
     """Transform raw ``mein.growney.de`` responses into a sanitized :class:`GrowneyBundle`.
@@ -343,11 +347,21 @@ def build_bundle_from_growney_portal_responses(
     if not all_goal_ids:
         raise ValueError("No Growney goals found in portal responses")
 
+    if len(all_goal_ids) > 1 and combined_cash != 0:
+        raise ValueError(
+            "Nonzero combined transactionAccountBalance cannot be unambiguously attributed "
+            "across multiple Growney goals"
+        )
+
+    explicit_depots = depot_numbers_by_goal or {}
     fallback_date = exported_at.date() if exported_at is not None else datetime.now(UTC).date()
     goals: list[GrowneyGoalBundle] = []
     for gid in all_goal_ids:
         meta = meta_by_goal.get(gid, {})
-        depot_number, holdings, nav_dates = _extract_holdings_for_goal(assets_by_goal.get(gid, {}))
+        asset_depot_number, holdings, nav_dates = _extract_holdings_for_goal(
+            assets_by_goal.get(gid, {})
+        )
+        depot_number = asset_depot_number or explicit_depots.get(gid)
         historical = _parse_historical_series(graphs_by_goal.get(gid, ()))
         goal_txns = tuple(
             sorted(
@@ -370,16 +384,28 @@ def build_bundle_from_growney_portal_responses(
         cash_for_goal = combined_cash if len(all_goal_ids) == 1 else Decimal("0")
         if not any((holdings, goal_txns, historical, cash_for_goal != 0)):
             continue
+        if not depot_number:
+            raise ValueError(
+                f"Cannot determine stable depot_number for Growney goal {gid!r} without "
+                "holdings depotid or an explicit depot_numbers_by_goal mapping"
+            )
         goals.append(
             GrowneyGoalBundle(
                 goal_id=gid,
-                depot_number=depot_number or f"growney-{gid}",
+                depot_number=depot_number,
                 strategy=strategy,
                 as_of=goal_as_of,
                 cash_balance_eur=cash_for_goal,
-                holdings=tuple(sorted(holdings, key=lambda h: h.isin)),
-                transactions=goal_txns,
-                historical_valuations=historical,
+                holdings=tuple(
+                    BundleHolding.model_validate(h.model_dump())
+                    for h in sorted(holdings, key=lambda h: h.isin)
+                ),
+                transactions=tuple(
+                    BundleTransaction.model_validate(t.model_dump()) for t in goal_txns
+                ),
+                historical_valuations=tuple(
+                    BundleHistoricalValuation.model_validate(hv.model_dump()) for hv in historical
+                ),
             )
         )
 
@@ -584,6 +610,11 @@ def render_browser_export_snippet() -> str:
 
   const combinedCashStr =
     parseDeNumber(portfolios?.combined_totals?.transactionAccountBalance) || "0";
+  if (allGoalIds.length > 1 && Number(combinedCashStr) !== 0) {
+    throw new Error(
+      "Nonzero shared transactionAccountBalance cannot be attributed across multiple goals.",
+    );
+  }
 
   const goals = [];
   for (const gid of allGoalIds) {
@@ -600,7 +631,9 @@ def render_browser_export_snippet() -> str:
       if (!isin) continue;
       const qty = parseDeNumber(asset.denomination);
       const mv = parseDeNumber(asset.value);
-      if (qty === null || mv === null) continue;
+      if (qty === null || mv === null) {
+        throw new Error(`Unparseable Growney ETF holding for goal ${gid}, ISIN ${isin}.`);
+      }
       const nav = parseDeNumber(asset.nav);
       const share = parseDeNumber(asset.share);
       const navDate = parseDate(asset.nav_date);
@@ -676,9 +709,16 @@ def render_browser_export_snippet() -> str:
       continue;
     }
 
+    if (!depotNumber) {
+      throw new Error(
+        `Cannot determine stable depot_number for Growney goal ${gid}; aborting to avoid ` +
+          "creating a duplicate account without a custodian depot id.",
+      );
+    }
+
     goals.push({
       goal_id: gid,
-      depot_number: depotNumber || `growney-${gid}`,
+      depot_number: depotNumber,
       strategy,
       as_of: goalAsOf,
       cash_balance_eur,

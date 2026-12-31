@@ -21,12 +21,14 @@ from decimal import Decimal
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from sqlalchemy import MetaData, Table, func, select
+from sqlalchemy import MetaData, Table, delete, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from penge.ingest.growney.bundle import is_growney_bundle_bytes, parse_growney_bundle
 from penge.ingest.growney.constants import (
     ACCOUNT_KIND_AKTIEDEPOT,
+    BOOKING_EXTERNAL_ID_PREFIX,
+    EXTERNAL_ID_PREFIX,
     HISTORY_TICKER_PREFIX,
     PROVIDER,
 )
@@ -173,20 +175,19 @@ def load_records(
                 transactions=da.transactions,
                 instrument_ids_by_isin=instrument_ids,
             )
-            if da.historical_valuations:
-                n_hist, hist_iid = _upsert_historical_valuations(
-                    conn,
-                    tables["holding_snapshot"],
-                    tables["instrument"],
-                    account_id=account_id,
-                    depot_number=da.depot_number,
-                    account_name=resolved_account_name,
-                    snapshot_as_of=da.as_of if da.holdings else None,
-                    historical_valuations=da.historical_valuations,
-                )
-                n_hld_total += n_hist
-                if hist_iid is not None:
-                    history_instrument_ids[da.depot_number] = hist_iid
+            n_hist, hist_iid = _reconcile_historical_valuations(
+                conn,
+                tables["holding_snapshot"],
+                tables["instrument"],
+                account_id=account_id,
+                depot_number=da.depot_number,
+                account_name=resolved_account_name,
+                snapshot_as_of=da.as_of if da.holdings else None,
+                historical_valuations=da.historical_valuations,
+            )
+            n_hld_total += n_hist
+            if hist_iid is not None:
+                history_instrument_ids[da.depot_number] = hist_iid
             n_hld_total += _upsert_holding_snapshots(
                 conn,
                 tables["holding_snapshot"],
@@ -197,6 +198,7 @@ def load_records(
                 cash_balance_eur=da.cash_balance_eur,
                 cash_instrument_id=cash_id,
                 instrument_ids_by_isin=instrument_ids,
+                reconcile_holdings=da.reconcile_holdings,
             )
 
     return LoadResult(
@@ -341,6 +343,12 @@ def _upsert_transactions(
 ) -> int:
     if not transactions:
         return 0
+    _assert_no_mixed_source_overlap(
+        conn,
+        transaction,
+        account_id=account_id,
+        transactions=transactions,
+    )
     payload: list[dict[str, object]] = []
     for t in transactions:
         instrument_id = instrument_ids_by_isin.get(t.isin) if t.isin else None
@@ -397,13 +405,81 @@ def _upsert_transactions(
     return len(payload)
 
 
-def _upsert_history_instrument(
+def _assert_no_mixed_source_overlap(
+    conn: Connection,
+    transaction: Table,
+    *,
+    account_id: str,
+    transactions: Sequence[ParsedTransaction],
+) -> None:
+    """Prevent silent double-counting when mixing Sutor PDF hashes and web booking IDs.
+
+    Sutor PDF rows use ``growney:<sha256-hex16>`` while portal bundles use
+    ``growney:booking:<id>``. Reject overlapping date ranges between the two
+    namespaces on the same depot unless an explicit non-overlapping cutover is
+    used.
+    """
+    booking_dates = [
+        t.bookkeeping_date
+        for t in transactions
+        if t.external_id and t.external_id.startswith(BOOKING_EXTERNAL_ID_PREFIX)
+    ]
+    pdf_dates = [
+        t.bookkeeping_date
+        for t in transactions
+        if not (t.external_id and t.external_id.startswith(BOOKING_EXTERNAL_ID_PREFIX))
+    ]
+    if booking_dates:
+        earliest_booking = min(booking_dates)
+        latest_booking = max(booking_dates)
+        pdf_overlap = conn.execute(
+            select(func.count())
+            .select_from(transaction)
+            .where(
+                (transaction.c.account_id == account_id)
+                & transaction.c.external_id.like(f"{EXTERNAL_ID_PREFIX}%")
+                & ~transaction.c.external_id.like(f"{BOOKING_EXTERNAL_ID_PREFIX}%")
+                & (transaction.c.ts >= _to_utc_datetime(earliest_booking))
+                & (
+                    transaction.c.ts
+                    < _to_utc_datetime(date.fromordinal(latest_booking.toordinal() + 1))
+                )
+            )
+        ).scalar_one()
+        if int(pdf_overlap) > 0:
+            raise ValueError(
+                "Overlapping Sutor PDF transactions exist on this depot; use a non-overlapping "
+                "source cutover before importing Growney web booking transactions"
+            )
+    if pdf_dates:
+        earliest_pdf = min(pdf_dates)
+        latest_pdf = max(pdf_dates)
+        booking_overlap = conn.execute(
+            select(func.count())
+            .select_from(transaction)
+            .where(
+                (transaction.c.account_id == account_id)
+                & transaction.c.external_id.like(f"{BOOKING_EXTERNAL_ID_PREFIX}%")
+                & (transaction.c.ts >= _to_utc_datetime(earliest_pdf))
+                & (
+                    transaction.c.ts
+                    < _to_utc_datetime(date.fromordinal(latest_pdf.toordinal() + 1))
+                )
+            )
+        ).scalar_one()
+        if int(booking_overlap) > 0:
+            raise ValueError(
+                "Overlapping Growney web booking transactions exist on this depot; use a "
+                "non-overlapping source cutover before importing Sutor PDF transactions"
+            )
+
+
+def _find_history_instrument(
     conn: Connection,
     instrument: Table,
     *,
     depot_number: str,
-    account_name: str,
-) -> str:
+) -> str | None:
     ticker = f"{HISTORY_TICKER_PREFIX}{depot_number}"
     existing = conn.execute(
         select(instrument.c.id)
@@ -414,8 +490,20 @@ def _upsert_history_instrument(
         )
         .limit(1)
     ).scalar_one_or_none()
+    return str(existing) if existing is not None else None
+
+
+def _upsert_history_instrument(
+    conn: Connection,
+    instrument: Table,
+    *,
+    depot_number: str,
+    account_name: str,
+) -> str:
+    existing = _find_history_instrument(conn, instrument, depot_number=depot_number)
     if existing is not None:
-        return str(existing)
+        return existing
+    ticker = f"{HISTORY_TICKER_PREFIX}{depot_number}"
     new_id: object = conn.execute(
         instrument.insert()
         .values(
@@ -430,7 +518,7 @@ def _upsert_history_instrument(
     return str(new_id)
 
 
-def _upsert_historical_valuations(
+def _reconcile_historical_valuations(
     conn: Connection,
     holding_snapshot: Table,
     instrument: Table,
@@ -441,12 +529,12 @@ def _upsert_historical_valuations(
     snapshot_as_of: date | None,
     historical_valuations: Sequence[ParsedHistoricalValuation],
 ) -> tuple[int, str | None]:
-    """Upsert pre-ETF-snapshot daily portfolio totals with an explicit zero handover.
+    """Reconcile stored and incoming daily portfolio totals against ETF snapshots.
 
-    ``mart_position_value_daily`` carries forward each instrument independently.
-    Writing the historical total only for dates strictly before the earliest
-    per-ISIN ETF snapshot — plus an explicit ``0`` handover row on that date —
-    gives exact daily EUR history without ever double-counting real ETF rows.
+    Always runs on every Growney load (both PDF and bundle) so importing an
+    older ETF snapshot after a bundle removes overlapping positive history rows
+    at/after ``earliest_real_as_of`` and keeps an explicit zero handover row on
+    ``earliest_real_as_of`` whenever earlier history rows remain.
     """
     existing_first_etf = conn.execute(
         select(func.min(holding_snapshot.c.as_of))
@@ -464,15 +552,26 @@ def _upsert_historical_valuations(
         for hv in historical_valuations
         if earliest_real_as_of is None or hv.as_of < earliest_real_as_of
     ]
-    if not pre_handover:
+    existing_hist_iid = _find_history_instrument(conn, instrument, depot_number=depot_number)
+    if existing_hist_iid is None and not pre_handover:
         return 0, None
 
-    hist_iid = _upsert_history_instrument(
+    hist_iid = existing_hist_iid or _upsert_history_instrument(
         conn,
         instrument,
         depot_number=depot_number,
         account_name=account_name,
     )
+
+    if earliest_real_as_of is not None:
+        conn.execute(
+            delete(holding_snapshot).where(
+                (holding_snapshot.c.account_id == account_id)
+                & (holding_snapshot.c.instrument_id == hist_iid)
+                & (holding_snapshot.c.as_of >= earliest_real_as_of)
+            )
+        )
+
     payload: list[dict[str, object]] = [
         {
             "account_id": account_id,
@@ -485,7 +584,21 @@ def _upsert_historical_valuations(
         }
         for hv in pre_handover
     ]
-    if earliest_real_as_of is not None:
+
+    has_prior_history = bool(pre_handover)
+    if not has_prior_history and earliest_real_as_of is not None:
+        prior_count = conn.execute(
+            select(func.count())
+            .select_from(holding_snapshot)
+            .where(
+                (holding_snapshot.c.account_id == account_id)
+                & (holding_snapshot.c.instrument_id == hist_iid)
+                & (holding_snapshot.c.as_of < earliest_real_as_of)
+            )
+        ).scalar_one()
+        has_prior_history = int(prior_count) > 0
+
+    if earliest_real_as_of is not None and has_prior_history:
         payload.append(
             {
                 "account_id": account_id,
@@ -497,6 +610,9 @@ def _upsert_historical_valuations(
                 "cost_basis": None,
             }
         )
+
+    if not payload:
+        return 0, existing_hist_iid
 
     stmt = pg_insert(holding_snapshot).values(payload)
     stmt = stmt.on_conflict_do_update(
@@ -526,6 +642,7 @@ def _upsert_holding_snapshots(
     cash_balance_eur: Decimal,
     cash_instrument_id: str | None,
     instrument_ids_by_isin: dict[str, str],
+    reconcile_holdings: bool = True,
 ) -> int:
     payload: list[dict[str, object]] = []
     present_iids: set[str] = set()
@@ -546,8 +663,8 @@ def _upsert_holding_snapshots(
                 "cost_basis": None,
             }
         )
-    # Complete-snapshot zeroing for previously held ETF ISINs absent on as_of.
-    if holdings:
+    # Complete-snapshot zeroing for previously or same-day held ETF ISINs absent on as_of.
+    if reconcile_holdings:
         prior_rows = conn.execute(
             select(
                 holding_snapshot.c.instrument_id,
@@ -561,7 +678,7 @@ def _upsert_holding_snapshots(
             )
             .where(
                 (holding_snapshot.c.account_id == account_id)
-                & (holding_snapshot.c.as_of < as_of)
+                & (holding_snapshot.c.as_of <= as_of)
                 & instrument.c.isin.is_not(None)
             )
             .order_by(holding_snapshot.c.instrument_id, holding_snapshot.c.as_of.desc())

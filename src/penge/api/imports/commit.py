@@ -327,6 +327,7 @@ def _commit_growney_bundle(
     session: SessionRecord,
     rows: Sequence[RowRecord],
     *,
+    all_rows: Sequence[RowRecord],
     entity_name: str | None,
     account_name: str | None,
     on_write: Callable[[int], None] | None,
@@ -357,9 +358,17 @@ def _commit_growney_bundle(
         else {}
     )
 
+    excluded_holding_depots: set[str] = set()
+    for r in all_rows:
+        if r.kind == staging.ROW_KIND_HOLDING and r.excluded:
+            depot = r.payload.get("depot_number")
+            if isinstance(depot, str) and depot:
+                excluded_holding_depots.add(depot)
+
     txns_by_depot: dict[str, list[ParsedTransaction]] = {}
     holdings_by_depot: dict[str, list[ParsedHolding]] = {}
     valuations_by_depot: dict[str, list[ParsedHistoricalValuation]] = {}
+    cash_by_depot: dict[str, Decimal] = {}
     as_of_by_depot: dict[str, date] = {}
 
     for row in rows:
@@ -381,8 +390,14 @@ def _commit_growney_bundle(
                     staged_v.model_dump(exclude={"depot_number"})
                 )
             )
+        elif row.kind == staging.ROW_KIND_CASH_BALANCE:
+            staged_c = staging.StagedGrowneyBundleCashBalance.model_validate(row.payload)
+            as_of_by_depot.setdefault(staged_c.depot_number, staged_c.as_of)
+            cash_by_depot[staged_c.depot_number] = staged_c.cash_balance_eur
 
-    depot_numbers = sorted(set(txns_by_depot) | set(holdings_by_depot) | set(valuations_by_depot))
+    depot_numbers = sorted(
+        set(txns_by_depot) | set(holdings_by_depot) | set(valuations_by_depot) | set(cash_by_depot)
+    )
     bundle_as_of_raw = session.params.get("as_of")
     fallback_as_of = date.fromisoformat(str(bundle_as_of_raw)) if bundle_as_of_raw else date.today()
 
@@ -395,9 +410,9 @@ def _commit_growney_bundle(
         )
         strategy_raw = meta.get("strategy")
         strategy = str(strategy_raw) if isinstance(strategy_raw, str) and strategy_raw else None
-        cash_raw = meta.get("cash_balance_eur")
-        cash_balance = Decimal(str(cash_raw)) if cash_raw not in (None, "") else Decimal("0")
+        cash_balance = cash_by_depot.get(depot_number, Decimal("0"))
         txns = tuple(txns_by_depot.get(depot_number, ()))
+        reconcile = depot_number not in excluded_holding_depots
         depotauszuege.append(
             ParsedDepotauszug(
                 depot_number=depot_number,
@@ -415,6 +430,7 @@ def _commit_growney_bundle(
                     )
                 ),
                 cash_balance_eur=cash_balance,
+                reconcile_holdings=reconcile,
             )
         )
 
@@ -580,6 +596,7 @@ def commit_session(
                 engine,
                 session,
                 included,
+                all_rows=rows,
                 entity_name=entity_name,
                 account_name=account_name,
                 on_write=on_write,

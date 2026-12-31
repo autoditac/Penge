@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AccountSummary, NetWorthPoint, NetWorthTotalPoint } from "../src/api/schemas";
 import type { EChartOption } from "../src/components/EChart";
 import { demoAccountOverview, demoNetWorthByAccountFor } from "../src/demo/fixtures";
+import { formatShare } from "../src/money";
 import { renderWithTheme } from "./test-utils";
 
 const {
@@ -188,5 +189,50 @@ describe("Performance estimated tooltips and demo statement parity", () => {
     ]);
     expect(drillHtml).toContain("100");
     expect(drillHtml).toContain("700");
+  });
+
+  it("computes trend drawdown and max drawdown from chart valuation so bridged transfer cliffs stay smoothed", () => {
+    const accounts: readonly AccountSummary[] = [makeAccount("acct-cash", "Cash", "checking")];
+    const totalPoints: readonly NetWorthTotalPoint[] = [
+      makeTotalPoint("2026-10-10", "100000.0000", "100000.0000", false),
+      // Unbridged statement drops 10% during an in-transit transfer; bridged chart drops only 1%.
+      makeTotalPoint("2026-10-11", "99000.0000", "90000.0000", true),
+      makeTotalPoint("2026-10-12", "100000.0000", "100000.0000", false),
+    ];
+
+    useAccountsMock.mockReturnValue({ data: accounts, isPending: false, isError: false });
+    useAllNetWorthByAccountMock.mockReturnValue({
+      data: { points: [], limit: 10000, offset: 0, total: 0 },
+      isPending: false,
+      isError: false,
+    });
+    useAllocationMock.mockReturnValue({
+      data: { as_of: "2026-10-12", by: "kind", slices: [] },
+      isPending: false,
+      isError: false,
+    });
+    useNetWorthTotalMock.mockReturnValue({
+      data: { points: totalPoints, limit: 1000, offset: 0, total: totalPoints.length },
+      isPending: false,
+      isError: false,
+    });
+
+    renderWithTheme(<PerformancePage />);
+
+    // Max drawdown KPI and drawdown series reflect the bridged -1%, not the raw unbridged -10%.
+    const maxDdCard = screen.getByText("Max drawdown").closest("article");
+    expect(maxDdCard?.textContent).toContain(formatShare(-0.01));
+    expect(maxDdCard?.textContent).not.toContain(formatShare(-0.1));
+    const trendCall = chartMock.mock.calls.find(([props]) =>
+      props.ariaLabel.includes("Zoomable net worth trend"),
+    );
+    expect(trendCall).toBeDefined();
+    const series = trendCall![0].option.series as ReadonlyArray<{
+      readonly data: ReadonlyArray<readonly [string, number | null]>;
+    }>;
+    expect(series[1]?.data?.[0]).toEqual(["2026-10-10", 0]);
+    expect(series[1]?.data?.[1]?.[0]).toBe("2026-10-11");
+    expect(series[1]?.data?.[1]?.[1]).toBeCloseTo(-0.01, 6);
+    expect(series[1]?.data?.[2]).toEqual(["2026-10-12", 0]);
   });
 });

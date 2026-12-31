@@ -38,6 +38,7 @@ models:
                 - withdrawal
                 - dividend
                 - fee
+                - tax
       - name: amount
         description: Signed Betrag (netto) in EUR.
         data_tests:

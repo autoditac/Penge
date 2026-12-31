@@ -267,11 +267,11 @@ function TrendSection({ timeframe }: { readonly timeframe: Timeframe }): React.J
   }
 
   // Incomplete days stay in both panels as gaps rather than being bridged.
-  // The top line follows chart valuation; drawdown and its KPI stay on reported statements.
+  // Both the net-worth line and its drawdown follow chart valuation (ADR-0070,
+  // ADR-0072) so verified in-transit bank transfers do not produce false cliffs.
   const chartSeries = netWorthChartSeries(netWorth.data.points, currency, "chart");
-  const statementSeries = netWorthChartSeries(netWorth.data.points, currency, "statement");
-  const drawdown = drawdownSeries(statementSeries);
-  const deepest = maxDrawdown(statementSeries);
+  const drawdown = drawdownSeries(chartSeries);
+  const deepest = maxDrawdown(chartSeries);
   const byDate = new Map(netWorth.data.points.map((point) => [point.as_of, point]));
   const textColor = chartTextColor();
 

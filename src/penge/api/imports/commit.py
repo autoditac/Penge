@@ -20,6 +20,7 @@ from pydantic import ValidationError
 from penge.api.imports import config, staging
 from penge.api.imports.detect import (
     SOURCE_GROWNEY,
+    SOURCE_GROWNEY_BUNDLE,
     SOURCE_MANUAL_BALANCES,
     SOURCE_NORDNET_BUNDLE,
     SOURCE_NORDNET_HOLDINGS,
@@ -321,6 +322,135 @@ def _commit_growney(
     return counts
 
 
+def _commit_growney_bundle(
+    engine: Engine,
+    session: SessionRecord,
+    rows: Sequence[RowRecord],
+    *,
+    all_rows: Sequence[RowRecord],
+    entity_name: str | None,
+    account_name: str | None,
+    on_write: Callable[[int], None] | None,
+) -> CommitCounts:
+    from datetime import date
+    from decimal import Decimal
+
+    from penge.ingest.growney.loader import load_records
+    from penge.ingest.growney.models import (
+        ParsedDepotauszug,
+        ParsedHistoricalValuation,
+        ParsedHolding,
+        ParsedTransaction,
+    )
+
+    resolved_entity = _require_entity_name(session, entity_name)
+    stored_account = session.params.get("account_name")
+    resolved_account = account_name or (str(stored_account) if stored_account else None)
+
+    raw_goals = session.params.get("goals")
+    goals_meta = (
+        {
+            str(g["depot_number"]): g
+            for g in raw_goals
+            if isinstance(g, dict) and g.get("depot_number")
+        }
+        if isinstance(raw_goals, list)
+        else {}
+    )
+
+    excluded_holding_depots: set[str] = set()
+    for r in all_rows:
+        if r.kind == staging.ROW_KIND_HOLDING and r.excluded:
+            depot = r.payload.get("depot_number")
+            if isinstance(depot, str) and depot:
+                excluded_holding_depots.add(depot)
+
+    txns_by_depot: dict[str, list[ParsedTransaction]] = {}
+    holdings_by_depot: dict[str, list[ParsedHolding]] = {}
+    valuations_by_depot: dict[str, list[ParsedHistoricalValuation]] = {}
+    cash_by_depot: dict[str, Decimal] = {}
+    as_of_by_depot: dict[str, date] = {}
+
+    for row in rows:
+        if row.kind == staging.ROW_KIND_TRANSACTION:
+            staged_t = staging.StagedGrowneyBundleTransaction.model_validate(row.payload)
+            txns_by_depot.setdefault(staged_t.depot_number, []).append(
+                ParsedTransaction.model_validate(staged_t.model_dump(exclude={"depot_number"}))
+            )
+        elif row.kind == staging.ROW_KIND_HOLDING:
+            staged_h = staging.StagedGrowneyBundleHolding.model_validate(row.payload)
+            as_of_by_depot[staged_h.depot_number] = staged_h.as_of
+            holdings_by_depot.setdefault(staged_h.depot_number, []).append(
+                ParsedHolding.model_validate(staged_h.model_dump(exclude={"depot_number", "as_of"}))
+            )
+        elif row.kind == staging.ROW_KIND_GROWNEY_HISTORICAL_VALUATION:
+            staged_v = staging.StagedGrowneyBundleValuation.model_validate(row.payload)
+            valuations_by_depot.setdefault(staged_v.depot_number, []).append(
+                ParsedHistoricalValuation.model_validate(
+                    staged_v.model_dump(exclude={"depot_number"})
+                )
+            )
+        elif row.kind == staging.ROW_KIND_CASH_BALANCE:
+            staged_c = staging.StagedGrowneyBundleCashBalance.model_validate(row.payload)
+            as_of_by_depot.setdefault(staged_c.depot_number, staged_c.as_of)
+            cash_by_depot[staged_c.depot_number] = staged_c.cash_balance_eur
+
+    depot_numbers = sorted(
+        set(txns_by_depot) | set(holdings_by_depot) | set(valuations_by_depot) | set(cash_by_depot)
+    )
+    bundle_as_of_raw = session.params.get("as_of")
+    fallback_as_of = date.fromisoformat(str(bundle_as_of_raw)) if bundle_as_of_raw else date.today()
+
+    depotauszuege: list[ParsedDepotauszug] = []
+    for depot_number in depot_numbers:
+        meta = goals_meta.get(depot_number, {})
+        meta_as_of = meta.get("as_of")
+        goal_as_of = as_of_by_depot.get(depot_number) or (
+            date.fromisoformat(str(meta_as_of)) if meta_as_of else fallback_as_of
+        )
+        strategy_raw = meta.get("strategy")
+        strategy = str(strategy_raw) if isinstance(strategy_raw, str) and strategy_raw else None
+        cash_balance = cash_by_depot.get(depot_number, Decimal("0"))
+        txns = tuple(txns_by_depot.get(depot_number, ()))
+        reconcile = depot_number not in excluded_holding_depots
+        depotauszuege.append(
+            ParsedDepotauszug(
+                depot_number=depot_number,
+                iban=None,
+                strategy=strategy,
+                as_of=goal_as_of,
+                period_from=min((t.bookkeeping_date for t in txns), default=None),
+                period_to=max((t.bookkeeping_date for t in txns), default=None),
+                holdings=tuple(holdings_by_depot.get(depot_number, ())),
+                transactions=txns,
+                historical_valuations=tuple(
+                    sorted(
+                        valuations_by_depot.get(depot_number, ()),
+                        key=lambda hv: hv.as_of,
+                    )
+                ),
+                cash_balance_eur=cash_balance,
+                reconcile_holdings=reconcile,
+            )
+        )
+
+    result = load_records(
+        engine,
+        depotauszuege=depotauszuege,
+        entity_name=resolved_entity,
+        account_name=resolved_account if len(depotauszuege) == 1 else None,
+    )
+    counts = CommitCounts(
+        entities=result.entities,
+        accounts=result.accounts,
+        instruments=result.instruments,
+        transactions=result.transactions,
+        holding_snapshots=result.holding_snapshots,
+    )
+    _report_writes(counts, on_write)
+    return counts
+
+
 def _commit_pfa(
     engine: Engine,
     session: SessionRecord,
@@ -444,23 +574,34 @@ def commit_session(
         raise ImportCommitError("session has no included rows to commit")
 
     try:
-        if session.source == SOURCE_NORDNET_TRANSACTIONS:
-            return _commit_nordnet(engine, included, on_write=on_write)
-        if session.source == SOURCE_NORDNET_HOLDINGS:
-            return _commit_nordnet_holdings(engine, session, included, on_write=on_write)
-        if session.source == SOURCE_NORDNET_BUNDLE:
-            return _commit_nordnet_bundle(engine, session, included, on_write=on_write)
-        if session.source == SOURCE_GROWNEY:
-            return _commit_growney(
+        dispatch: dict[str, Callable[[], CommitCounts]] = {
+            SOURCE_NORDNET_TRANSACTIONS: lambda: _commit_nordnet(
+                engine, included, on_write=on_write
+            ),
+            SOURCE_NORDNET_HOLDINGS: lambda: _commit_nordnet_holdings(
+                engine, session, included, on_write=on_write
+            ),
+            SOURCE_NORDNET_BUNDLE: lambda: _commit_nordnet_bundle(
+                engine, session, included, on_write=on_write
+            ),
+            SOURCE_GROWNEY: lambda: _commit_growney(
                 engine,
                 session,
                 included,
                 entity_name=entity_name,
                 account_name=account_name,
                 on_write=on_write,
-            )
-        if session.source == SOURCE_PFA:
-            return _commit_pfa(
+            ),
+            SOURCE_GROWNEY_BUNDLE: lambda: _commit_growney_bundle(
+                engine,
+                session,
+                included,
+                all_rows=rows,
+                entity_name=entity_name,
+                account_name=account_name,
+                on_write=on_write,
+            ),
+            SOURCE_PFA: lambda: _commit_pfa(
                 engine,
                 session,
                 included,
@@ -469,9 +610,12 @@ def commit_session(
                     row.kind == staging.ROW_KIND_PRODUCT and row.excluded for row in rows
                 ),
                 on_write=on_write,
-            )
-        if session.source == SOURCE_MANUAL_BALANCES:
-            return _commit_manual(engine, included, on_write=on_write)
+            ),
+            SOURCE_MANUAL_BALANCES: lambda: _commit_manual(engine, included, on_write=on_write),
+        }
+        committer = dispatch.get(session.source)
+        if committer is not None:
+            return committer()
     except ValidationError as exc:
         raise ImportCommitError(f"staged rows failed re-validation: {exc}") from exc
     except ValueError as exc:

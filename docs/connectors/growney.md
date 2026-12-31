@@ -3,7 +3,38 @@
 Provider slug: `growney`.
 Account kind: `aktiedepot` (German Wertpapierdepot).
 Account currency: `EUR`.
-Source format: **PDF** (Depotauszug emitted by Sutor Bank).
+Source formats: **Growney JSON bundle** (`penge.growney-bundle.v1`,
+[ADR-0079](../decisions/0079-growney-json-bundle-import.md)) exported from
+`https://mein.growney.de`, and quarterly **PDF** (Depotauszug emitted by
+Sutor Bank) as fallback.
+
+## Recommended workflow: Growney JSON bundle (`mein.growney.de`)
+
+1. Print the read-only browser console exporter:
+
+   ```bash
+   just ingest-growney --print-browser-exporter
+   ```
+
+2. Sign in to `https://mein.growney.de`, paste the snippet into DevTools
+   Console, and press Enter. It calls only read-only `GET` endpoints
+   (`/user/get-portfolios-data`, `/performance/render`, `/user/transaction`),
+   strips user profile/IBAN/TIN/tax IDs in-browser, and downloads
+   `growney-bundle-YYYY-MM-DD.json`.
+3. Upload the JSON file in WebUI **Imports** (auto-detected as
+   `growney_bundle`) or load it via CLI:
+
+   ```bash
+   just ingest-growney --bundle --entity-name "Your Name" \
+       path/to/growney-bundle-YYYY-MM-DD.json
+   ```
+
+Daily historical valuations from `/performance/render` are stored under
+`GROWNEY:HISTORY:<depot_number>` strictly prior to the earliest per-ISIN ETF
+snapshot with an explicit zero handover row on that date, so historical daily
+EUR net worth and current per-ISIN ETF positions never double-count.
+
+## Fallback: Sutor Bank Depotauszug PDF
 
 > Issue [#19](https://github.com/autoditac/Penge/issues/19) originally
 > requested a "Growney CSV parser". Growney itself does not export

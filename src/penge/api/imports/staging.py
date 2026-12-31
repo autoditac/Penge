@@ -22,6 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 from penge.api.imports import store
 from penge.api.imports.detect import (
     SOURCE_GROWNEY,
+    SOURCE_GROWNEY_BUNDLE,
     SOURCE_MANUAL_BALANCES,
     SOURCE_NORDNET_BUNDLE,
     SOURCE_NORDNET_HOLDINGS,
@@ -43,6 +44,7 @@ ROW_KIND_POLICY_SUMMARY = "policy_summary"
 ROW_KIND_PFA_HISTORICAL_BALANCE = "pfa_historical_balance"
 ROW_KIND_PFA_CONTRIBUTION = "pfa_contribution"
 ROW_KIND_PFA_PAYOUT_PROJECTION = "pfa_payout_projection"
+ROW_KIND_GROWNEY_HISTORICAL_VALUATION = "growney_historical_valuation"
 ROW_KIND_BALANCE = "balance"
 
 
@@ -308,11 +310,13 @@ def _stage_nordnet_bundle(engine: Engine, path: Path) -> StagingResult:
 
 
 def _growney_external_id(depot_number: str, payload: dict[str, object]) -> str:
-    """Synthesize the loader's external id for one staged transaction."""
+    """Return explicit booking id or synthesize the loader's external id."""
     from penge.ingest.growney.models import ParsedTransaction
     from penge.ingest.growney.parser import synthesize_external_id
 
     txn = ParsedTransaction.model_validate(payload)
+    if txn.external_id:
+        return txn.external_id
     return synthesize_external_id(
         depot_number=depot_number,
         bookkeeping_date=txn.bookkeeping_date,
@@ -322,6 +326,184 @@ def _growney_external_id(depot_number: str, payload: dict[str, object]) -> str:
         quantity=txn.quantity,
         net_amount_eur=txn.net_amount_eur,
         description=txn.description,
+    )
+
+
+class StagedGrowneyBundleTransaction(BaseModel):
+    """Transaction row staged from a multi-goal Growney JSON bundle."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore", strict=False)
+
+    depot_number: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+    bookkeeping_date: date
+    value_date: date
+    kind: str
+    sutor_type: str
+    venue: str | None = None
+    description: str | None = None
+    isin: str | None = None
+    quantity: Decimal | None = None
+    unit_price: Decimal | None = None
+    unit_price_currency: str | None = None
+    fx_rate: Decimal | None = None
+    gross_amount_eur: Decimal | None = None
+    net_amount_eur: Decimal
+    fees_eur: Decimal | None = None
+    capital_tax_eur: Decimal | None = None
+    church_tax_eur: Decimal | None = None
+    external_id: str | None = None
+
+
+class StagedGrowneyBundleHolding(BaseModel):
+    """Holding row staged from a multi-goal Growney JSON bundle."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore", strict=False)
+
+    depot_number: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+    as_of: date
+    name: str
+    isin: str
+    lagerstelle: str | None = None
+    verwahrart: str | None = None
+    allocation_pct: Decimal | None = None
+    quantity: Decimal
+    unit: str
+    price: Decimal | None = None
+    price_currency: str
+    market_value_eur: Decimal
+
+
+class StagedGrowneyBundleValuation(BaseModel):
+    """Daily historical portfolio valuation row staged from a Growney JSON bundle."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore", strict=False)
+
+    depot_number: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+    as_of: date
+    market_value_eur: Decimal = Field(..., ge=0, allow_inf_nan=False)
+    invested_eur: Decimal | None = Field(default=None, allow_inf_nan=False)
+
+
+class StagedGrowneyBundleCashBalance(BaseModel):
+    """Cash balance row staged from a Growney JSON bundle."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore", strict=False)
+
+    depot_number: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+    as_of: date
+    currency: Annotated[str, StringConstraints(strip_whitespace=True, to_upper=True)] = "EUR"
+    cash_balance_eur: Decimal = Field(..., allow_inf_nan=False)
+
+
+def _stage_growney_bundle(engine: Engine, path: Path) -> StagingResult:
+    from penge.ingest.growney.bundle import parse_growney_bundle
+    from penge.ingest.growney.loader import PROVIDER as GROWNEY_PROVIDER
+    from penge.ingest.growney.parser import synthesize_external_id
+
+    try:
+        bundle = parse_growney_bundle(path)
+    except (OSError, ValueError, UnicodeError) as exc:
+        raise ImportStagingError(f"could not parse Growney JSON bundle: {exc}") from exc
+
+    rows: list[store.StagedRow] = []
+    goals_meta: list[dict[str, object]] = []
+    for goal in bundle.goals:
+        goals_meta.append(
+            {
+                "goal_id": goal.goal_id,
+                "depot_number": goal.depot_number,
+                "strategy": goal.strategy,
+                "as_of": goal.as_of.isoformat(),
+                "cash_balance_eur": str(goal.cash_balance_eur),
+            }
+        )
+        external_ids = [
+            t.external_id
+            or synthesize_external_id(
+                depot_number=goal.depot_number,
+                bookkeeping_date=t.bookkeeping_date,
+                value_date=t.value_date,
+                sutor_type=t.sutor_type,
+                isin=t.isin,
+                quantity=t.quantity,
+                net_amount_eur=t.net_amount_eur,
+                description=t.description,
+            )
+            for t in goal.transactions
+        ]
+        existing = store.existing_transaction_external_ids(
+            engine,
+            provider=GROWNEY_PROVIDER,
+            account_external_id=goal.depot_number,
+            candidate_ids=external_ids,
+        )
+        for txn, ext_id in zip(goal.transactions, external_ids, strict=True):
+            issues: list[dict[str, str]] = []
+            status = store.ROW_STATUS_OK
+            if ext_id in existing:
+                issues.append(_duplicate_issue(ext_id))
+                status = store.ROW_STATUS_WARNING
+            staged_txn = StagedGrowneyBundleTransaction(
+                depot_number=goal.depot_number,
+                **txn.model_dump(),
+            )
+            rows.append(
+                store.StagedRow(
+                    row_index=len(rows),
+                    kind=ROW_KIND_TRANSACTION,
+                    payload=staged_txn.model_dump(mode="json"),
+                    status=status,
+                    issues=issues,
+                )
+            )
+        for holding in goal.holdings:
+            staged_h = StagedGrowneyBundleHolding(
+                depot_number=goal.depot_number,
+                as_of=goal.as_of,
+                **holding.model_dump(),
+            )
+            rows.append(
+                store.StagedRow(
+                    row_index=len(rows),
+                    kind=ROW_KIND_HOLDING,
+                    payload=staged_h.model_dump(mode="json"),
+                    status=store.ROW_STATUS_OK,
+                    issues=[],
+                )
+            )
+        for hv in goal.historical_valuations:
+            staged_v = StagedGrowneyBundleValuation(
+                depot_number=goal.depot_number,
+                **hv.model_dump(),
+            )
+            rows.append(
+                store.StagedRow(
+                    row_index=len(rows),
+                    kind=ROW_KIND_GROWNEY_HISTORICAL_VALUATION,
+                    payload=staged_v.model_dump(mode="json"),
+                    status=store.ROW_STATUS_OK,
+                    issues=[],
+                )
+            )
+        if goal.cash_balance_eur != 0:
+            staged_cash = StagedGrowneyBundleCashBalance(
+                depot_number=goal.depot_number,
+                as_of=goal.as_of,
+                currency="EUR",
+                cash_balance_eur=goal.cash_balance_eur,
+            )
+            rows.append(
+                store.StagedRow(
+                    row_index=len(rows),
+                    kind=ROW_KIND_CASH_BALANCE,
+                    payload=staged_cash.model_dump(mode="json"),
+                    status=store.ROW_STATUS_OK,
+                    issues=[],
+                )
+            )
+    return StagingResult(
+        params={"as_of": bundle.as_of.isoformat(), "goals": goals_meta},
+        rows=rows,
     )
 
 
@@ -500,19 +682,19 @@ def _stage_manual(engine: Engine, path: Path) -> StagingResult:
 
 def stage_file(engine: Engine, *, source: str, path: Path) -> StagingResult:
     """Parse one stored upload into session params plus staged rows."""
-    if source == SOURCE_NORDNET_TRANSACTIONS:
-        return _stage_nordnet(engine, path)
-    if source == SOURCE_NORDNET_HOLDINGS:
-        return _stage_nordnet_holdings(engine, path)
-    if source == SOURCE_NORDNET_BUNDLE:
-        return _stage_nordnet_bundle(engine, path)
-    if source == SOURCE_GROWNEY:
-        return _stage_growney(engine, path)
-    if source == SOURCE_PFA:
-        return _stage_pfa(engine, path)
-    if source == SOURCE_MANUAL_BALANCES:
-        return _stage_manual(engine, path)
-    raise ImportStagingError(f"unknown import source {source!r}")
+    stagers = {
+        SOURCE_NORDNET_TRANSACTIONS: _stage_nordnet,
+        SOURCE_NORDNET_HOLDINGS: _stage_nordnet_holdings,
+        SOURCE_NORDNET_BUNDLE: _stage_nordnet_bundle,
+        SOURCE_GROWNEY: _stage_growney,
+        SOURCE_GROWNEY_BUNDLE: _stage_growney_bundle,
+        SOURCE_PFA: _stage_pfa,
+        SOURCE_MANUAL_BALANCES: _stage_manual,
+    }
+    stager = stagers.get(source)
+    if stager is None:
+        raise ImportStagingError(f"unknown import source {source!r}")
+    return stager(engine, path)
 
 
 def _payload_model(source: str, kind: str) -> type[BaseModel]:
@@ -549,6 +731,13 @@ def _payload_model(source: str, kind: str) -> type[BaseModel]:
         (SOURCE_NORDNET_BUNDLE, ROW_KIND_CASH_BALANCE): NordnetCashBalance,
         (SOURCE_GROWNEY, ROW_KIND_TRANSACTION): GrowneyTransaction,
         (SOURCE_GROWNEY, ROW_KIND_HOLDING): GrowneyHolding,
+        (SOURCE_GROWNEY_BUNDLE, ROW_KIND_TRANSACTION): StagedGrowneyBundleTransaction,
+        (SOURCE_GROWNEY_BUNDLE, ROW_KIND_HOLDING): StagedGrowneyBundleHolding,
+        (
+            SOURCE_GROWNEY_BUNDLE,
+            ROW_KIND_GROWNEY_HISTORICAL_VALUATION,
+        ): StagedGrowneyBundleValuation,
+        (SOURCE_GROWNEY_BUNDLE, ROW_KIND_CASH_BALANCE): StagedGrowneyBundleCashBalance,
         (SOURCE_PFA, ROW_KIND_SCHEME): ParsedScheme,
         (SOURCE_PFA, ROW_KIND_PRODUCT): ParsedProduct,
         (SOURCE_PFA, ROW_KIND_POLICY_SUMMARY): ParsedPolicySummary,
@@ -603,10 +792,14 @@ def revalidate_payload(
         if external_id in existing:
             issues.append(_duplicate_issue(external_id))
             status = store.ROW_STATUS_WARNING
-    elif source == SOURCE_GROWNEY and kind == ROW_KIND_TRANSACTION:
+    elif source in (SOURCE_GROWNEY, SOURCE_GROWNEY_BUNDLE) and kind == ROW_KIND_TRANSACTION:
         from penge.ingest.growney.loader import PROVIDER as GROWNEY_PROVIDER
 
-        depot_number = str(session_params.get("depot_number", ""))
+        depot_number = (
+            str(normalised.get("depot_number", ""))
+            if source == SOURCE_GROWNEY_BUNDLE
+            else str(session_params.get("depot_number", ""))
+        )
         external_id = _growney_external_id(depot_number, normalised)
         existing = store.existing_transaction_external_ids(
             engine,

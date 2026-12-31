@@ -128,6 +128,14 @@ async function isolateCoverageFacts(
      ORDER BY completed_at DESC
      LIMIT 1`,
   );
+  // Pin seeded observation timestamps before the test clock (2026-12-31T00:00:00Z)
+  // so runs on or after 2026-12-31 never trip future-observation validation.
+  await client.query("UPDATE household_audit SET created_at = '2026-12-30T12:00:00Z'");
+  await client.query("UPDATE household_payment_detail SET last_seen_at = '2026-12-30T12:00:00Z'");
+  await client.query("UPDATE fx_rate SET as_of = LEAST(as_of, DATE '2026-12-30')");
+  await client.query(
+    "UPDATE merchant_reference_generation SET completed_at = '2026-12-30T12:00:00Z'",
+  );
 }
 
 describe.skipIf(!enabled)("source coverage tools on disposable PostgreSQL", () => {
@@ -441,8 +449,12 @@ describe.skipIf(!enabled)("source coverage tools on disposable PostgreSQL", () =
         "person",
       ]);
       await fixturePool.query(
-        `INSERT INTO account (id, entity_id, provider, external_id, name, kind, currency)
-         VALUES ($1::uuid, $2::uuid, 'manual', $3, $4, 'cash', 'EUR')`,
+        `INSERT INTO account (
+           id, entity_id, provider, external_id, name, kind, currency, created_at, updated_at
+         ) VALUES (
+           $1::uuid, $2::uuid, 'manual', $3, $4, 'cash', 'EUR',
+           '2026-06-30T12:00:00Z', '2026-06-30T12:00:00Z'
+         )`,
         [
           SYNTHETIC_ACCOUNT_ID,
           SYNTHETIC_ENTITY_ID,
@@ -457,8 +469,10 @@ describe.skipIf(!enabled)("source coverage tools on disposable PostgreSQL", () =
       );
       await fixturePool.query(
         `INSERT INTO holding_snapshot (
-           id, account_id, instrument_id, as_of, quantity, market_value
-         ) VALUES ($1::uuid, $2::uuid, $3::uuid, '2026-06-30', 1, 100)`,
+           id, account_id, instrument_id, as_of, quantity, market_value, created_at
+         ) VALUES (
+           $1::uuid, $2::uuid, $3::uuid, '2026-06-30', 1, 100, '2026-06-30T12:00:00Z'
+         )`,
         [SYNTHETIC_HOLDING_ID, SYNTHETIC_ACCOUNT_ID, SYNTHETIC_INSTRUMENT_ID],
       );
       const data = await connect({ databaseUrl: url.toString(), duckdbPath: "" });

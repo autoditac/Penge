@@ -15,6 +15,7 @@ import contextlib
 import json
 from typing import TYPE_CHECKING
 
+from penge.ingest.growney.bundle import is_growney_bundle_bytes
 from penge.ingest.nordnet.bundle import is_nordnet_bundle_bytes
 from penge.ingest.pfa.bundle import is_mit_pfa_bundle_bytes
 from penge.ingest.pfa.portal import is_portal_statement
@@ -26,6 +27,7 @@ SOURCE_NORDNET_TRANSACTIONS = "nordnet_transactions"
 SOURCE_NORDNET_HOLDINGS = "nordnet_holdings"
 SOURCE_NORDNET_BUNDLE = "nordnet_bundle"
 SOURCE_GROWNEY = "growney"
+SOURCE_GROWNEY_BUNDLE = "growney_bundle"
 SOURCE_PFA = "pfa"
 SOURCE_MANUAL_BALANCES = "manual_balances"
 
@@ -34,6 +36,7 @@ KNOWN_SOURCES = (
     SOURCE_NORDNET_HOLDINGS,
     SOURCE_NORDNET_BUNDLE,
     SOURCE_GROWNEY,
+    SOURCE_GROWNEY_BUNDLE,
     SOURCE_PFA,
     SOURCE_MANUAL_BALANCES,
 )
@@ -99,20 +102,20 @@ def _detect_utf16_csv(head: bytes) -> str | None:
 
 
 def _detect_json(head: bytes) -> str | None:
-    """Detect Mit PFA JSON bundles, Nordnet JSON bundles, or manual balances JSON."""
-    if is_mit_pfa_bundle_bytes(head):
-        return SOURCE_PFA
-    if is_nordnet_bundle_bytes(head):
-        return SOURCE_NORDNET_BUNDLE
+    """Detect Mit PFA, Nordnet, Growney JSON bundles, or manual balances JSON."""
+    for predicate, source in (
+        (is_mit_pfa_bundle_bytes, SOURCE_PFA),
+        (is_nordnet_bundle_bytes, SOURCE_NORDNET_BUNDLE),
+        (is_growney_bundle_bytes, SOURCE_GROWNEY_BUNDLE),
+    ):
+        if predicate(head):
+            return source
     try:
         text = head.decode("utf-8")
     except UnicodeDecodeError:
         return None
     stripped = text.lstrip()
-    if not stripped.startswith("{"):
-        return None
-    # The head may truncate the document; a key probe is enough.
-    if '"balances"' not in stripped:
+    if not stripped.startswith("{") or '"balances"' not in stripped:
         return None
     # A truncated-but-shaped-right head is accepted; staging validates
     # the full document.

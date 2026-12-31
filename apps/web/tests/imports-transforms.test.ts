@@ -19,6 +19,7 @@ describe("sourceLabel", () => {
     expect(sourceLabel("nordnet_holdings")).toBe("Nordnet holdings (CSV)");
     expect(sourceLabel("nordnet_bundle")).toBe("Nordnet bundle (JSON)");
     expect(sourceLabel("growney")).toContain("Growney");
+    expect(sourceLabel("growney_bundle")).toBe("Growney bundle (JSON)");
     expect(sourceLabel("pfa")).toContain("PFA");
     expect(sourceLabel("manual_balances")).toContain("Manual");
   });
@@ -58,6 +59,13 @@ describe("rowBadge", () => {
           issues: [],
         }),
       ).toBe("Policy balance: 485.98 DKK · For reference only, not added to holdings");
+      expect(
+        rowSummary({
+          kind: "growney_historical_valuation",
+          payload: { as_of: "2026-12-29", market_value_eur: "1240.50" },
+          issues: [],
+        }),
+      ).toBe("2026-12-29 · 1240.50 EUR");
     });
 
     it("formats Mit PFA JSON bundle observation rows", () => {

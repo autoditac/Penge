@@ -1,13 +1,15 @@
-"""CLI entry point for the Growney / Sutor Bank Depotauszug loader.
+"""CLI entry point for the Growney / Sutor Bank loader.
 
 Usage::
 
     penge-growney --entity-name "Example Owner" path/to/depotauszug.pdf
+    penge-growney --bundle --entity-name "Example Owner" path/to/growney-bundle.json
+    penge-growney --print-browser-exporter
 
-You can pass multiple PDFs in one invocation; they are loaded in
-the order given inside a single DB transaction. The CLI reads
-``DATABASE_URL`` (or the assembled ``POSTGRES_*`` set) the same
-way as ``penge-nordnet``.
+You can pass multiple PDFs or JSON bundles in one invocation; they are
+loaded in the order given inside a single DB transaction. The CLI reads
+``DATABASE_URL`` (or the assembled ``POSTGRES_*`` set) the same way as
+``penge-nordnet``.
 """
 
 from __future__ import annotations
@@ -17,7 +19,8 @@ import logging
 import os
 import sys
 
-from penge.ingest.growney.loader import load_files
+from penge.ingest.growney.exporter import render_browser_export_snippet
+from penge.ingest.growney.loader import load_bundle, load_files
 from penge.ops.sentry import init_sentry
 
 log = logging.getLogger("penge.ingest.growney")
@@ -38,17 +41,27 @@ def _database_url() -> str:
 def _build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="penge-growney",
-        description="Load Sutor Bank Depotauszug PDFs (Growney) into Postgres.",
+        description="Load Sutor Bank Depotauszug PDFs or Growney JSON bundles into Postgres.",
     )
     p.add_argument(
-        "pdf",
-        nargs="+",
-        metavar="PDF",
-        help="Sutor Bank Depotauszug PDF (one or more).",
+        "files",
+        nargs="*",
+        metavar="FILE",
+        help="Sutor Bank Depotauszug PDF or Growney JSON bundle (one or more).",
+    )
+    p.add_argument(
+        "--bundle",
+        action="store_true",
+        help="Force JSON bundle parsing (penge.growney-bundle.v1); also auto-detected for .json.",
+    )
+    p.add_argument(
+        "--print-browser-exporter",
+        action="store_true",
+        help="Print the read-only browser console export snippet for mein.growney.de and exit.",
     )
     p.add_argument(
         "--entity-name",
-        required=True,
+        default=None,
         metavar="NAME",
         help="Local entity (person) name to attach the depot to.",
     )
@@ -63,7 +76,16 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = _build_parser().parse_args(argv)
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    if args.print_browser_exporter:
+        sys.stdout.write(render_browser_export_snippet())
+        return 0
+    if not args.files:
+        parser.error("at least one FILE is required unless --print-browser-exporter is set")
+    if not args.entity_name:
+        parser.error("--entity-name is required when loading files")
+
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
@@ -73,9 +95,29 @@ def main(argv: list[str] | None = None) -> int:
     from sqlalchemy import create_engine
 
     engine = create_engine(_database_url())
+    if args.bundle:
+        totals = [
+            load_bundle(
+                engine,
+                bundle_path=path,
+                entity_name=args.entity_name,
+                account_name=args.account_name,
+            )
+            for path in args.files
+        ]
+        log.info(
+            "loaded bundles=%d accounts=%d instruments=%d transactions=%d holdings=%d",
+            len(totals),
+            sum(r.accounts for r in totals),
+            sum(r.instruments for r in totals),
+            sum(r.transactions for r in totals),
+            sum(r.holding_snapshots for r in totals),
+        )
+        return 0
+
     result = load_files(
         engine,
-        pdf_paths=args.pdf,
+        pdf_paths=args.files,
         entity_name=args.entity_name,
         account_name=args.account_name,
     )

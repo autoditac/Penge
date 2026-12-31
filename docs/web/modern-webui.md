@@ -120,11 +120,14 @@ adapt to the available space, and tables keep their columns for comparison.
   forward.
   Historical weights and drill-down use the same reporting-kind
   categories as current allocation, including combining `opsparingskonto`
-  with `savings`. The trend line, asset-class weight chart, and drill-down
-  lines use `valuation=chart` ([ADR-0070](../decisions/0070-chart-valuation-between-statements.md))
-  with estimated tooltips, while the KPI header, drawdown series
-  and max-drawdown figure, drift table, drill-down latest column, returns, and
-  fee drag stay on reported statement values. Returns methodology lives in the
+  with `savings`. The trend line, drawdown series and max-drawdown figure,
+  asset-class weight chart, and drill-down
+  lines use `valuation=chart` ([ADR-0070](../decisions/0070-chart-valuation-between-statements.md),
+  [ADR-0072](../decisions/0072-in-transit-transfer-chart-bridge.md))
+  with estimated tooltips so verified in-transit bank transfers do not produce
+  false drawdown cliffs, while the KPI header, drift table, drill-down latest
+  column, returns, and fee drag stay on reported statement values. Returns
+  methodology lives in the
   [returns engine docs](../analytics/returns.md) (ADR-0039).
 
   ![Performance dashboard v1 rendering synthetic demo data](img/performance-dashboard-v1.png)

@@ -276,7 +276,9 @@ function ReviewPanel({ sessionId, state, dispatch }: ReviewPanelProps): React.JS
   const discarding = discard.isPending;
   const busy = committing || discarding;
   const needsEntityName =
-    (session.source === "growney" || session.source === "pfa") &&
+    (session.source === "growney" ||
+      session.source === "growney_bundle" ||
+      session.source === "pfa") &&
     typeof session.params["entity_name"] !== "string";
   const committable =
     canCommit(session.rows, holdingsSession) && !(needsEntityName && entityName === "");

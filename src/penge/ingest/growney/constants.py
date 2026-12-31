@@ -35,6 +35,7 @@ TXN_KIND_DEPOSIT: Final = "deposit"
 TXN_KIND_WITHDRAWAL: Final = "withdrawal"
 TXN_KIND_DIVIDEND: Final = "dividend"
 TXN_KIND_FEE: Final = "fee"
+TXN_KIND_TAX: Final = "tax"
 
 # --- mapping: Sutor "Transaktion" column → canonical kind ------------------
 
@@ -46,6 +47,20 @@ SUTOR_TXN_TYPE_MAP: Final[dict[str, str]] = {
     "Verkauf": TXN_KIND_SELL,
     "Ausschüttung": TXN_KIND_DIVIDEND,
     "Gebühr": TXN_KIND_FEE,
+}
+
+# Growney web portal (/user/transaction) German transaction types → canonical kind.
+GROWNEY_WEB_TXN_TYPE_MAP: Final[dict[str, str]] = {
+    **SUTOR_TXN_TYPE_MAP,
+    "Lastschrift": TXN_KIND_DEPOSIT,
+    "Gutschrift": TXN_KIND_DEPOSIT,
+    "Rücklastschrift": TXN_KIND_WITHDRAWAL,
+    "Vermögensverwaltungsgebühr": TXN_KIND_FEE,
+    "Servicegebühren": TXN_KIND_FEE,
+    "Rücklastschriftgebühr": TXN_KIND_FEE,
+    "Steuer": TXN_KIND_TAX,
+    "Steuern": TXN_KIND_TAX,
+    "Vorabpauschale": TXN_KIND_TAX,
 }
 
 # --- table headers (Sutor Depotauszug) -------------------------------------
@@ -110,19 +125,27 @@ USD_MARKERS: Final = ("US$", "USD")
 CASH_BALANCE_LABEL: Final = "Geldsaldo"
 KURSWERT_TOTAL_LABEL: Final = "Kurswert Gesamt"
 
-# External-id namespace for synthesized transaction ids.
+# External-id namespace for synthesized transaction ids and web booking ids.
 EXTERNAL_ID_PREFIX: Final = "growney:"
+BOOKING_EXTERNAL_ID_PREFIX: Final = "growney:booking:"
 EXTERNAL_ID_HASH_LEN: Final = 16
 """sha256 hex digest length used for transaction external_id."""
+
+# Synthetic security ticker prefix for pre-ETF-snapshot daily portfolio totals
+# imported from Growney's /performance/render history (ADR-0079).
+HISTORY_TICKER_PREFIX: Final = "GROWNEY:HISTORY:"
 
 __all__ = [
     "ACCOUNT_KIND_AKTIEDEPOT",
     "AS_OF_RE",
+    "BOOKING_EXTERNAL_ID_PREFIX",
     "CASH_BALANCE_LABEL",
     "DEPOT_HEADER_RE",
     "DE_NUMBER_RE",
     "EXTERNAL_ID_HASH_LEN",
     "EXTERNAL_ID_PREFIX",
+    "GROWNEY_WEB_TXN_TYPE_MAP",
+    "HISTORY_TICKER_PREFIX",
     "HOLDINGS_COLS_REQUIRED",
     "HOLDINGS_HEADERS",
     "ISIN_RE",
@@ -137,6 +160,7 @@ __all__ = [
     "TXN_KIND_DIVIDEND",
     "TXN_KIND_FEE",
     "TXN_KIND_SELL",
+    "TXN_KIND_TAX",
     "TXN_KIND_WITHDRAWAL",
     "USD_MARKERS",
 ]

@@ -62,12 +62,31 @@ class ParsedTransaction(_Frozen):
     fees_eur: Decimal | None = Field(None, description="Kosten, in EUR.")
     capital_tax_eur: Decimal | None = Field(None, description="KESt + SolZ combined, in EUR.")
     church_tax_eur: Decimal | None = Field(None, description="KiSt, in EUR.")
+    external_id: str | None = Field(
+        default=None,
+        description=(
+            "Optional stable provider booking id (e.g. 'growney:booking:<id>' from the "
+            "web portal bundle); when omitted the loader synthesises a deterministic hash."
+        ),
+    )
+
+
+class ParsedHistoricalValuation(_Frozen):
+    """One daily portfolio valuation observation from Growney's performance history."""
+
+    as_of: date = Field(..., description="Observation date (ISO YYYY-MM-DD).")
+    market_value_eur: Decimal = Field(
+        ..., ge=0, allow_inf_nan=False, description="Portfolio market value (Depotwert) in EUR."
+    )
+    invested_eur: Decimal | None = Field(
+        default=None, allow_inf_nan=False, description="Cumulative net invested capital in EUR."
+    )
 
 
 class ParsedDepotauszug(_Frozen):
-    """The fully parsed contents of one Sutor Depotauszug PDF."""
+    """The fully parsed contents of one Sutor Depotauszug PDF or Growney goal bundle."""
 
-    depot_number: str = Field(..., description="Sutor 10-digit Depotnummer.")
+    depot_number: str = Field(..., description="Sutor 10/12-digit Depotnummer or goal id.")
     iban: str | None = Field(None, description="IBAN as printed on the cover sheet.")
     strategy: str | None = Field(
         None, description='growney strategy name from the inner header (e.g. "growgreen100").'
@@ -77,6 +96,7 @@ class ParsedDepotauszug(_Frozen):
     period_to: date | None = Field(None, description="End of Umsätze period.")
     holdings: tuple[ParsedHolding, ...] = Field(default_factory=tuple)
     transactions: tuple[ParsedTransaction, ...] = Field(default_factory=tuple)
+    historical_valuations: tuple[ParsedHistoricalValuation, ...] = Field(default_factory=tuple)
     cash_balance_eur: Decimal = Field(
         default=Decimal("0"), description="Geldsaldo at as_of, in EUR."
     )

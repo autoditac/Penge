@@ -441,8 +441,12 @@ describe.skipIf(!enabled)("source coverage tools on disposable PostgreSQL", () =
         "person",
       ]);
       await fixturePool.query(
-        `INSERT INTO account (id, entity_id, provider, external_id, name, kind, currency)
-         VALUES ($1::uuid, $2::uuid, 'manual', $3, $4, 'cash', 'EUR')`,
+        `INSERT INTO account (
+           id, entity_id, provider, external_id, name, kind, currency, created_at, updated_at
+         ) VALUES (
+           $1::uuid, $2::uuid, 'manual', $3, $4, 'cash', 'EUR',
+           '2026-06-30T12:00:00Z', '2026-06-30T12:00:00Z'
+         )`,
         [
           SYNTHETIC_ACCOUNT_ID,
           SYNTHETIC_ENTITY_ID,
@@ -457,8 +461,10 @@ describe.skipIf(!enabled)("source coverage tools on disposable PostgreSQL", () =
       );
       await fixturePool.query(
         `INSERT INTO holding_snapshot (
-           id, account_id, instrument_id, as_of, quantity, market_value
-         ) VALUES ($1::uuid, $2::uuid, $3::uuid, '2026-06-30', 1, 100)`,
+           id, account_id, instrument_id, as_of, quantity, market_value, created_at
+         ) VALUES (
+           $1::uuid, $2::uuid, $3::uuid, '2026-06-30', 1, 100, '2026-06-30T12:00:00Z'
+         )`,
         [SYNTHETIC_HOLDING_ID, SYNTHETIC_ACCOUNT_ID, SYNTHETIC_INSTRUMENT_ID],
       );
       const data = await connect({ databaseUrl: url.toString(), duckdbPath: "" });

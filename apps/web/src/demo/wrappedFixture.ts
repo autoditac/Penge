@@ -40,6 +40,8 @@ export function demoWrappedAnnual(year?: number): WrappedAnnualResponse {
       market_gain: { eur: eur(49_000), dkk: dkk(49_000) },
       twr_eur_pct: "12.84",
       twr_dkk_pct: "12.79",
+      invested_twr_eur_pct: "15.20",
+      invested_twr_dkk_pct: "15.15",
       market_months_of_spending: "8.2",
       best_account: {
         account_id: "demo-etf-1",

@@ -77,6 +77,8 @@ class WrappedWealthEngine(_WrappedModel):
     market_gain: WrappedMoneyPair
     twr_eur_pct: Decimal | None = None
     twr_dkk_pct: Decimal | None = None
+    invested_twr_eur_pct: Decimal | None = None
+    invested_twr_dkk_pct: Decimal | None = None
     market_months_of_spending: Decimal | None = None
     best_account: WrappedAccountHighlight | None = None
     asset_classes: list[WrappedAssetClassSlice] = Field(default_factory=list)

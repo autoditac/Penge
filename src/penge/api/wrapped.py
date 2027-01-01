@@ -293,6 +293,110 @@ def _twr_pct_from_rows(
     return _q2((chain_linked_twr(factors) - Decimal("1")) * HUNDRED)
 
 
+_INVESTED_ASSET_CLASSES = frozenset({"security", "pension", "fund"})
+
+
+def _aggregate_invested_day(
+    *,
+    day: date,
+    day_rows: Sequence[Mapping[str, object]],
+    suffix: str,
+    by_class_prev: dict[str, tuple[date, Decimal]],
+) -> tuple[ReturnPoint, bool] | None:
+    """Combine one calendar day's invested asset-class rows into a composite ReturnPoint."""
+    day_begin = ZERO
+    day_end = ZERO
+    day_flow = ZERO
+    day_onboarding = ZERO
+    day_unattributed = False
+    for row in day_rows:
+        cls = str(row.get("scope_key") or "")
+        begin = _opt_dec(row.get(f"begin_mv_{suffix}"))
+        end = _opt_dec(row.get(f"end_mv_{suffix}"))
+        if begin is None or end is None:
+            return None
+        prev = by_class_prev.get(cls)
+        if prev is not None and (day <= prev[0] or begin != prev[1]):
+            return None
+        by_class_prev[cls] = (day, end)
+        flow = _dec(row.get(f"net_flow_{suffix}"))
+        onboarding = _dec(row.get(f"onboarding_{suffix}"))
+        if begin + onboarding + flow <= ZERO and end > ZERO:
+            return None
+        if _is_unknown_flow_row(
+            row, suffix, begin=begin, end=end, onboarding=onboarding, flow=flow
+        ):
+            day_unattributed = True
+        day_begin += begin
+        day_end += end
+        day_flow += flow
+        day_onboarding += onboarding
+
+    point = ReturnPoint(
+        as_of=day,
+        begin_value=day_begin,
+        end_value=day_end,
+        net_flow=day_flow,
+        onboarding=day_onboarding,
+    )
+    if point.denominator <= ZERO and point.end_value > ZERO:
+        return None
+    return point, day_unattributed
+
+
+def _invested_twr_pct_from_asset_classes(
+    rows: Sequence[Mapping[str, object]],
+    suffix: str,
+    *,
+    min_attributed_ratio: Decimal = Decimal("1"),
+) -> Decimal | None:
+    """Compute composite TWR across invested asset classes (securities, pension, funds).
+
+    Excludes ``cash`` and ``real_estate`` so users can inspect pure investment
+    performance alongside overall household net-worth TWR. Mirrors the same
+    fail-closed valuation and verified-day attribution guards as
+    ``_twr_pct_from_rows``.
+    """
+    by_day: dict[date, list[Mapping[str, object]]] = defaultdict(list)
+    for row in rows:
+        if str(row.get("scope_key") or "") not in _INVESTED_ASSET_CLASSES:
+            continue
+        as_of = row.get("as_of")
+        if not isinstance(as_of, date):
+            return None
+        by_day[as_of].append(row)
+
+    if not by_day:
+        return None
+
+    ordered_days = sorted(by_day.keys())
+    by_class_prev: dict[str, tuple[date, Decimal]] = {}
+    factors: list[Decimal] = []
+    attributed_days = 0
+    for day in ordered_days:
+        aggregated = _aggregate_invested_day(
+            day=day,
+            day_rows=by_day[day],
+            suffix=suffix,
+            by_class_prev=by_class_prev,
+        )
+        if aggregated is None:
+            return None
+        point, day_unattributed = aggregated
+        if day_unattributed:
+            continue
+        attributed_days += 1
+        if point.factor is not None:
+            factors.append(point.factor)
+
+    if (
+        attributed_days == 0
+        or Decimal(attributed_days) / Decimal(len(ordered_days)) < min_attributed_ratio
+    ):
+        return None
+    return _q2((chain_linked_twr(factors) - Decimal("1")) * HUNDRED)
+
+
 def _sum_currency_flows_and_gains(
     rows: Sequence[Mapping[str, object]],
     suffix: str,
@@ -450,6 +554,7 @@ def _aggregate_year_end_classes(
 def _build_wealth_engine(
     *,
     household_returns_rows: Sequence[Mapping[str, object]],
+    asset_class_returns_rows: Sequence[Mapping[str, object]] = (),
     account_returns_rows: Sequence[Mapping[str, object]],
     accounts: Sequence[Mapping[str, object]],
     year_end_balances: Sequence[Mapping[str, object]],
@@ -502,6 +607,16 @@ def _build_wealth_engine(
         ),
         twr_dkk_pct=_twr_pct_from_rows(
             household_returns_rows,
+            "dkk",
+            min_attributed_ratio=_MIN_ATTRIBUTED_DAY_RATIO,
+        ),
+        invested_twr_eur_pct=_invested_twr_pct_from_asset_classes(
+            asset_class_returns_rows,
+            "eur",
+            min_attributed_ratio=_MIN_ATTRIBUTED_DAY_RATIO,
+        ),
+        invested_twr_dkk_pct=_invested_twr_pct_from_asset_classes(
+            asset_class_returns_rows,
             "dkk",
             min_attributed_ratio=_MIN_ATTRIBUTED_DAY_RATIO,
         ),
@@ -1005,11 +1120,16 @@ def _build_achievements(
                 )
             )
 
-    if wealth_engine.twr_eur_pct is not None and wealth_engine.twr_eur_pct >= Decimal("10"):
+    twr_for_badge = (
+        wealth_engine.invested_twr_eur_pct
+        if wealth_engine.invested_twr_eur_pct is not None
+        else wealth_engine.twr_eur_pct
+    )
+    if twr_for_badge is not None and twr_for_badge >= Decimal("10"):
         wins.append(
             WrappedAchievement(
                 code="double_digit_twr",
-                value=wealth_engine.twr_eur_pct,
+                value=twr_for_badge,
                 unit="pct",
             )
         )
@@ -1286,6 +1406,7 @@ def build_wrapped_response(
     available_years: Sequence[int],
     net_worth_rows: Sequence[Mapping[str, object]],
     household_returns_rows: Sequence[Mapping[str, object]],
+    asset_class_returns_rows: Sequence[Mapping[str, object]] = (),
     account_returns_rows: Sequence[Mapping[str, object]],
     accounts: Sequence[Mapping[str, object]],
     year_end_balances: Sequence[Mapping[str, object]],
@@ -1302,6 +1423,7 @@ def build_wrapped_response(
     )
     wealth_engine, cash_eur, cash_dkk, top_acct_conc = _build_wealth_engine(
         household_returns_rows=household_returns_rows,
+        asset_class_returns_rows=asset_class_returns_rows,
         account_returns_rows=account_returns_rows,
         accounts=accounts,
         year_end_balances=year_end_balances,

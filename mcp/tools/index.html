@@ -1907,6 +1907,45 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#query_household_merchants" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        query_household_merchants
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="query_household_merchants">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#input_8" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Input
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#output_8" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Output
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -5637,6 +5676,45 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#query_household_merchants" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        query_household_merchants
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="query_household_merchants">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#input_8" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Input
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#output_8" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Output
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -6599,6 +6677,73 @@ other source-level rows.</p>
   as the underlying Postgres error.</li>
 </ul>
 <h3 id="audit_5">Audit<a class="headerlink" href="#audit_5" title="Permanent link">&para;</a></h3>
+<h2 id="query_household_merchants"><code>query_household_merchants</code><a class="headerlink" href="#query_household_merchants" title="Permanent link">&para;</a></h2>
+<p>Aggregates household <code>gross_expenses</code>, <code>refunds</code>, <code>net_expenses</code>, and <code>income</code>
+by merchant/counterparty over an inclusive calendar-date window from
+<code>fct_household_report_allocation</code>, resolving canonical <code>household_merchant</code>
+names and reconciled single-merchant PayPal <code>household_payment_detail</code> labels.
+Optionally filters to one category (recursively including subcategories) by
+<code>category_id</code> or case-insensitive exact <code>category_name</code>, and optionally excludes
+categories (and descendants) via <code>exclude_category_ids</code>.</p>
+<h3 id="input_8">Input<a class="headerlink" href="#input_8" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>date_range</code></td>
+<td><code>{ from: string; to: string }</code></td>
+<td>Inclusive ISO dates (max 4000 days).</td>
+</tr>
+<tr>
+<td><code>category_id</code></td>
+<td><code>string</code> UUID (optional)</td>
+<td>Mutually exclusive with <code>category_name</code>; includes descendants.</td>
+</tr>
+<tr>
+<td><code>category_name</code></td>
+<td><code>string</code> (optional)</td>
+<td>Case-insensitive exact category name; fails on unknown or ambiguous names.</td>
+</tr>
+<tr>
+<td><code>exclude_category_ids</code></td>
+<td><code>string[]</code> UUIDs (optional)</td>
+<td>Categories (and descendants) excluded from the aggregate (e.g. PKV &amp; Beihilfe).</td>
+</tr>
+<tr>
+<td><code>account_ids</code></td>
+<td><code>string[]</code> (optional)</td>
+<td>UUIDs of checking accounts only; omitted means all default-scope checking accounts.</td>
+</tr>
+<tr>
+<td><code>entity_ids</code></td>
+<td><code>string[]</code> (optional)</td>
+<td>Household entity UUID filters; omitted means all entities.</td>
+</tr>
+<tr>
+<td><code>sort_by</code></td>
+<td><code>"net_expenses_desc" \| "gross_expenses_desc" \| "transaction_count_desc" \| "income_desc"</code></td>
+<td>Default <code>"net_expenses_desc"</code>.</td>
+</tr>
+<tr>
+<td><code>limit</code></td>
+<td><code>number</code> (1–100, default 50)</td>
+<td>Caps returned merchant rows; <code>truncated</code> flags when more merchants exist.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="output_8">Output<a class="headerlink" href="#output_8" title="Permanent link">&para;</a></h3>
+<p>Returns <code>generated_at</code>, <code>date_range</code>, <code>resolved_category</code>, <code>sort_by</code>,
+<code>total_merchants</code>, <code>truncated</code>, overall <code>totals</code>, and <code>merchants[]</code> where each
+entry carries <code>merchant_label</code>, <code>merchant_id</code>, <code>transaction_count</code>,
+<code>active_months</code>, <code>first_date</code>, <code>last_date</code>, exact EUR/DKK decimal strings
+(<code>gross_expenses</code>, <code>refunds</code>, <code>net_expenses</code>, <code>income</code>), and
+<code>share_of_net_expenses_pct</code>. Free-text labels are bounded and redacted.</p>
 <p>Every call is recorded by the MCP audit logger
 (<code>logs/mcp/audit-YYYY-MM-DD.jsonl</code>) with tool name, argument key names (never values),
 status, and duration.</p>

@@ -21,7 +21,8 @@ export function demoWrappedAnnual(year?: number): WrappedAnnualResponse {
       start_net_worth: { eur: eur(340_000), dkk: dkk(340_000) },
       end_net_worth: { eur: eur(425_000), dkk: dkk(425_000) },
       net_worth_delta: { eur: eur(85_000), dkk: dkk(85_000) },
-      net_worth_delta_pct: "25.0",
+      net_worth_delta_eur_pct: "25.0",
+      net_worth_delta_dkk_pct: "25.0",
       peak_date: `${resolvedYear}-11-28`,
       peak_net_worth: { eur: eur(431_200), dkk: dkk(431_200) },
       sparkline: [

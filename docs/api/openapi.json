@@ -6207,9 +6207,16 @@
             "$ref": "#/components/schemas/WrappedCashflow"
           },
           "classified_volume_pct": {
-            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
-            "title": "Classified Volume Pct",
-            "type": "string"
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Classified Volume Pct"
           },
           "coverage_days": {
             "title": "Coverage Days",
@@ -6252,7 +6259,6 @@
           "available_years",
           "coverage_days",
           "transaction_count",
-          "classified_volume_pct",
           "headline",
           "wealth_engine",
           "cashflow",
@@ -6414,9 +6420,16 @@
             "title": "Parent Name"
           },
           "share_pct": {
-            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
-            "title": "Share Pct",
-            "type": "string"
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Share Pct"
           },
           "tx_count": {
             "title": "Tx Count",
@@ -6427,7 +6440,6 @@
           "category_id",
           "name",
           "amount",
-          "share_pct",
           "tx_count"
         ],
         "title": "WrappedCategoryRank",
@@ -6537,7 +6549,7 @@
           "net_worth_delta": {
             "$ref": "#/components/schemas/WrappedMoneyPair"
           },
-          "net_worth_delta_pct": {
+          "net_worth_delta_dkk_pct": {
             "anyOf": [
               {
                 "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
@@ -6547,7 +6559,19 @@
                 "type": "null"
               }
             ],
-            "title": "Net Worth Delta Pct"
+            "title": "Net Worth Delta Dkk Pct"
+          },
+          "net_worth_delta_eur_pct": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Worth Delta Eur Pct"
           },
           "peak_date": {
             "anyOf": [
@@ -6625,20 +6649,30 @@
         "description": "Exact monetary amount reported in EUR and DKK in parallel.",
         "properties": {
           "dkk": {
-            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
-            "title": "Dkk",
-            "type": "string"
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dkk"
           },
           "eur": {
-            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
-            "title": "Eur",
-            "type": "string"
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eur"
           }
         },
-        "required": [
-          "eur",
-          "dkk"
-        ],
         "title": "WrappedMoneyPair",
         "type": "object"
       },
@@ -6677,20 +6711,32 @@
             "type": "string"
           },
           "dkk": {
-            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
-            "title": "Dkk",
-            "type": "string"
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dkk"
           },
           "eur": {
-            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
-            "title": "Eur",
-            "type": "string"
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eur"
           }
         },
         "required": [
-          "as_of",
-          "eur",
-          "dkk"
+          "as_of"
         ],
         "title": "WrappedSparklinePoint",
         "type": "object"

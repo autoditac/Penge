@@ -3356,7 +3356,7 @@ export interface components {
       available_years: number[];
       cashflow: components["schemas"]["WrappedCashflow"];
       /** Classified Volume Pct */
-      classified_volume_pct: string;
+      classified_volume_pct?: string | null;
       /** Coverage Days */
       coverage_days: number;
       /** Dk Benchmarks */
@@ -3427,7 +3427,7 @@ export interface components {
       /** Parent Name */
       parent_name?: string | null;
       /** Share Pct */
-      share_pct: string;
+      share_pct?: string | null;
       /** Tx Count */
       tx_count: number;
     };
@@ -3479,8 +3479,10 @@ export interface components {
       end_date?: string | null;
       end_net_worth: components["schemas"]["WrappedMoneyPair"];
       net_worth_delta: components["schemas"]["WrappedMoneyPair"];
-      /** Net Worth Delta Pct */
-      net_worth_delta_pct?: string | null;
+      /** Net Worth Delta Dkk Pct */
+      net_worth_delta_dkk_pct?: string | null;
+      /** Net Worth Delta Eur Pct */
+      net_worth_delta_eur_pct?: string | null;
       /** Peak Date */
       peak_date?: string | null;
       peak_net_worth: components["schemas"]["WrappedMoneyPair"];
@@ -3507,9 +3509,9 @@ export interface components {
      */
     WrappedMoneyPair: {
       /** Dkk */
-      dkk: string;
+      dkk?: string | null;
       /** Eur */
-      eur: string;
+      eur?: string | null;
     };
     /**
      * WrappedMonthlySpend
@@ -3532,9 +3534,9 @@ export interface components {
        */
       as_of: string;
       /** Dkk */
-      dkk: string;
+      dkk?: string | null;
       /** Eur */
-      eur: string;
+      eur?: string | null;
     };
     /**
      * WrappedSpendingDna

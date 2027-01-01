@@ -3,15 +3,16 @@
 Takes already-fetched mart and household-report rows (with historical ECB
 EUR/DKK conversions already applied by Postgres) and derives:
 
-- Net-worth trajectory, sparkline, and peak date.
+- Net-worth trajectory, Dec 31 opening anchor, sparkline, and peak date.
 - Wealth engine: savings contributions vs. market gain, TWR, best account.
-- Cashflow & savings rate across the 12 calendar months.
-- Spending DNA: top categories, merchants, busiest weekday, currency mix.
+- Cashflow & savings rate across all 12 calendar months.
+- Spending DNA: top categories, reconciled merchants, net daily peak, currency mix.
 - Dynamically earned achievements (wins) and candid watch-outs (risks).
 - Public Danmarks Statistik (DST) household benchmarks with explicit table
   citations and reference years.
 
-No SQL, no personal data, and no hardcoded FX rates live in this module.
+Incomplete currency conversions or unknown external flows are propagated as
+``None`` rather than rendered as partial totals or synthetic gains.
 """
 
 from __future__ import annotations
@@ -26,8 +27,10 @@ from penge.analytics.household import (
     AllocationTreatment,
     BankTransaction,
     Category,
+    ReconciliationStatus,
     aggregate_bank_transactions,
     category_rollups,
+    reconciliation_status,
 )
 from penge.api.account_kinds import reporting_kind
 from penge.api.wrapped_models import (
@@ -52,15 +55,11 @@ from penge.web.mask import mask_account_name
 
 ZERO = Decimal("0")
 HUNDRED = Decimal("100")
-TWO = Decimal("2")
+MONTHS_PER_YEAR = Decimal("12")
 _Q2 = Decimal("0.01")
 _Q1 = Decimal("0.1")
 
 # Published Danmarks Statistik (DST) public reference benchmarks.
-# Individual 18+ wealth figures (FORMUE11, 2025) are scaled by 2 for a
-# two-adult couple household benchmark; consumption shares and annual
-# household spending come from Forbrugsundersoegelsen (FU02, 2024) and the
-# national accounts household savings ratio (NAHO, 2024).
 DK_COUPLE_MEDIAN_NET_WORTH_DKK = Decimal("1774000")  # 2 x 887,000 DKK (DST FORMUE11, 2025)
 DK_COUPLE_MEAN_NET_WORTH_DKK = Decimal("4724000")  # 2 x 2,362,000 DKK (DST FORMUE11, 2025)
 DK_SAVINGS_RATE_PCT = Decimal("13.0")  # Typical DK household savings rate (DST NAHO, 2024)
@@ -100,12 +99,15 @@ def _opt_dec(value: object) -> Decimal | None:
     return None
 
 
-def _pair(eur: Decimal, dkk: Decimal) -> WrappedMoneyPair:
-    return WrappedMoneyPair(eur=_q2(eur), dkk=_q2(dkk))
+def _pair(eur: Decimal | None, dkk: Decimal | None) -> WrappedMoneyPair:
+    return WrappedMoneyPair(
+        eur=_q2(eur) if eur is not None else None,
+        dkk=_q2(dkk) if dkk is not None else None,
+    )
 
 
-def _pct(numerator: Decimal, denominator: Decimal) -> Decimal | None:
-    if denominator <= ZERO:
+def _pct(numerator: Decimal | None, denominator: Decimal | None) -> Decimal | None:
+    if numerator is None or denominator is None or denominator <= ZERO:
         return None
     return _q1((numerator / denominator) * HUNDRED)
 
@@ -132,54 +134,112 @@ def _downsample_sparkline(
     return [points[i] for i in indices]
 
 
-def _build_headline(net_worth_rows: Sequence[Mapping[str, object]]) -> WrappedHeadline:
-    points: list[WrappedSparklinePoint] = []
+def _delta_pair(
+    start: WrappedMoneyPair,
+    end: WrappedMoneyPair,
+) -> tuple[WrappedMoneyPair, Decimal | None, Decimal | None]:
+    delta_eur = end.eur - start.eur if end.eur is not None and start.eur is not None else None
+    delta_dkk = end.dkk - start.dkk if end.dkk is not None and start.dkk is not None else None
+    eur_pct = (
+        _q1((delta_eur / start.eur) * HUNDRED)
+        if delta_eur is not None and start.eur is not None and start.eur > ZERO
+        else None
+    )
+    dkk_pct = (
+        _q1((delta_dkk / start.dkk) * HUNDRED)
+        if delta_dkk is not None and start.dkk is not None and start.dkk > ZERO
+        else None
+    )
+    return _pair(delta_eur, delta_dkk), eur_pct, dkk_pct
+
+
+def _build_headline(
+    net_worth_rows: Sequence[Mapping[str, object]],
+    *,
+    year: int,
+) -> tuple[WrappedHeadline, int]:
+    """Build headline net worth using prior Dec 31 as opening anchor when available."""
+    prior_close_date = date(year - 1, 12, 31)
+    opening_anchor: WrappedSparklinePoint | None = None
+    in_year_points: list[WrappedSparklinePoint] = []
+
     for row in net_worth_rows:
         as_of = row.get("as_of")
+        if not isinstance(as_of, date):
+            continue
         eur = _opt_dec(row.get("balance_eur"))
         dkk = _opt_dec(row.get("balance_dkk"))
-        if not isinstance(as_of, date) or eur is None or dkk is None:
-            continue
-        points.append(WrappedSparklinePoint(as_of=as_of, eur=_q2(eur), dkk=_q2(dkk)))
-    points.sort(key=lambda p: p.as_of)
+        pt = WrappedSparklinePoint(
+            as_of=as_of,
+            eur=_q2(eur) if eur is not None else None,
+            dkk=_q2(dkk) if dkk is not None else None,
+        )
+        if as_of == prior_close_date:
+            opening_anchor = pt
+        elif as_of.year == year:
+            in_year_points.append(pt)
 
-    if not points:
-        empty = _pair(ZERO, ZERO)
-        return WrappedHeadline(
-            start_net_worth=empty,
-            end_net_worth=empty,
-            net_worth_delta=empty,
-            peak_net_worth=empty,
+    in_year_points.sort(key=lambda p: p.as_of)
+    if not in_year_points:
+        empty = _pair(None, None)
+        return (
+            WrappedHeadline(
+                start_net_worth=empty,
+                end_net_worth=empty,
+                net_worth_delta=empty,
+                peak_net_worth=empty,
+            ),
+            0,
         )
 
-    first = points[0]
-    last = points[-1]
-    peak = max(points, key=lambda p: p.eur)
-    delta_eur = last.eur - first.eur
-    delta_dkk = last.dkk - first.dkk
-    delta_pct = _q1((delta_eur / first.eur) * HUNDRED) if first.eur > ZERO else None
+    first = opening_anchor if opening_anchor is not None else in_year_points[0]
+    last = in_year_points[-1]
+    eur_peaks = [p for p in in_year_points if p.eur is not None]
+    dkk_peaks = [p for p in in_year_points if p.dkk is not None]
+    peak_pt = (
+        max(eur_peaks, key=lambda p: p.eur if p.eur is not None else ZERO)
+        if eur_peaks
+        else (
+            max(dkk_peaks, key=lambda p: p.dkk if p.dkk is not None else ZERO)
+            if dkk_peaks
+            else None
+        )
+    )
 
-    return WrappedHeadline(
-        start_date=first.as_of,
-        end_date=last.as_of,
-        start_net_worth=_pair(first.eur, first.dkk),
-        end_net_worth=_pair(last.eur, last.dkk),
-        net_worth_delta=_pair(delta_eur, delta_dkk),
-        net_worth_delta_pct=delta_pct,
-        peak_date=peak.as_of,
-        peak_net_worth=_pair(peak.eur, peak.dkk),
-        sparkline=_downsample_sparkline(points),
+    start_nw = _pair(first.eur, first.dkk)
+    end_nw = _pair(last.eur, last.dkk)
+    delta_nw, eur_pct, dkk_pct = _delta_pair(start_nw, end_nw)
+
+    return (
+        WrappedHeadline(
+            start_date=first.as_of,
+            end_date=last.as_of,
+            start_net_worth=start_nw,
+            end_net_worth=end_nw,
+            net_worth_delta=delta_nw,
+            net_worth_delta_eur_pct=eur_pct,
+            net_worth_delta_dkk_pct=dkk_pct,
+            peak_date=peak_pt.as_of if peak_pt is not None else None,
+            peak_net_worth=_pair(peak_pt.eur, peak_pt.dkk)
+            if peak_pt is not None
+            else _pair(None, None),
+            sparkline=_downsample_sparkline(in_year_points),
+        ),
+        len(in_year_points),
     )
 
 
 def _twr_pct_from_rows(rows: Sequence[Mapping[str, object]], suffix: str) -> Decimal | None:
+    """Chain-link daily returns; reject incomplete valuation or unknown-flow windows."""
+    if not rows:
+        return None
     points: list[ReturnPoint] = []
     for row in rows:
         as_of = row.get("as_of")
         begin = _opt_dec(row.get(f"begin_mv_{suffix}"))
         end = _opt_dec(row.get(f"end_mv_{suffix}"))
         if not isinstance(as_of, date) or begin is None or end is None:
-            continue
+            return None
         flow = _dec(row.get(f"net_flow_{suffix}"))
         onboarding = _dec(row.get(f"onboarding_{suffix}"))
         if (
@@ -197,8 +257,6 @@ def _twr_pct_from_rows(rows: Sequence[Mapping[str, object]], suffix: str) -> Dec
                 onboarding=onboarding,
             )
         )
-    if not points:
-        return None
     try:
         summary = twr_summary(points)
     except ReturnsError:
@@ -208,34 +266,38 @@ def _twr_pct_from_rows(rows: Sequence[Mapping[str, object]], suffix: str) -> Dec
     return _q2(summary.cumulative_return * HUNDRED)
 
 
-def _sum_household_flows_and_gains(
+def _sum_currency_flows_and_gains(
     rows: Sequence[Mapping[str, object]],
-) -> tuple[Decimal, Decimal, Decimal, Decimal]:
-    flow_eur = ZERO
-    flow_dkk = ZERO
-    gain_eur = ZERO
-    gain_dkk = ZERO
+    suffix: str,
+) -> tuple[Decimal | None, Decimal | None]:
+    """Sum net flows and market gain for one currency; return (None, None) if attribution breaks."""
+    if not rows:
+        return None, None
+    flow_total = ZERO
+    gain_total = ZERO
     for row in rows:
-        b_eur = _opt_dec(row.get("begin_mv_eur"))
-        e_eur = _opt_dec(row.get("end_mv_eur"))
-        if b_eur is not None and e_eur is not None:
-            f_eur = _dec(row.get("net_flow_eur"))
-            flow_eur += f_eur
-            gain_eur += e_eur - b_eur - _dec(row.get("onboarding_eur")) - f_eur
-        b_dkk = _opt_dec(row.get("begin_mv_dkk"))
-        e_dkk = _opt_dec(row.get("end_mv_dkk"))
-        if b_dkk is not None and e_dkk is not None:
-            f_dkk = _dec(row.get("net_flow_dkk"))
-            flow_dkk += f_dkk
-            gain_dkk += e_dkk - b_dkk - _dec(row.get("onboarding_dkk")) - f_dkk
-    return flow_eur, flow_dkk, gain_eur, gain_dkk
+        begin = _opt_dec(row.get(f"begin_mv_{suffix}"))
+        end = _opt_dec(row.get(f"end_mv_{suffix}"))
+        if begin is None or end is None:
+            return None, None
+        flow = _dec(row.get(f"net_flow_{suffix}"))
+        onboarding = _dec(row.get(f"onboarding_{suffix}"))
+        if (
+            row.get(f"return_factor_{suffix}") is None
+            and begin + onboarding + flow > ZERO
+            and end > ZERO
+        ):
+            return None, None
+        flow_total += flow
+        gain_total += end - begin - onboarding - flow
+    return flow_total, gain_total
 
 
 def _find_best_account(
     *,
     account_returns_rows: Sequence[Mapping[str, object]],
     account_meta: Mapping[str, Mapping[str, object]],
-    latest_acct_balance: Mapping[str, tuple[Decimal, Decimal]],
+    latest_acct_balance: Mapping[str, tuple[Decimal | None, Decimal | None]],
 ) -> WrappedAccountHighlight | None:
     by_acct_rows: dict[str, list[Mapping[str, object]]] = defaultdict(list)
     for row in account_returns_rows:
@@ -250,8 +312,8 @@ def _find_best_account(
         kind = reporting_kind(str(acct_meta.get("kind") or ""))
         if _asset_class_for_kind(kind) in ("cash", "real_estate"):
             continue
-        end_eur, end_dkk = latest_acct_balance.get(aid, (ZERO, ZERO))
-        if end_eur < _MIN_BEST_ACCOUNT_EUR:
+        end_eur, end_dkk = latest_acct_balance.get(aid, (None, None))
+        if end_eur is None or end_eur < _MIN_BEST_ACCOUNT_EUR:
             continue
         acct_twr_eur = _twr_pct_from_rows(rows, "eur")
         if acct_twr_eur is None:
@@ -272,16 +334,16 @@ def _find_best_account(
 
 def _find_top_account_concentration(
     *,
-    latest_acct_balance: Mapping[str, tuple[Decimal, Decimal]],
+    latest_acct_balance: Mapping[str, tuple[Decimal | None, Decimal | None]],
     account_meta: Mapping[str, Mapping[str, object]],
-    total_bal_eur: Decimal,
+    total_bal_eur: Decimal | None,
 ) -> tuple[str, Decimal, Decimal] | None:
-    if total_bal_eur <= ZERO:
+    if total_bal_eur is None or total_bal_eur <= ZERO:
         return None
     top: tuple[str, Decimal, Decimal] | None = None
     for aid, (bal_eur, _bal_dkk) in latest_acct_balance.items():
         conc_meta = account_meta.get(aid)
-        if conc_meta is None:
+        if conc_meta is None or bal_eur is None:
             continue
         kind = reporting_kind(str(conc_meta.get("kind") or ""))
         if _asset_class_for_kind(kind) == "real_estate":
@@ -292,54 +354,93 @@ def _find_top_account_concentration(
     return top
 
 
+def _aggregate_year_end_classes(
+    *,
+    year_end_balances: Sequence[Mapping[str, object]],
+    account_meta: Mapping[str, Mapping[str, object]],
+) -> tuple[
+    dict[str, tuple[Decimal | None, Decimal | None]],
+    list[WrappedAssetClassSlice],
+    Decimal | None,
+    Decimal | None,
+    Decimal | None,
+]:
+    by_class_eur: dict[str, Decimal] = defaultdict(lambda: ZERO)
+    by_class_dkk: dict[str, Decimal] = defaultdict(lambda: ZERO)
+    latest_acct_balance: dict[str, tuple[Decimal | None, Decimal | None]] = {}
+    eur_complete = bool(year_end_balances)
+    dkk_complete = bool(year_end_balances)
+
+    for row in year_end_balances:
+        aid = str(row.get("account_id") or "")
+        bal_eur = _opt_dec(row.get("balance_eur"))
+        bal_dkk = _opt_dec(row.get("balance_dkk"))
+        latest_acct_balance[aid] = (bal_eur, bal_dkk)
+        meta = account_meta.get(aid, {})
+        cls = _asset_class_for_kind(reporting_kind(str(meta.get("kind") or "")))
+        if bal_eur is None:
+            eur_complete = False
+        else:
+            by_class_eur[cls] += bal_eur
+        if bal_dkk is None:
+            dkk_complete = False
+        else:
+            by_class_dkk[cls] += bal_dkk
+
+    total_bal_eur = sum(by_class_eur.values(), ZERO) if eur_complete else None
+    asset_classes: list[WrappedAssetClassSlice] = []
+    if eur_complete and total_bal_eur is not None:
+        for cls, bal_eur in sorted(by_class_eur.items(), key=lambda kv: kv[1], reverse=True):
+            dkk_val = by_class_dkk[cls] if dkk_complete else None
+            if bal_eur == ZERO and (dkk_val is None or dkk_val == ZERO):
+                continue
+            asset_classes.append(
+                WrappedAssetClassSlice(
+                    asset_class=cls,
+                    balance=_pair(bal_eur, dkk_val),
+                    share_pct=_pct(bal_eur, total_bal_eur) or ZERO,
+                )
+            )
+
+    cash_eur = by_class_eur["cash"] if eur_complete else None
+    cash_dkk = by_class_dkk["cash"] if dkk_complete else None
+    return latest_acct_balance, asset_classes, total_bal_eur, cash_eur, cash_dkk
+
+
 def _build_wealth_engine(
     *,
     household_returns_rows: Sequence[Mapping[str, object]],
     account_returns_rows: Sequence[Mapping[str, object]],
     accounts: Sequence[Mapping[str, object]],
     year_end_balances: Sequence[Mapping[str, object]],
-    avg_monthly_spending_eur: Decimal,
+    avg_monthly_spending_eur: Decimal | None,
 ) -> tuple[
     WrappedWealthEngine,
-    Decimal,
-    Decimal,
+    Decimal | None,
+    Decimal | None,
     tuple[str, Decimal, Decimal] | None,
 ]:
-    """Return wealth engine summary, cash EUR/DKK, and top non-real-estate account share."""
-    flow_eur, flow_dkk, gain_eur, gain_dkk = _sum_household_flows_and_gains(household_returns_rows)
+    """Return wealth engine summary, complete cash EUR/DKK, and top account share."""
+    flow_eur, gain_eur = _sum_currency_flows_and_gains(household_returns_rows, "eur")
+    flow_dkk, gain_dkk = _sum_currency_flows_and_gains(household_returns_rows, "dkk")
     market_months = (
         _q1(gain_eur / avg_monthly_spending_eur)
-        if avg_monthly_spending_eur > ZERO and gain_eur > ZERO
+        if avg_monthly_spending_eur is not None
+        and avg_monthly_spending_eur > ZERO
+        and gain_eur is not None
+        and gain_eur > ZERO
         else None
     )
 
     account_meta: dict[str, Mapping[str, object]] = {
         str(a["id"]): a for a in accounts if a.get("id") is not None
     }
-    by_class_eur: dict[str, Decimal] = defaultdict(lambda: ZERO)
-    by_class_dkk: dict[str, Decimal] = defaultdict(lambda: ZERO)
-    latest_acct_balance: dict[str, tuple[Decimal, Decimal]] = {}
-    for row in year_end_balances:
-        aid = str(row.get("account_id") or "")
-        bal_eur = _dec(row.get("balance_eur"))
-        bal_dkk = _dec(row.get("balance_dkk"))
-        latest_acct_balance[aid] = (bal_eur, bal_dkk)
-        meta = account_meta.get(aid, {})
-        cls = _asset_class_for_kind(reporting_kind(str(meta.get("kind") or "")))
-        by_class_eur[cls] += bal_eur
-        by_class_dkk[cls] += bal_dkk
-
-    total_bal_eur = sum(by_class_eur.values(), ZERO)
-    asset_classes = [
-        WrappedAssetClassSlice(
-            asset_class=cls,
-            balance=_pair(bal_eur, by_class_dkk[cls]),
-            share_pct=_pct(bal_eur, total_bal_eur) or ZERO,
+    latest_acct_balance, asset_classes, total_bal_eur, cash_eur, cash_dkk = (
+        _aggregate_year_end_classes(
+            year_end_balances=year_end_balances,
+            account_meta=account_meta,
         )
-        for cls, bal_eur in sorted(by_class_eur.items(), key=lambda kv: kv[1], reverse=True)
-        if bal_eur != ZERO or by_class_dkk[cls] != ZERO
-    ]
-
+    )
     best_account = _find_best_account(
         account_returns_rows=account_returns_rows,
         account_meta=account_meta,
@@ -360,14 +461,21 @@ def _build_wealth_engine(
         best_account=best_account,
         asset_classes=asset_classes,
     )
-    return engine, by_class_eur["cash"], by_class_dkk["cash"], top_acct_conc
+    return engine, cash_eur, cash_dkk, top_acct_conc
 
 
 def _expense_counterparty_label(tx: BankTransaction) -> str:
+    """Resolve merchant label using reconciled single-merchant PayPal details only."""
     if tx.payment_details:
-        for link in tx.payment_details:
-            if link.detail.merchant_name and link.detail.merchant_name.strip():
-                return link.detail.merchant_name.strip()
+        status = reconciliation_status(tx.amount_native, tx.payment_details)
+        if status is ReconciliationStatus.RECONCILED:
+            matched_merchants = {
+                link.detail.merchant_name.strip()
+                for link in tx.payment_details
+                if link.detail.merchant_name and link.detail.merchant_name.strip()
+            }
+            if len(matched_merchants) == 1:
+                return next(iter(matched_merchants))
     if tx.counterparty and tx.counterparty.strip():
         return tx.counterparty.strip()
     if tx.description and tx.description.strip():
@@ -375,56 +483,149 @@ def _expense_counterparty_label(tx: BankTransaction) -> str:
     return "Unknown"
 
 
+def _accumulate_month_amount(
+    totals: dict[int, Decimal],
+    complete: dict[int, bool],
+    month: int,
+    amount: Decimal | None,
+    *,
+    delta_sign: int = 1,
+    use_abs: bool = False,
+) -> None:
+    if amount is None:
+        complete[month] = False
+        return
+    value = abs(amount) if use_abs else amount
+    totals[month] += value if delta_sign >= 0 else -value
+
+
+def _apply_allocation_to_month(
+    *,
+    treatment: AllocationTreatment,
+    amount_native: Decimal,
+    amount_eur: Decimal | None,
+    amount_dkk: Decimal | None,
+    month: int,
+    spend_eur: dict[int, Decimal],
+    spend_dkk: dict[int, Decimal],
+    inc_eur: dict[int, Decimal],
+    inc_dkk: dict[int, Decimal],
+    spend_eur_ok: dict[int, bool],
+    spend_dkk_ok: dict[int, bool],
+    inc_eur_ok: dict[int, bool],
+    inc_dkk_ok: dict[int, bool],
+) -> None:
+    is_income = treatment == AllocationTreatment.INCOME or (
+        treatment == AllocationTreatment.UNCLASSIFIED and amount_native > ZERO
+    )
+    is_expense = treatment == AllocationTreatment.EXPENSE or (
+        treatment == AllocationTreatment.UNCLASSIFIED and amount_native < ZERO
+    )
+    if is_income:
+        _accumulate_month_amount(inc_eur, inc_eur_ok, month, amount_eur)
+        _accumulate_month_amount(inc_dkk, inc_dkk_ok, month, amount_dkk)
+    elif is_expense:
+        _accumulate_month_amount(spend_eur, spend_eur_ok, month, amount_eur, use_abs=True)
+        _accumulate_month_amount(spend_dkk, spend_dkk_ok, month, amount_dkk, use_abs=True)
+    elif treatment == AllocationTreatment.REFUND:
+        _accumulate_month_amount(
+            spend_eur, spend_eur_ok, month, amount_eur, delta_sign=-1, use_abs=True
+        )
+        _accumulate_month_amount(
+            spend_dkk, spend_dkk_ok, month, amount_dkk, delta_sign=-1, use_abs=True
+        )
+
+
 def _collect_monthly_and_coverage(
     year_txns: Sequence[BankTransaction],
-) -> tuple[list[WrappedMonthlySpend], Decimal]:
-    monthly_spend_eur: dict[int, Decimal] = defaultdict(lambda: ZERO)
-    monthly_spend_dkk: dict[int, Decimal] = defaultdict(lambda: ZERO)
-    monthly_inc_eur: dict[int, Decimal] = defaultdict(lambda: ZERO)
-    monthly_inc_dkk: dict[int, Decimal] = defaultdict(lambda: ZERO)
+) -> tuple[list[WrappedMonthlySpend], Decimal | None]:
+    spend_eur: dict[int, Decimal] = defaultdict(lambda: ZERO)
+    spend_dkk: dict[int, Decimal] = defaultdict(lambda: ZERO)
+    inc_eur: dict[int, Decimal] = defaultdict(lambda: ZERO)
+    inc_dkk: dict[int, Decimal] = defaultdict(lambda: ZERO)
+    spend_eur_ok: dict[int, bool] = defaultdict(lambda: True)
+    spend_dkk_ok: dict[int, bool] = defaultdict(lambda: True)
+    inc_eur_ok: dict[int, bool] = defaultdict(lambda: True)
+    inc_dkk_ok: dict[int, bool] = defaultdict(lambda: True)
     classified_abs_eur = ZERO
     total_non_transfer_abs_eur = ZERO
+    coverage_fx_complete = True
 
     for tx in year_txns:
         if not any(a.treatment == AllocationTreatment.TRANSFER for a in tx.allocations):
-            tx_abs_eur = sum(
-                (abs(a.amount_eur) for a in tx.allocations if a.amount_eur is not None),
-                ZERO,
-            )
-            total_non_transfer_abs_eur += tx_abs_eur
-            if tx.allocations and not any(
-                a.treatment == AllocationTreatment.UNCLASSIFIED for a in tx.allocations
-            ):
-                classified_abs_eur += tx_abs_eur
+            if any(a.amount_eur is None for a in tx.allocations):
+                coverage_fx_complete = False
+            else:
+                tx_abs_eur = sum((abs(a.amount_eur) for a in tx.allocations if a.amount_eur), ZERO)
+                total_non_transfer_abs_eur += tx_abs_eur
+                if tx.allocations and not any(
+                    a.treatment == AllocationTreatment.UNCLASSIFIED for a in tx.allocations
+                ):
+                    classified_abs_eur += tx_abs_eur
 
         m_num = tx.value_date.month
         for alloc in tx.allocations:
-            a_eur = alloc.amount_eur if alloc.amount_eur is not None else ZERO
-            a_dkk = alloc.amount_dkk if alloc.amount_dkk is not None else ZERO
-            if alloc.treatment == AllocationTreatment.INCOME:
-                monthly_inc_eur[m_num] += a_eur
-                monthly_inc_dkk[m_num] += a_dkk
-            elif alloc.treatment == AllocationTreatment.EXPENSE:
-                monthly_spend_eur[m_num] += abs(a_eur)
-                monthly_spend_dkk[m_num] += abs(a_dkk)
-            elif alloc.treatment == AllocationTreatment.REFUND:
-                monthly_spend_eur[m_num] -= abs(a_eur)
-                monthly_spend_dkk[m_num] -= abs(a_dkk)
+            _apply_allocation_to_month(
+                treatment=alloc.treatment,
+                amount_native=alloc.amount_native,
+                amount_eur=alloc.amount_eur,
+                amount_dkk=alloc.amount_dkk,
+                month=m_num,
+                spend_eur=spend_eur,
+                spend_dkk=spend_dkk,
+                inc_eur=inc_eur,
+                inc_dkk=inc_dkk,
+                spend_eur_ok=spend_eur_ok,
+                spend_dkk_ok=spend_dkk_ok,
+                inc_eur_ok=inc_eur_ok,
+                inc_dkk_ok=inc_dkk_ok,
+            )
 
     monthly_list = [
         WrappedMonthlySpend(
             month=m_num,
-            spending=_pair(monthly_spend_eur[m_num], monthly_spend_dkk[m_num]),
-            income=_pair(monthly_inc_eur[m_num], monthly_inc_dkk[m_num]),
+            spending=_pair(
+                spend_eur[m_num] if spend_eur_ok[m_num] else None,
+                spend_dkk[m_num] if spend_dkk_ok[m_num] else None,
+            ),
+            income=_pair(
+                inc_eur[m_num] if inc_eur_ok[m_num] else None,
+                inc_dkk[m_num] if inc_dkk_ok[m_num] else None,
+            ),
         )
         for m_num in range(1, 13)
     ]
+    if not coverage_fx_complete:
+        return monthly_list, None
     classified_pct = (
         _pct(classified_abs_eur, total_non_transfer_abs_eur)
         if total_non_transfer_abs_eur > ZERO
         else HUNDRED
     )
-    return monthly_list, classified_pct if classified_pct is not None else HUNDRED
+    return monthly_list, classified_pct
+
+
+def _tx_expense_and_refund_totals(
+    tx: BankTransaction,
+) -> tuple[Decimal, Decimal, Decimal, Decimal, bool]:
+    expense_eur = ZERO
+    expense_dkk = ZERO
+    refund_eur = ZERO
+    refund_dkk = ZERO
+    fx_complete = True
+    for alloc in tx.allocations:
+        if alloc.treatment not in {AllocationTreatment.EXPENSE, AllocationTreatment.REFUND}:
+            continue
+        if alloc.amount_eur is None or alloc.amount_dkk is None:
+            fx_complete = False
+            continue
+        if alloc.treatment == AllocationTreatment.EXPENSE:
+            expense_eur += abs(alloc.amount_eur)
+            expense_dkk += abs(alloc.amount_dkk)
+        else:
+            refund_eur += abs(alloc.amount_eur)
+            refund_dkk += abs(alloc.amount_dkk)
+    return expense_eur, expense_dkk, refund_eur, refund_dkk, fx_complete
 
 
 def _collect_spending_habits(
@@ -441,31 +642,23 @@ def _collect_spending_habits(
     merchant_eur: dict[str, Decimal] = defaultdict(lambda: ZERO)
     merchant_dkk: dict[str, Decimal] = defaultdict(lambda: ZERO)
     merchant_cnt: dict[str, int] = defaultdict(int)
-    day_eur: dict[date, Decimal] = defaultdict(lambda: ZERO)
-    day_dkk: dict[date, Decimal] = defaultdict(lambda: ZERO)
-    day_cnt: dict[date, int] = defaultdict(int)
+    day_net_eur: dict[date, Decimal] = defaultdict(lambda: ZERO)
+    day_net_dkk: dict[date, Decimal] = defaultdict(lambda: ZERO)
+    day_purchase_cnt: dict[date, int] = defaultdict(int)
     day_top_tx: dict[date, tuple[Decimal, str]] = {}
     weekday_cnt: dict[int, int] = defaultdict(int)
     eur_native_spend = ZERO
     dkk_native_spend_eur = ZERO
+    fx_complete_expenses = True
 
     for tx in year_txns:
-        expense_eur = sum(
-            (
-                abs(a.amount_eur)
-                for a in tx.allocations
-                if a.treatment == AllocationTreatment.EXPENSE and a.amount_eur is not None
-            ),
-            ZERO,
+        expense_eur, expense_dkk, refund_eur, refund_dkk, tx_fx_ok = _tx_expense_and_refund_totals(
+            tx
         )
-        expense_dkk = sum(
-            (
-                abs(a.amount_dkk)
-                for a in tx.allocations
-                if a.treatment == AllocationTreatment.EXPENSE and a.amount_dkk is not None
-            ),
-            ZERO,
-        )
+        fx_complete_expenses = fx_complete_expenses and tx_fx_ok
+        if refund_eur > ZERO or refund_dkk > ZERO:
+            day_net_eur[tx.value_date] -= refund_eur
+            day_net_dkk[tx.value_date] -= refund_dkk
         if expense_eur <= ZERO:
             continue
 
@@ -473,16 +666,17 @@ def _collect_spending_habits(
         merchant_eur[label] += expense_eur
         merchant_dkk[label] += expense_dkk
         merchant_cnt[label] += 1
-        day_eur[tx.value_date] += expense_eur
-        day_dkk[tx.value_date] += expense_dkk
-        day_cnt[tx.value_date] += 1
+        day_net_eur[tx.value_date] += expense_eur
+        day_net_dkk[tx.value_date] += expense_dkk
+        day_purchase_cnt[tx.value_date] += 1
         prev_top = day_top_tx.get(tx.value_date)
         if prev_top is None or expense_eur > prev_top[0]:
             day_top_tx[tx.value_date] = (expense_eur, label)
         weekday_cnt[tx.value_date.weekday()] += 1
-        if tx.currency.upper() == "EUR":
+        ccy = tx.currency.upper()
+        if ccy == "EUR":
             eur_native_spend += expense_eur
-        elif tx.currency.upper() == "DKK":
+        elif ccy == "DKK":
             dkk_native_spend_eur += expense_eur
 
     merchants = [
@@ -493,19 +687,24 @@ def _collect_spending_habits(
         )
         for lbl in merchant_eur
     ]
+    positive_days = [d for d, amt in day_net_eur.items() if amt > ZERO]
     biggest_day: WrappedBiggestDay | None = None
-    if day_eur:
-        peak_day = max(day_eur, key=lambda d: day_eur[d])
+    if positive_days:
+        peak_day = max(positive_days, key=lambda d: day_net_eur[d])
         biggest_day = WrappedBiggestDay(
             day=peak_day,
-            amount=_pair(day_eur[peak_day], day_dkk[peak_day]),
-            tx_count=day_cnt[peak_day],
+            amount=_pair(day_net_eur[peak_day], day_net_dkk[peak_day]),
+            tx_count=day_purchase_cnt[peak_day],
             top_label=day_top_tx[peak_day][1] if peak_day in day_top_tx else None,
         )
     busiest_wd = max(weekday_cnt, key=lambda w: weekday_cnt[w]) if weekday_cnt else None
-    eur_share = _pct(eur_native_spend, eur_native_spend + dkk_native_spend_eur)
+    eur_share = (
+        _pct(eur_native_spend, eur_native_spend + dkk_native_spend_eur)
+        if fx_complete_expenses
+        else None
+    )
     return (
-        sorted(merchants, key=lambda x: x.amount.eur, reverse=True)[:5],
+        sorted(merchants, key=lambda x: x.amount.eur or ZERO, reverse=True)[:5],
         max(merchants, key=lambda x: x.tx_count) if merchants else None,
         biggest_day,
         busiest_wd,
@@ -521,41 +720,42 @@ def _rank_categories_and_pkv(
     categories: Sequence[Category],
     since: date,
     until: date,
-    spend_eur: Decimal,
+    spend_eur: Decimal | None,
 ) -> tuple[
     list[WrappedCategoryRank],
-    dict[str, tuple[Decimal, Decimal, int]],
-    tuple[Decimal, Decimal],
+    dict[str, tuple[Decimal | None, Decimal | None, int]],
+    tuple[Decimal | None, Decimal | None],
 ]:
     rollups = category_rollups(year_txns, categories=categories, since=since, until=until)
-    root_by_name: dict[str, tuple[Decimal, Decimal, int]] = {}
+    root_by_name: dict[str, tuple[Decimal | None, Decimal | None, int]] = {}
     ranked: list[WrappedCategoryRank] = []
-    pkv_net_eur = ZERO
-    pkv_net_dkk = ZERO
+    pkv_net_eur: Decimal | None = ZERO
+    pkv_net_dkk: Decimal | None = ZERO
+
     for cat in categories:
         rollup = rollups.get(cat.category_id)
         if rollup is None:
             continue
-        amt_eur = rollup.totals.net_expenses.eur.known_subtotal
-        amt_dkk = rollup.totals.net_expenses.dkk.known_subtotal
+        amt_eur = rollup.totals.net_expenses.eur.amount
+        amt_dkk = rollup.totals.net_expenses.dkk.amount
         if "pkv" in cat.name.casefold() or "beihilfe" in cat.name.casefold():
-            pkv_net_eur += amt_eur
-            pkv_net_dkk += amt_dkk
+            pkv_net_eur = None if pkv_net_eur is None or amt_eur is None else pkv_net_eur + amt_eur
+            pkv_net_dkk = None if pkv_net_dkk is None or amt_dkk is None else pkv_net_dkk + amt_dkk
         if cat.kind != "expense" or cat.parent_id is not None:
             continue
         root_by_name[cat.name.casefold()] = (amt_eur, amt_dkk, rollup.transaction_count)
-        if amt_eur > ZERO:
+        if amt_eur is not None and amt_eur > ZERO:
             ranked.append(
                 WrappedCategoryRank(
                     category_id=cat.category_id,
                     name=cat.name,
                     parent_name=None,
                     amount=_pair(amt_eur, amt_dkk),
-                    share_pct=_pct(amt_eur, spend_eur) or ZERO,
+                    share_pct=_pct(amt_eur, spend_eur),
                     tx_count=rollup.transaction_count,
                 )
             )
-    ranked.sort(key=lambda c: c.amount.eur, reverse=True)
+    ranked.sort(key=lambda c: c.amount.eur or ZERO, reverse=True)
     return ranked, root_by_name, (pkv_net_eur, pkv_net_dkk)
 
 
@@ -567,9 +767,9 @@ def _build_cashflow_and_dna(
 ) -> tuple[
     WrappedCashflow,
     WrappedSpendingDna,
-    Decimal,
-    dict[str, tuple[Decimal, Decimal, int]],
-    tuple[Decimal, Decimal],
+    Decimal | None,
+    dict[str, tuple[Decimal | None, Decimal | None, int]],
+    tuple[Decimal | None, Decimal | None],
 ]:
     """Compute cashflow, spending DNA, classified %, root category map, and PKV net gap."""
     since = date(year, 1, 1)
@@ -582,12 +782,12 @@ def _build_cashflow_and_dna(
         until=until,
     )
 
-    income_eur = report.totals.income.eur.known_subtotal
-    income_dkk = report.totals.income.dkk.known_subtotal
-    spend_eur = report.totals.net_expenses.eur.known_subtotal
-    spend_dkk = report.totals.net_expenses.dkk.known_subtotal
-    surplus_eur = report.totals.surplus.eur.known_subtotal
-    surplus_dkk = report.totals.surplus.dkk.known_subtotal
+    income_eur = report.totals.income.eur.amount
+    income_dkk = report.totals.income.dkk.amount
+    spend_eur = report.totals.net_expenses.eur.amount
+    spend_dkk = report.totals.net_expenses.dkk.amount
+    surplus_eur = report.totals.surplus.eur.amount
+    surplus_dkk = report.totals.surplus.dkk.amount
 
     monthly_list, classified_pct = _collect_monthly_and_coverage(year_txns)
     (
@@ -600,19 +800,28 @@ def _build_cashflow_and_dna(
         dkk_share,
     ) = _collect_spending_habits(year_txns)
 
-    active_months = [m for m in monthly_list if m.spending.eur > ZERO]
-    denom_months = Decimal(len(active_months)) if active_months else Decimal(12)
+    complete_positive_months = [
+        m for m in monthly_list if m.spending.eur is not None and m.spending.eur > ZERO
+    ]
+    savings_rate_pct = (
+        _q1((surplus_eur / income_eur) * HUNDRED)
+        if surplus_eur is not None and income_eur is not None and income_eur > ZERO
+        else None
+    )
     cashflow = WrappedCashflow(
         total_income=_pair(income_eur, income_dkk),
         net_spending=_pair(spend_eur, spend_dkk),
         surplus=_pair(surplus_eur, surplus_dkk),
-        savings_rate_pct=_q1((surplus_eur / income_eur) * HUNDRED) if income_eur > ZERO else None,
-        avg_monthly_spending=_pair(spend_eur / denom_months, spend_dkk / denom_months),
-        peak_spending_month=max(active_months, key=lambda m: m.spending.eur)
-        if active_months
+        savings_rate_pct=savings_rate_pct,
+        avg_monthly_spending=_pair(
+            spend_eur / MONTHS_PER_YEAR if spend_eur is not None else None,
+            spend_dkk / MONTHS_PER_YEAR if spend_dkk is not None else None,
+        ),
+        peak_spending_month=max(complete_positive_months, key=lambda m: m.spending.eur or ZERO)
+        if complete_positive_months
         else None,
-        leanest_spending_month=min(active_months, key=lambda m: m.spending.eur)
-        if active_months
+        leanest_spending_month=min(complete_positive_months, key=lambda m: m.spending.eur or ZERO)
+        if complete_positive_months
         else None,
         monthly=monthly_list,
     )
@@ -645,7 +854,7 @@ def _build_achievements(
     headline: WrappedHeadline,
     wealth_engine: WrappedWealthEngine,
     cashflow: WrappedCashflow,
-    classified_volume_pct: Decimal,
+    classified_volume_pct: Decimal | None,
     housing_share_pct: Decimal | None,
 ) -> list[WrappedAchievement]:
     wins: list[WrappedAchievement] = []
@@ -660,7 +869,9 @@ def _build_achievements(
         )
 
     if (
-        wealth_engine.market_gain.eur > ZERO
+        wealth_engine.market_gain.eur is not None
+        and wealth_engine.net_contributions.eur is not None
+        and wealth_engine.market_gain.eur > ZERO
         and wealth_engine.market_gain.eur > wealth_engine.net_contributions.eur
     ):
         wins.append(
@@ -672,17 +883,18 @@ def _build_achievements(
             )
         )
 
-    start_step = int(headline.start_net_worth.eur // Decimal("100000"))
-    end_step = int(headline.end_net_worth.eur // Decimal("100000"))
-    if end_step > start_step and end_step >= 1:
-        wins.append(
-            WrappedAchievement(
-                code="net_worth_milestone",
-                value=Decimal(end_step * 100_000),
-                unit="eur",
-                secondary_value=headline.net_worth_delta.eur,
+    if headline.start_net_worth.eur is not None and headline.end_net_worth.eur is not None:
+        start_step = int(headline.start_net_worth.eur // Decimal("100000"))
+        end_step = int(headline.end_net_worth.eur // Decimal("100000"))
+        if end_step > start_step and end_step >= 1:
+            wins.append(
+                WrappedAchievement(
+                    code="net_worth_milestone",
+                    value=Decimal(end_step * 100_000),
+                    unit="eur",
+                    secondary_value=headline.net_worth_delta.eur,
+                )
             )
-        )
 
     if wealth_engine.twr_eur_pct is not None and wealth_engine.twr_eur_pct >= Decimal("10"):
         wins.append(
@@ -702,7 +914,7 @@ def _build_achievements(
             )
         )
 
-    if classified_volume_pct >= Decimal("95"):
+    if classified_volume_pct is not None and classified_volume_pct >= Decimal("95"):
         wins.append(
             WrappedAchievement(
                 code="high_classification_hygiene",
@@ -723,15 +935,16 @@ def _build_dk_benchmarks(
 ) -> list[WrappedDkBenchmark]:
     benchmarks: list[WrappedDkBenchmark] = []
 
-    if headline.end_net_worth.dkk > ZERO:
+    if headline.end_net_worth.dkk is not None and headline.end_net_worth.dkk > ZERO:
+        end_dkk = headline.end_net_worth.dkk
         benchmarks.append(
             WrappedDkBenchmark(
                 id="dk_net_worth_vs_median",
-                household_value=headline.end_net_worth.dkk,
+                household_value=end_dkk,
                 benchmark_value=DK_COUPLE_MEDIAN_NET_WORTH_DKK,
                 unit="dkk",
-                ratio=_q2(headline.end_net_worth.dkk / DK_COUPLE_MEDIAN_NET_WORTH_DKK),
-                delta=_q2(headline.end_net_worth.dkk - DK_COUPLE_MEDIAN_NET_WORTH_DKK),
+                ratio=_q2(end_dkk / DK_COUPLE_MEDIAN_NET_WORTH_DKK),
+                delta=_q2(end_dkk - DK_COUPLE_MEDIAN_NET_WORTH_DKK),
                 direction="higher_is_better",
                 source_table="Danmarks Statistik FORMUE11 (2x adult median)",
                 reference_year=2025,
@@ -740,11 +953,11 @@ def _build_dk_benchmarks(
         benchmarks.append(
             WrappedDkBenchmark(
                 id="dk_net_worth_vs_mean",
-                household_value=headline.end_net_worth.dkk,
+                household_value=end_dkk,
                 benchmark_value=DK_COUPLE_MEAN_NET_WORTH_DKK,
                 unit="dkk",
-                ratio=_q2(headline.end_net_worth.dkk / DK_COUPLE_MEAN_NET_WORTH_DKK),
-                delta=_q2(headline.end_net_worth.dkk - DK_COUPLE_MEAN_NET_WORTH_DKK),
+                ratio=_q2(end_dkk / DK_COUPLE_MEAN_NET_WORTH_DKK),
+                delta=_q2(end_dkk - DK_COUPLE_MEAN_NET_WORTH_DKK),
                 direction="higher_is_better",
                 source_table="Danmarks Statistik FORMUE11 (2x adult mean)",
                 reference_year=2025,
@@ -766,15 +979,16 @@ def _build_dk_benchmarks(
             )
         )
 
-    if cashflow.net_spending.dkk > ZERO:
+    if cashflow.net_spending.dkk is not None and cashflow.net_spending.dkk > ZERO:
+        spend_dkk = cashflow.net_spending.dkk
         benchmarks.append(
             WrappedDkBenchmark(
                 id="dk_annual_spending",
-                household_value=cashflow.net_spending.dkk,
+                household_value=spend_dkk,
                 benchmark_value=DK_ANNUAL_HOUSEHOLD_SPENDING_DKK,
                 unit="dkk",
-                ratio=_q2(cashflow.net_spending.dkk / DK_ANNUAL_HOUSEHOLD_SPENDING_DKK),
-                delta=_q2(cashflow.net_spending.dkk - DK_ANNUAL_HOUSEHOLD_SPENDING_DKK),
+                ratio=_q2(spend_dkk / DK_ANNUAL_HOUSEHOLD_SPENDING_DKK),
+                delta=_q2(spend_dkk - DK_ANNUAL_HOUSEHOLD_SPENDING_DKK),
                 direction="informational",
                 source_table="Danmarks Statistik FU02",
                 reference_year=2024,
@@ -818,12 +1032,12 @@ def _build_watchouts(
     *,
     headline: WrappedHeadline,
     cashflow: WrappedCashflow,
-    cash_eur: Decimal,
-    cash_dkk: Decimal,
-    root_by_name: Mapping[str, tuple[Decimal, Decimal, int]],
-    pkv_net: tuple[Decimal, Decimal],
+    cash_eur: Decimal | None,
+    cash_dkk: Decimal | None,
+    root_by_name: Mapping[str, tuple[Decimal | None, Decimal | None, int]],
+    pkv_net: tuple[Decimal | None, Decimal | None],
     fee_rows: Sequence[Mapping[str, object]],
-    classified_volume_pct: Decimal,
+    classified_volume_pct: Decimal | None,
     top_acct_conc: tuple[str, Decimal, Decimal] | None,
 ) -> list[WrappedWatchout]:
     watchouts: list[WrappedWatchout] = []
@@ -832,40 +1046,46 @@ def _build_watchouts(
     end_nw_eur = headline.end_net_worth.eur
 
     # 1. Cash drag
-    cash_share = _pct(cash_eur, end_nw_eur)
-    cash_months = _q1(cash_eur / avg_month_eur) if avg_month_eur > ZERO else None
-    if (cash_months is not None and cash_months >= Decimal("8")) or (
-        cash_share is not None and cash_share >= Decimal("12")
-    ):
-        watchouts.append(
-            WrappedWatchout(
-                code="cash_drag",
-                severity="high" if (cash_months or ZERO) >= Decimal("10") else "medium",
-                amount=_pair(cash_eur, cash_dkk),
-                share_pct=cash_share,
-                months=cash_months,
-            )
+    if cash_eur is not None:
+        cash_share = _pct(cash_eur, end_nw_eur)
+        cash_months = (
+            _q1(cash_eur / avg_month_eur)
+            if avg_month_eur is not None and avg_month_eur > ZERO
+            else None
         )
+        if (cash_months is not None and cash_months >= Decimal("8")) or (
+            cash_share is not None and cash_share >= Decimal("12")
+        ):
+            watchouts.append(
+                WrappedWatchout(
+                    code="cash_drag",
+                    severity="high" if (cash_months or ZERO) >= Decimal("10") else "medium",
+                    amount=_pair(cash_eur, cash_dkk),
+                    share_pct=cash_share,
+                    months=cash_months,
+                )
+            )
 
     # 2. Food & dining combined spike
     groc_eur, groc_dkk, groc_cnt = root_by_name.get("groceries", (ZERO, ZERO, 0))
     din_eur, din_dkk, din_cnt = root_by_name.get("dining", (ZERO, ZERO, 0))
-    food_eur = groc_eur + din_eur
-    food_dkk = groc_dkk + din_dkk
-    food_share = _pct(food_eur, spend_eur)
-    if food_share is not None and food_share >= Decimal("22"):
-        watchouts.append(
-            WrappedWatchout(
-                code="food_dining_spike",
-                severity="high" if food_share >= Decimal("26") else "medium",
-                amount=_pair(food_eur, food_dkk),
-                share_pct=food_share,
-                count=groc_cnt + din_cnt,
+    if groc_eur is not None and din_eur is not None:
+        food_eur = groc_eur + din_eur
+        food_dkk = groc_dkk + din_dkk if groc_dkk is not None and din_dkk is not None else None
+        food_share = _pct(food_eur, spend_eur)
+        if food_share is not None and food_share >= Decimal("22"):
+            watchouts.append(
+                WrappedWatchout(
+                    code="food_dining_spike",
+                    severity="high" if food_share >= Decimal("26") else "medium",
+                    amount=_pair(food_eur, food_dkk),
+                    share_pct=food_share,
+                    count=groc_cnt + din_cnt,
+                )
             )
-        )
 
     # 3. PKV / Beihilfe net reimbursement gap
-    if pkv_net[0] >= Decimal("3000"):
+    if pkv_net[0] is not None and pkv_net[0] >= Decimal("3000"):
         watchouts.append(
             WrappedWatchout(
                 code="pkv_reimbursement_gap",
@@ -876,7 +1096,9 @@ def _build_watchouts(
 
     # 4. Subscription creep
     sub_eur, sub_dkk, sub_cnt = root_by_name.get("subscriptions", (ZERO, ZERO, 0))
-    if sub_eur >= Decimal("3000") or sub_cnt >= _SUBSCRIPTION_COUNT_THRESHOLD:
+    if (
+        sub_eur is not None and sub_eur >= Decimal("3000")
+    ) or sub_cnt >= _SUBSCRIPTION_COUNT_THRESHOLD:
         watchouts.append(
             WrappedWatchout(
                 code="subscription_creep",
@@ -914,15 +1136,16 @@ def _build_watchouts(
         )
 
     # 7. Unclassified residual
-    unclassified_pct = _q1(HUNDRED - classified_volume_pct)
-    if unclassified_pct >= Decimal("3"):
-        watchouts.append(
-            WrappedWatchout(
-                code="unclassified_residual",
-                severity="medium" if unclassified_pct >= Decimal("10") else "info",
-                share_pct=unclassified_pct,
+    if classified_volume_pct is not None:
+        unclassified_pct = _q1(HUNDRED - classified_volume_pct)
+        if unclassified_pct >= Decimal("3"):
+            watchouts.append(
+                WrappedWatchout(
+                    code="unclassified_residual",
+                    severity="medium" if unclassified_pct >= Decimal("10") else "info",
+                    share_pct=unclassified_pct,
+                )
             )
-        )
 
     # 8. Single non-real-estate account concentration
     if top_acct_conc is not None and top_acct_conc[2] >= Decimal("35"):
@@ -962,7 +1185,7 @@ def build_wrapped_response(
     fee_rows: Iterable[Mapping[str, object]],
 ) -> WrappedAnnualResponse:
     """Assemble the complete, deterministic annual Wrapped response."""
-    headline = _build_headline(net_worth_rows)
+    headline, coverage_days = _build_headline(net_worth_rows, year=year)
     cashflow, dna, classified_pct, root_by_name, pkv_net = _build_cashflow_and_dna(
         year=year,
         transactions=transactions,
@@ -1015,7 +1238,7 @@ def build_wrapped_response(
         year=year,
         available_years=sorted(set(available_years), reverse=True),
         as_of=headline.end_date,
-        coverage_days=len(net_worth_rows),
+        coverage_days=coverage_days,
         transaction_count=year_tx_count,
         classified_volume_pct=classified_pct,
         headline=headline,

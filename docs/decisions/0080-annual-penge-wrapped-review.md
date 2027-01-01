@@ -101,8 +101,9 @@ would duplicate server aggregation logic and slow down mobile PWA loads.
 
 ## Links
 
-- [src/penge/api/wrapped_models.py](../../src/penge/api/wrapped_models.py)
-- [src/penge/api/wrapped.py](../../src/penge/api/wrapped.py)
-- [apps/web/src/pages/Wrapped.tsx](../../apps/web/src/pages/Wrapped.tsx)
-- [ADR-0050 — Household transaction corrections and reporting](0050-household-transaction-corrections.md)
+- `src/penge/api/wrapped_models.py`
+- `src/penge/api/wrapped.py`
+- `apps/web/src/pages/Wrapped.tsx`
+- `deploy/host/penge.nginx.conf`
+- [ADR-0050 — Audited household categorization](0050-audited-household-categorization.md)
 - [ADR-0077 — Returns onboarding, transfers, and sparse flow alignment](0077-returns-onboarding-transfers-and-sparse-flow-alignment.md)

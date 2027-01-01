@@ -42,8 +42,17 @@ function num(value: string | null | undefined): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-function pairNum(pair: WrappedMoneyPair, currency: Currency): number {
-  return num(currency === "DKK" ? pair.dkk : pair.eur);
+function optPairNum(pair: WrappedMoneyPair, currency: Currency): number | null {
+  const raw = currency === "DKK" ? pair.dkk : pair.eur;
+  if (raw === null) {
+    return null;
+  }
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function fmtOptMoney(value: number | null, currency: Currency, signed = false): string {
+  return value === null ? "—" : fmtMoney(value, currency, signed);
 }
 
 function localeTag(): string {
@@ -96,13 +105,16 @@ type SlideProps = {
 function HeroSlide({ data, currency }: SlideProps): React.JSX.Element {
   const { t } = useTranslation("wrapped");
   const secondary: Currency = currency === "EUR" ? "DKK" : "EUR";
-  const endVal = pairNum(data.headline.end_net_worth, currency);
-  const endSecondary = pairNum(data.headline.end_net_worth, secondary);
-  const deltaVal = pairNum(data.headline.net_worth_delta, currency);
-  const deltaPct = data.headline.net_worth_delta_pct;
-  const peakVal = pairNum(data.headline.peak_net_worth, currency);
+  const endVal = optPairNum(data.headline.end_net_worth, currency);
+  const endSecondary = optPairNum(data.headline.end_net_worth, secondary);
+  const deltaVal = optPairNum(data.headline.net_worth_delta, currency);
+  const deltaPct =
+    currency === "DKK"
+      ? data.headline.net_worth_delta_dkk_pct
+      : data.headline.net_worth_delta_eur_pct;
+  const peakVal = optPairNum(data.headline.peak_net_worth, currency);
 
-  const pts = data.headline.sparkline;
+  const pts = data.headline.sparkline.filter((p) => (currency === "DKK" ? p.dkk : p.eur) !== null);
   const values = pts.map((p) => num(currency === "DKK" ? p.dkk : p.eur));
   const minV = values.length > 0 ? Math.min(...values) : 0;
   const maxV = values.length > 0 ? Math.max(...values) : 1;
@@ -127,13 +139,17 @@ function HeroSlide({ data, currency }: SlideProps): React.JSX.Element {
         {t("slides.hero.title", { year: data.year })}
       </h2>
       <Box className="wrappedAnimPop" sx={{ animationDelay: "220ms" }}>
-        <CountUpNumber
-          target={endVal}
-          format={(v) => fmtMoney(v, currency)}
-          className="wrappedHeroNumber"
-        />
+        {endVal !== null ? (
+          <CountUpNumber
+            target={endVal}
+            format={(v) => fmtMoney(v, currency)}
+            className="wrappedHeroNumber"
+          />
+        ) : (
+          <span className="wrappedHeroNumber">—</span>
+        )}
         <Typography sx={{ opacity: 0.72, mt: 0.5, fontSize: "1.05rem" }}>
-          {fmtMoney(endSecondary, secondary)}
+          {fmtOptMoney(endSecondary, secondary)}
         </Typography>
       </Box>
 
@@ -145,19 +161,19 @@ function HeroSlide({ data, currency }: SlideProps): React.JSX.Element {
       >
         <Chip
           label={t("slides.hero.deltaLine", {
-            delta: fmtMoney(deltaVal, currency, true),
+            delta: fmtOptMoney(deltaVal, currency, true),
             pct: deltaPct !== null ? fmtPct(num(deltaPct), true) : "—",
             startDate: data.headline.start_date ? displayIsoDate(data.headline.start_date) : "—",
           })}
           sx={{
-            bgcolor: deltaVal >= 0 ? "rgba(94, 234, 212, 0.18)" : "rgba(255, 117, 137, 0.2)",
-            color: deltaVal >= 0 ? "#5eead4" : "#fda4af",
+            bgcolor: (deltaVal ?? 0) >= 0 ? "rgba(94, 234, 212, 0.18)" : "rgba(255, 117, 137, 0.2)",
+            color: (deltaVal ?? 0) >= 0 ? "#5eead4" : "#fda4af",
             fontWeight: 600,
             fontSize: "0.9rem",
             height: 34,
           }}
         />
-        {data.headline.peak_date ? (
+        {data.headline.peak_date && peakVal !== null ? (
           <Chip
             label={t("slides.hero.peakLine", {
               peak: fmtMoney(peakVal, currency),
@@ -202,7 +218,10 @@ function HeroSlide({ data, currency }: SlideProps): React.JSX.Element {
         {t("slides.hero.coverageLine", {
           days: data.coverage_days,
           txCount: data.transaction_count,
-          classifiedPct: fmtDecimal(num(data.classified_volume_pct), 1),
+          classifiedPct:
+            data.classified_volume_pct !== null
+              ? fmtDecimal(num(data.classified_volume_pct), 1)
+              : "—",
         })}
       </Typography>
     </Stack>
@@ -214,12 +233,12 @@ function HeroSlide({ data, currency }: SlideProps): React.JSX.Element {
 function WealthEngineSlide({ data, currency }: SlideProps): React.JSX.Element {
   const { t } = useTranslation("wrapped");
   const w = data.wealth_engine;
-  const contrib = pairNum(w.net_contributions, currency);
-  const gain = pairNum(w.market_gain, currency);
+  const contrib = optPairNum(w.net_contributions, currency);
+  const gain = optPairNum(w.market_gain, currency);
   const twr = currency === "DKK" ? w.twr_dkk_pct : w.twr_eur_pct;
-  const totalAbs = Math.max(Math.abs(contrib) + Math.abs(gain), 1);
-  const contribWidth = Math.round((Math.abs(contrib) / totalAbs) * 100);
-  const gainWidth = Math.round((Math.abs(gain) / totalAbs) * 100);
+  const totalAbs = Math.max(Math.abs(contrib ?? 0) + Math.abs(gain ?? 0), 1);
+  const contribWidth = contrib !== null ? Math.round((Math.abs(contrib) / totalAbs) * 100) : 0;
+  const gainWidth = gain !== null ? Math.round((Math.abs(gain) / totalAbs) * 100) : 0;
 
   return (
     <Stack spacing={2.25}>
@@ -240,7 +259,11 @@ function WealthEngineSlide({ data, currency }: SlideProps): React.JSX.Element {
           <Typography
             sx={{ fontSize: "1.9rem", fontWeight: 700, fontFamily: "var(--font-display)" }}
           >
-            <CountUpNumber target={contrib} format={(v) => fmtMoney(v, currency, true)} />
+            {contrib !== null ? (
+              <CountUpNumber target={contrib} format={(v) => fmtMoney(v, currency, true)} />
+            ) : (
+              "—"
+            )}
           </Typography>
           <Box sx={{ mt: 1, height: 8, borderRadius: 4, bgcolor: "rgba(255,255,255,0.12)" }}>
             <Box
@@ -265,10 +288,14 @@ function WealthEngineSlide({ data, currency }: SlideProps): React.JSX.Element {
               fontSize: "1.9rem",
               fontWeight: 700,
               fontFamily: "var(--font-display)",
-              color: gain >= 0 ? "#fbbf24" : "#fda4af",
+              color: (gain ?? 0) >= 0 ? "#fbbf24" : "#fda4af",
             }}
           >
-            <CountUpNumber target={gain} format={(v) => fmtMoney(v, currency, true)} />
+            {gain !== null ? (
+              <CountUpNumber target={gain} format={(v) => fmtMoney(v, currency, true)} />
+            ) : (
+              "—"
+            )}
           </Typography>
           <Box sx={{ mt: 1, height: 8, borderRadius: 4, bgcolor: "rgba(255,255,255,0.12)" }}>
             <Box
@@ -324,7 +351,7 @@ function WealthEngineSlide({ data, currency }: SlideProps): React.JSX.Element {
                 ),
                 true,
               ),
-              value: fmtMoney(pairNum(w.best_account.end_value, currency), currency),
+              value: fmtOptMoney(optPairNum(w.best_account.end_value, currency), currency),
             })}
           </Typography>
         </Box>
@@ -383,8 +410,12 @@ function CashflowSlide({ data, currency }: SlideProps): React.JSX.Element {
   const cf = data.cashflow;
   const months = t("months", { returnObjects: true }) as readonly string[];
   const savingsRate = cf.savings_rate_pct !== null ? num(cf.savings_rate_pct) : null;
+  const incomeVal = optPairNum(cf.total_income, currency);
+  const spendingVal = optPairNum(cf.net_spending, currency);
+  const surplusVal = optPairNum(cf.surplus, currency);
+  const avgMonthVal = optPairNum(cf.avg_monthly_spending, currency);
   const maxMonthSpend = Math.max(
-    ...cf.monthly.map((m) => Math.max(0, pairNum(m.spending, currency))),
+    ...cf.monthly.map((m) => Math.max(0, optPairNum(m.spending, currency) ?? 0)),
     1,
   );
 
@@ -411,10 +442,11 @@ function CashflowSlide({ data, currency }: SlideProps): React.JSX.Element {
             {t("slides.cashflow.income")}
           </Typography>
           <Typography sx={{ fontSize: "1.45rem", fontWeight: 700, color: "#6ee7b7" }}>
-            <CountUpNumber
-              target={pairNum(cf.total_income, currency)}
-              format={(v) => fmtMoney(v, currency)}
-            />
+            {incomeVal !== null ? (
+              <CountUpNumber target={incomeVal} format={(v) => fmtMoney(v, currency)} />
+            ) : (
+              "—"
+            )}
           </Typography>
         </Box>
         <Box className="wrappedCardGlass">
@@ -422,14 +454,15 @@ function CashflowSlide({ data, currency }: SlideProps): React.JSX.Element {
             {t("slides.cashflow.spending")}
           </Typography>
           <Typography sx={{ fontSize: "1.45rem", fontWeight: 700 }}>
-            <CountUpNumber
-              target={pairNum(cf.net_spending, currency)}
-              format={(v) => fmtMoney(v, currency)}
-            />
+            {spendingVal !== null ? (
+              <CountUpNumber target={spendingVal} format={(v) => fmtMoney(v, currency)} />
+            ) : (
+              "—"
+            )}
           </Typography>
           <Typography sx={{ opacity: 0.68, fontSize: "0.78rem" }}>
             {t("slides.cashflow.avgMonthly", {
-              amount: fmtMoney(pairNum(cf.avg_monthly_spending, currency), currency),
+              amount: fmtOptMoney(avgMonthVal, currency),
             })}
           </Typography>
         </Box>
@@ -438,10 +471,11 @@ function CashflowSlide({ data, currency }: SlideProps): React.JSX.Element {
             {t("slides.cashflow.surplus")}
           </Typography>
           <Typography sx={{ fontSize: "1.45rem", fontWeight: 700, color: "#93c5fd" }}>
-            <CountUpNumber
-              target={pairNum(cf.surplus, currency)}
-              format={(v) => fmtMoney(v, currency, true)}
-            />
+            {surplusVal !== null ? (
+              <CountUpNumber target={surplusVal} format={(v) => fmtMoney(v, currency, true)} />
+            ) : (
+              "—"
+            )}
           </Typography>
         </Box>
       </Box>
@@ -460,8 +494,9 @@ function CashflowSlide({ data, currency }: SlideProps): React.JSX.Element {
           }}
         >
           {cf.monthly.map((m, idx) => {
-            const val = Math.max(0, pairNum(m.spending, currency));
-            const hPct = Math.max(6, Math.round((val / maxMonthSpend) * 100));
+            const rawVal = optPairNum(m.spending, currency);
+            const val = Math.max(0, rawVal ?? 0);
+            const hPct = rawVal === null ? 6 : Math.max(6, Math.round((val / maxMonthSpend) * 100));
             const isPeak = cf.peak_spending_month?.month === m.month;
             const isLean = cf.leanest_spending_month?.month === m.month;
             return (
@@ -478,12 +513,13 @@ function CashflowSlide({ data, currency }: SlideProps): React.JSX.Element {
               >
                 <Box
                   className="wrappedColFill"
-                  title={`${months[m.month - 1] ?? m.month}: ${fmtMoney(val, currency)}`}
+                  title={`${months[m.month - 1] ?? m.month}: ${fmtOptMoney(rawVal, currency)}`}
                   sx={{
                     width: "100%",
                     height: `${hPct}%`,
                     borderRadius: "6px 6px 2px 2px",
                     bgcolor: isPeak ? "#fda4af" : isLean ? "#6ee7b7" : "rgba(147, 197, 253, 0.72)",
+                    opacity: rawVal === null ? 0.3 : 1,
                     animationDelay: `${360 + idx * 45}ms`,
                   }}
                 />
@@ -506,7 +542,7 @@ function CashflowSlide({ data, currency }: SlideProps): React.JSX.Element {
           <Chip
             label={t("slides.cashflow.peakMonth", {
               month: months[cf.peak_spending_month.month - 1] ?? cf.peak_spending_month.month,
-              amount: fmtMoney(pairNum(cf.peak_spending_month.spending, currency), currency),
+              amount: fmtOptMoney(optPairNum(cf.peak_spending_month.spending, currency), currency),
             })}
             sx={{ bgcolor: "rgba(253, 164, 175, 0.18)", color: "#fecdd3" }}
           />
@@ -515,7 +551,10 @@ function CashflowSlide({ data, currency }: SlideProps): React.JSX.Element {
           <Chip
             label={t("slides.cashflow.leanestMonth", {
               month: months[cf.leanest_spending_month.month - 1] ?? cf.leanest_spending_month.month,
-              amount: fmtMoney(pairNum(cf.leanest_spending_month.spending, currency), currency),
+              amount: fmtOptMoney(
+                optPairNum(cf.leanest_spending_month.spending, currency),
+                currency,
+              ),
             })}
             sx={{ bgcolor: "rgba(110, 231, 183, 0.18)", color: "#a7f3d0" }}
           />
@@ -559,7 +598,8 @@ function SpendingDnaSlide({ data, currency }: SlideProps): React.JSX.Element {
                   {idx + 1}. {cat.name}
                 </Typography>
                 <Typography sx={{ fontSize: "0.85rem", opacity: 0.9 }}>
-                  {fmtMoney(pairNum(cat.amount, currency), currency)} · {fmtPct(num(cat.share_pct))}
+                  {fmtOptMoney(optPairNum(cat.amount, currency), currency)} ·{" "}
+                  {cat.share_pct !== null ? fmtPct(num(cat.share_pct)) : "—"}
                 </Typography>
               </Box>
               <Box sx={{ height: 7, borderRadius: 4, bgcolor: "rgba(255,255,255,0.12)" }}>
@@ -608,7 +648,10 @@ function SpendingDnaSlide({ data, currency }: SlideProps): React.JSX.Element {
               {t("slides.spendingDna.mostVisitedBody", {
                 label: dna.most_visited_merchant.label,
                 count: dna.most_visited_merchant.tx_count,
-                amount: fmtMoney(pairNum(dna.most_visited_merchant.amount, currency), currency),
+                amount: fmtOptMoney(
+                  optPairNum(dna.most_visited_merchant.amount, currency),
+                  currency,
+                ),
               })}
             </Typography>
           </Box>
@@ -622,7 +665,10 @@ function SpendingDnaSlide({ data, currency }: SlideProps): React.JSX.Element {
             <Typography sx={{ fontWeight: 600, mt: 0.35 }}>
               {t("slides.spendingDna.biggestDayBody", {
                 date: displayIsoDate(dna.biggest_spending_day.day),
-                amount: fmtMoney(pairNum(dna.biggest_spending_day.amount, currency), currency),
+                amount: fmtOptMoney(
+                  optPairNum(dna.biggest_spending_day.amount, currency),
+                  currency,
+                ),
                 label: dna.biggest_spending_day.top_label ?? "—",
               })}
             </Typography>
@@ -934,7 +980,9 @@ function WatchoutsSlide({ data, currency }: SlideProps): React.JSX.Element {
                 </Box>
                 <Typography sx={{ fontSize: "0.88rem", opacity: 0.88, mt: 0.5 }}>
                   {t(`slides.watchouts.items.${item.code}.body`, {
-                    amount: item.amount ? fmtMoney(pairNum(item.amount, currency), currency) : "—",
+                    amount: item.amount
+                      ? fmtOptMoney(optPairNum(item.amount, currency), currency)
+                      : "—",
                     share: item.share_pct !== null ? fmtDecimal(num(item.share_pct), 1) : "—",
                     count: item.count ?? 0,
                     months: item.months !== null ? fmtDecimal(num(item.months), 1) : "—",
@@ -1001,7 +1049,7 @@ function FinaleSlide({ data, currency }: SlideProps): React.JSX.Element {
           <Typography
             sx={{ fontSize: "1.35rem", fontWeight: 700, fontFamily: "var(--font-display)" }}
           >
-            {fmtMoney(pairNum(data.headline.end_net_worth, currency), currency)}
+            {fmtOptMoney(optPairNum(data.headline.end_net_worth, currency), currency)}
           </Typography>
         </Box>
         <Box className="wrappedCardGlass">
@@ -1009,7 +1057,7 @@ function FinaleSlide({ data, currency }: SlideProps): React.JSX.Element {
             {t("slides.finale.delta")}
           </Typography>
           <Typography sx={{ fontSize: "1.35rem", fontWeight: 700, color: "#6ee7b7" }}>
-            {fmtMoney(pairNum(data.headline.net_worth_delta, currency), currency, true)}
+            {fmtOptMoney(optPairNum(data.headline.net_worth_delta, currency), currency, true)}
           </Typography>
         </Box>
         <Box className="wrappedCardGlass">
@@ -1041,7 +1089,7 @@ function FinaleSlide({ data, currency }: SlideProps): React.JSX.Element {
             {data.spending_dna.top_categories.slice(0, 3).map((cat, idx) => (
               <Chip
                 key={cat.category_id}
-                label={`${idx + 1}. ${cat.name} · ${fmtMoney(pairNum(cat.amount, currency), currency)}`}
+                label={`${idx + 1}. ${cat.name} · ${fmtOptMoney(optPairNum(cat.amount, currency), currency)}`}
                 sx={{ bgcolor: "rgba(255,255,255,0.12)", color: "#ffffff", fontWeight: 600 }}
               />
             ))}

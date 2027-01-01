@@ -343,10 +343,240 @@ def test_build_wrapped_response_handles_empty_year() -> None:
     )
     assert resp.year == 2024
     assert resp.coverage_days == 0
-    assert resp.headline.end_net_worth.eur == Decimal("0.00")
+    assert resp.headline.end_net_worth.eur is None
     assert resp.cashflow.savings_rate_pct is None
     assert resp.dk_benchmarks == []
     assert resp.watchouts == []
+
+
+def test_wrapped_integrity_guards() -> None:
+    """Regression tests for completeness, opening anchors, and net daily spend."""
+    categories = _make_categories()
+
+    # 1. Dec 31 prior-year opening anchor captures Jan 1 changes without inflating coverage_days.
+    # 2. Separate EUR and DKK delta percentages when FX shifts across the year.
+    net_worth_rows = [
+        {
+            "as_of": date(2025, 12, 31),
+            "balance_eur": Decimal("100000"),
+            "balance_dkk": Decimal("745000"),
+        },
+        {
+            "as_of": date(2026, 1, 1),
+            "balance_eur": Decimal("101000"),
+            "balance_dkk": Decimal("752450"),
+        },
+        {
+            "as_of": date(2026, 12, 31),
+            "balance_eur": Decimal("110000"),
+            "balance_dkk": Decimal("836000"),
+        },
+    ]
+    # 3. Unknown external flow day (return_factor=None) suppresses market gain & TWR.
+    household_returns_rows = [
+        {
+            "as_of": date(2026, 6, 1),
+            "begin_mv_eur": Decimal("100000"),
+            "end_mv_eur": Decimal("120000"),
+            "onboarding_eur": Decimal("0"),
+            "net_flow_eur": Decimal("0"),
+            "return_factor_eur": None,
+            "begin_mv_dkk": Decimal("746000"),
+            "end_mv_dkk": Decimal("895200"),
+            "onboarding_dkk": Decimal("0"),
+            "net_flow_dkk": Decimal("0"),
+            "return_factor_dkk": None,
+        },
+    ]
+
+    # 4. Same-day refunded €1,000 purchase must NOT outrank another day's €200 expense.
+    # 5. Unclassified €120 debit + €2,400 credit appear in January monthly totals.
+    # 6. Unreconciled PayPal detail does not override bank counterparty.
+    unreconciled_paypal = BankTransaction(
+        transaction_id="tx-unrec",
+        value_date=date(2026, 3, 5),
+        account_id="acct-cash",
+        entity_id="ent-1",
+        amount_native=Decimal("-200.00"),
+        currency="EUR",
+        allocations=(
+            BankAllocation(
+                category_id="cat-shop",
+                treatment=AllocationTreatment.EXPENSE,
+                amount_native=Decimal("-200.00"),
+                amount_eur=Decimal("-200.00"),
+                amount_dkk=Decimal("-1492.00"),
+            ),
+        ),
+        payment_details=(
+            PaymentDetailAllocation(
+                detail=PaymentDetail(
+                    detail_id="det-stale",
+                    external_reference="ext-stale",
+                    revision=2,
+                    amount=Decimal("-200.00"),
+                    currency="EUR",
+                    event_kind=PaymentEventKind.PURCHASE,
+                    merchant_name="Stale Merchant",
+                    source_date=date(2026, 3, 5),
+                ),
+                bank_amount=Decimal("-200.00"),
+                detail_revision=1,  # revision mismatch -> stale!
+                approved=True,
+            ),
+        ),
+        description="PayPal Europe",
+        counterparty="PayPal Europe",
+    )
+    refund_same_day = BankTransaction(
+        transaction_id="tx-ref-1000",
+        value_date=date(2026, 2, 10),
+        account_id="acct-cash",
+        entity_id="ent-1",
+        amount_native=Decimal("1000.00"),
+        currency="EUR",
+        allocations=(
+            BankAllocation(
+                category_id="cat-shop",
+                treatment=AllocationTreatment.REFUND,
+                amount_native=Decimal("1000.00"),
+                amount_eur=Decimal("1000.00"),
+                amount_dkk=Decimal("7460.00"),
+            ),
+        ),
+        description="Refund",
+        counterparty="Store A",
+    )
+    unclassified_jan_debit = BankTransaction(
+        transaction_id="tx-unc-deb",
+        value_date=date(2026, 1, 15),
+        account_id="acct-cash",
+        entity_id="ent-1",
+        amount_native=Decimal("-120.00"),
+        currency="EUR",
+        allocations=(
+            BankAllocation(
+                category_id=None,
+                treatment=AllocationTreatment.UNCLASSIFIED,
+                amount_native=Decimal("-120.00"),
+                amount_eur=Decimal("-120.00"),
+                amount_dkk=Decimal("-895.20"),
+            ),
+        ),
+        description="Unclassified Debit",
+        counterparty="Unknown Debit",
+    )
+    unclassified_jan_credit = BankTransaction(
+        transaction_id="tx-unc-crd",
+        value_date=date(2026, 1, 20),
+        account_id="acct-cash",
+        entity_id="ent-1",
+        amount_native=Decimal("2400.00"),
+        currency="EUR",
+        allocations=(
+            BankAllocation(
+                category_id=None,
+                treatment=AllocationTreatment.UNCLASSIFIED,
+                amount_native=Decimal("2400.00"),
+                amount_eur=Decimal("2400.00"),
+                amount_dkk=Decimal("17904.00"),
+            ),
+        ),
+        description="Unclassified Credit",
+        counterparty="Unknown Credit",
+    )
+
+    resp = build_wrapped_response(
+        year=2026,
+        available_years=[2026],
+        net_worth_rows=net_worth_rows,
+        household_returns_rows=household_returns_rows,
+        account_returns_rows=[],
+        accounts=[],
+        year_end_balances=[],
+        transactions=[
+            _expense_tx(
+                "tx-buy-1000", date(2026, 2, 10), "cat-shop", "1000", counterparty="Store A"
+            ),
+            refund_same_day,
+            unreconciled_paypal,
+            unclassified_jan_debit,
+            unclassified_jan_credit,
+        ],
+        categories=categories,
+        fee_rows=[],
+    )
+
+    # Dec 31 anchor used; coverage_days counts only 2026 days (2)
+    assert resp.coverage_days == 2
+    assert resp.headline.start_date == date(2025, 12, 31)
+    assert resp.headline.net_worth_delta.eur == Decimal("10000.00")
+    assert resp.headline.net_worth_delta_eur_pct == Decimal("10.0")
+    assert resp.headline.net_worth_delta_dkk_pct == Decimal("12.2")
+
+    # Unknown external flow day -> market gain & TWR unavailable
+    assert resp.wealth_engine.market_gain.eur is None
+    assert resp.wealth_engine.twr_eur_pct is None
+    assert "market_outearned_contributions" not in {a.code for a in resp.achievements}
+
+    # Unclassified Jan movements appear in January monthly totals & average divides by 12
+    assert resp.cashflow.monthly[0].spending.eur == Decimal("120.00")
+    assert resp.cashflow.monthly[0].income.eur == Decimal("2400.00")
+    assert resp.cashflow.net_spending.eur == Decimal("320.00")
+    assert resp.cashflow.avg_monthly_spending.eur == Decimal("26.67")
+
+    # Refunded €1,000 day nets to €0, so March 5 (€200) is biggest day
+    assert resp.spending_dna.biggest_spending_day is not None
+    assert resp.spending_dna.biggest_spending_day.day == date(2026, 3, 5)
+    assert resp.spending_dna.biggest_spending_day.amount.eur == Decimal("200.00")
+
+    # Stale PayPal detail ignored -> keeps bank counterparty
+    labels = {m.label for m in resp.spending_dna.top_merchants_by_spend}
+    assert "Stale Merchant" not in labels
+    assert "PayPal Europe" in labels
+
+
+def test_wrapped_incomplete_fx_suppresses_rates_and_benchmarks() -> None:
+    categories = _make_categories()
+    missing_fx_tx = BankTransaction(
+        transaction_id="tx-no-fx",
+        value_date=date(2026, 4, 1),
+        account_id="acct-cash",
+        entity_id="ent-1",
+        amount_native=Decimal("-500.00"),
+        currency="DKK",
+        allocations=(
+            BankAllocation(
+                category_id="cat-groc",
+                treatment=AllocationTreatment.EXPENSE,
+                amount_native=Decimal("-500.00"),
+                amount_eur=None,
+                amount_dkk=Decimal("-500.00"),
+            ),
+        ),
+        description="Missing FX",
+        counterparty="Shop",
+    )
+    resp = build_wrapped_response(
+        year=2026,
+        available_years=[2026],
+        net_worth_rows=[
+            {"as_of": date(2026, 12, 31), "balance_eur": None, "balance_dkk": None},
+        ],
+        household_returns_rows=[],
+        account_returns_rows=[],
+        accounts=[],
+        year_end_balances=[],
+        transactions=[_income_tx("inc-1", date(2026, 1, 30), "5000"), missing_fx_tx],
+        categories=categories,
+        fee_rows=[],
+    )
+    assert resp.headline.end_net_worth.eur is None
+    assert resp.cashflow.net_spending.eur is None
+    assert resp.cashflow.savings_rate_pct is None
+    assert resp.classified_volume_pct is None
+    assert "dk_net_worth_vs_median" not in {b.id for b in resp.dk_benchmarks}
+    assert "dk_savings_rate" not in {b.id for b in resp.dk_benchmarks}
 
 
 def test_wrapped_annual_route(monkeypatch: pytest.MonkeyPatch) -> None:

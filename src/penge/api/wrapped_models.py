@@ -1,8 +1,10 @@
 """Pydantic response models for the annual Penge Wrapped summary (ADR-0080).
 
 All monetary values are reported in EUR and DKK in parallel using exact
-``Decimal`` types. Public Denmark household benchmarks carry explicit source
-table identifiers and reference years so comparisons stay auditable.
+``Decimal`` types. Unavailable currency valuations remain explicit ``None``
+rather than partial subtotals. Public Denmark household benchmarks carry
+explicit source table identifiers and reference years so comparisons stay
+auditable.
 """
 
 from __future__ import annotations
@@ -21,16 +23,16 @@ class _WrappedModel(BaseModel):
 class WrappedMoneyPair(_WrappedModel):
     """Exact monetary amount reported in EUR and DKK in parallel."""
 
-    eur: Decimal
-    dkk: Decimal
+    eur: Decimal | None = None
+    dkk: Decimal | None = None
 
 
 class WrappedSparklinePoint(_WrappedModel):
     """One sampled point in the annual net-worth sparkline."""
 
     as_of: date
-    eur: Decimal
-    dkk: Decimal
+    eur: Decimal | None = None
+    dkk: Decimal | None = None
 
 
 class WrappedHeadline(_WrappedModel):
@@ -41,7 +43,8 @@ class WrappedHeadline(_WrappedModel):
     start_net_worth: WrappedMoneyPair
     end_net_worth: WrappedMoneyPair
     net_worth_delta: WrappedMoneyPair
-    net_worth_delta_pct: Decimal | None = None
+    net_worth_delta_eur_pct: Decimal | None = None
+    net_worth_delta_dkk_pct: Decimal | None = None
     peak_date: date | None = None
     peak_net_worth: WrappedMoneyPair
     sparkline: list[WrappedSparklinePoint] = Field(default_factory=list)
@@ -107,7 +110,7 @@ class WrappedCategoryRank(_WrappedModel):
     name: str
     parent_name: str | None = None
     amount: WrappedMoneyPair
-    share_pct: Decimal
+    share_pct: Decimal | None = None
     tx_count: int
 
 
@@ -222,7 +225,7 @@ class WrappedAnnualResponse(_WrappedModel):
     as_of: date | None = None
     coverage_days: int
     transaction_count: int
-    classified_volume_pct: Decimal
+    classified_volume_pct: Decimal | None = None
     headline: WrappedHeadline
     wealth_engine: WrappedWealthEngine
     cashflow: WrappedCashflow

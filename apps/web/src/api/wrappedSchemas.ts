@@ -3,16 +3,17 @@
 import { z } from "zod";
 
 const numericStringSchema = z.union([z.string(), z.number()]).transform((val) => String(val));
+const nullableNumericSchema = numericStringSchema.nullable();
 
 export const wrappedMoneyPairSchema = z.object({
-  eur: numericStringSchema,
-  dkk: numericStringSchema,
+  eur: nullableNumericSchema,
+  dkk: nullableNumericSchema,
 });
 
 export const wrappedSparklinePointSchema = z.object({
   as_of: z.string(),
-  eur: numericStringSchema,
-  dkk: numericStringSchema,
+  eur: nullableNumericSchema,
+  dkk: nullableNumericSchema,
 });
 
 export const wrappedHeadlineSchema = z.object({
@@ -21,7 +22,8 @@ export const wrappedHeadlineSchema = z.object({
   start_net_worth: wrappedMoneyPairSchema,
   end_net_worth: wrappedMoneyPairSchema,
   net_worth_delta: wrappedMoneyPairSchema,
-  net_worth_delta_pct: numericStringSchema.nullable(),
+  net_worth_delta_eur_pct: nullableNumericSchema,
+  net_worth_delta_dkk_pct: nullableNumericSchema,
   peak_date: z.string().nullable(),
   peak_net_worth: wrappedMoneyPairSchema,
   sparkline: z.array(wrappedSparklinePointSchema),
@@ -75,7 +77,7 @@ export const wrappedCategoryRankSchema = z.object({
   name: z.string(),
   parent_name: z.string().nullable(),
   amount: wrappedMoneyPairSchema,
-  share_pct: numericStringSchema,
+  share_pct: nullableNumericSchema,
   tx_count: z.number().int(),
 });
 
@@ -162,7 +164,7 @@ export const wrappedAnnualResponseSchema = z.object({
   as_of: z.string().nullable(),
   coverage_days: z.number().int(),
   transaction_count: z.number().int(),
-  classified_volume_pct: numericStringSchema,
+  classified_volume_pct: nullableNumericSchema,
   headline: wrappedHeadlineSchema,
   wealth_engine: wrappedWealthEngineSchema,
   cashflow: wrappedCashflowSchema,

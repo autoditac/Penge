@@ -1201,18 +1201,25 @@ def wrapped_annual(year: _WrappedYearParam = None) -> WrappedAnnualResponse:
         else resolve_default_wrapped_year(available_years, today=datetime.now(UTC).date())
     )
     since = date(resolved_year, 1, 1)
+    prior_close = date(resolved_year - 1, 12, 31)
     until = date(resolved_year, 12, 31)
 
     net_worth_rows, _ = data.fetch_net_worth_total(
-        since=since,
+        since=prior_close,
         until=until,
         account_id=None,
         entity_id=None,
         limit=DEFAULT_LIMIT,
         offset=0,
+        require_complete_eur=True,
+        require_complete_dkk=True,
         valuation="chart",
     )
-    nw_dates: list[date] = [d for r in net_worth_rows if isinstance((d := r.get("as_of")), date)]
+    nw_dates: list[date] = [
+        d
+        for r in net_worth_rows
+        if isinstance((d := r.get("as_of")), date) and d.year == resolved_year
+    ]
     end_date = max(nw_dates) if nw_dates else None
     year_end_balances: list[dict[str, object]] = []
     if end_date is not None:

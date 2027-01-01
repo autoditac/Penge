@@ -614,33 +614,40 @@ def test_wrapped_incomplete_fx_suppresses_rates_and_benchmarks() -> None:
 
 def test_wrapped_trailing_pfa_window_excludes_unattributed_days() -> None:
     """A small trailing unknown-flow window (<10% of days) is excluded without misattribution."""
-    verified_days = [
-        {
-            "as_of": date(2026, 1, day),
-            "begin_mv_eur": Decimal("100000"),
-            "end_mv_eur": Decimal("100300"),
-            "onboarding_eur": Decimal("0"),
-            "net_flow_eur": Decimal("100"),
-            "return_factor_eur": Decimal("1.001998"),
-            "is_pfa_handover": False,
-            "begin_mv_dkk": Decimal("746000"),
-            "end_mv_dkk": Decimal("748238"),
-            "onboarding_dkk": Decimal("0"),
-            "net_flow_dkk": Decimal("746"),
-            "return_factor_dkk": Decimal("1.001998"),
-        }
-        for day in range(1, 21)
-    ]
+    verified_days: list[dict[str, object]] = []
+    cur_eur = Decimal("100000")
+    cur_dkk = Decimal("746000")
+    for day in range(1, 21):
+        end_eur = cur_eur + Decimal("300")
+        end_dkk = cur_dkk + Decimal("2238")
+        verified_days.append(
+            {
+                "as_of": date(2026, 1, day),
+                "begin_mv_eur": cur_eur,
+                "end_mv_eur": end_eur,
+                "onboarding_eur": Decimal("0"),
+                "net_flow_eur": Decimal("100"),
+                "return_factor_eur": end_eur / (cur_eur + Decimal("100")),
+                "is_pfa_handover": False,
+                "begin_mv_dkk": cur_dkk,
+                "end_mv_dkk": end_dkk,
+                "onboarding_dkk": Decimal("0"),
+                "net_flow_dkk": Decimal("746"),
+                "return_factor_dkk": end_dkk / (cur_dkk + Decimal("746")),
+            }
+        )
+        cur_eur = end_eur
+        cur_dkk = end_dkk
     trailing_unattributed = [
         {
             "as_of": date(2026, 12, 22),
-            "begin_mv_eur": Decimal("106000"),
+            "begin_mv_eur": cur_eur,
             "end_mv_eur": Decimal("115000"),
             "onboarding_eur": Decimal("0"),
             "net_flow_eur": Decimal("-500"),
             "return_factor_eur": None,
             "is_pfa_handover": True,
-            "begin_mv_dkk": Decimal("790760"),
+            "begin_mv_dkk": cur_dkk,
             "end_mv_dkk": Decimal("857900"),
             "onboarding_dkk": Decimal("0"),
             "net_flow_dkk": Decimal("-3730"),
@@ -661,11 +668,69 @@ def test_wrapped_trailing_pfa_window_excludes_unattributed_days() -> None:
             "return_factor_dkk": None,
         },
     ]
+    partial_account_rows = [
+        {"scope_key": "acct-pfa", **row} for row in [*verified_days, *trailing_unattributed]
+    ]
     resp = build_wrapped_response(
         year=2026,
         available_years=[2026],
         net_worth_rows=[],
         household_returns_rows=[*verified_days, *trailing_unattributed],
+        account_returns_rows=partial_account_rows,
+        accounts=[
+            {
+                "account_id": "acct-pfa",
+                "name": "Example Pension",
+                "provider": "pfa",
+                "kind": "livrente",
+            }
+        ],
+        year_end_balances=[
+            {
+                "account_id": "acct-pfa",
+                "balance_eur": Decimal("118000"),
+                "balance_dkk": Decimal("880280"),
+            }
+        ],
+        transactions=[],
+        categories=(),
+        fee_rows=[],
+    )
+    # 20 of 22 days (90.9% >= 90%) have verified attribution:
+    # flows = 20 * 100 = 2,000; gain = 20 * 200 = 4,000; TWR chains the 20 verified days only.
+    # Neither the Dec 22 handover (+9,500) nor the Dec 30 unknown-flow jump (+3,000) leaks in.
+    assert resp.wealth_engine.twr_eur_pct is not None
+    assert Decimal("3.50") < resp.wealth_engine.twr_eur_pct < Decimal("4.50")
+    assert resp.wealth_engine.twr_dkk_pct == resp.wealth_engine.twr_eur_pct
+    assert resp.wealth_engine.net_contributions.eur == Decimal("2000.00")
+    assert resp.wealth_engine.market_gain.eur == Decimal("4000.00")
+    # Single-account best_account ranking still requires 100% attributed days.
+    assert resp.wealth_engine.best_account is None
+
+
+def test_wrapped_twr_dormant_zero_and_handover_data_gap() -> None:
+    """Dormant attributed series return 0.00%; positive-value gaps on handover still fail closed."""
+    dormant_rows = [
+        {
+            "as_of": date(2026, 1, 1),
+            "begin_mv_eur": Decimal("0"),
+            "end_mv_eur": Decimal("0"),
+            "onboarding_eur": Decimal("0"),
+            "net_flow_eur": Decimal("0"),
+            "return_factor_eur": None,
+            "is_pfa_handover": False,
+            "begin_mv_dkk": Decimal("0"),
+            "end_mv_dkk": Decimal("0"),
+            "onboarding_dkk": Decimal("0"),
+            "net_flow_dkk": Decimal("0"),
+            "return_factor_dkk": None,
+        }
+    ]
+    dormant_resp = build_wrapped_response(
+        year=2026,
+        available_years=[2026],
+        net_worth_rows=[],
+        household_returns_rows=dormant_rows,
         account_returns_rows=[],
         accounts=[],
         year_end_balances=[],
@@ -673,12 +738,54 @@ def test_wrapped_trailing_pfa_window_excludes_unattributed_days() -> None:
         categories=(),
         fee_rows=[],
     )
-    # 20 of 22 days (90.9% >= 90%) have verified attribution:
-    # flows = 20 * 100 = 2,000; gain = 20 * 200 = 4,000.
-    # Neither the Dec 22 handover (+9,500) nor the Dec 30 unknown-flow jump (+3,000) leaks in.
-    assert resp.wealth_engine.twr_eur_pct is None
-    assert resp.wealth_engine.net_contributions.eur == Decimal("2000.00")
-    assert resp.wealth_engine.market_gain.eur == Decimal("4000.00")
+    assert dormant_resp.wealth_engine.twr_eur_pct == Decimal("0.00")
+
+    # Handover row with non-positive capital at risk but positive end value is a data gap -> None.
+    gap_rows = [
+        {
+            "as_of": date(2026, 1, day),
+            "begin_mv_eur": Decimal("100"),
+            "end_mv_eur": Decimal("100"),
+            "onboarding_eur": Decimal("0"),
+            "net_flow_eur": Decimal("0"),
+            "return_factor_eur": Decimal("1"),
+            "is_pfa_handover": False,
+            "begin_mv_dkk": Decimal("746"),
+            "end_mv_dkk": Decimal("746"),
+            "onboarding_dkk": Decimal("0"),
+            "net_flow_dkk": Decimal("0"),
+            "return_factor_dkk": Decimal("1"),
+        }
+        for day in range(1, 11)
+    ] + [
+        {
+            "as_of": date(2026, 1, 11),
+            "begin_mv_eur": Decimal("100"),
+            "end_mv_eur": Decimal("120"),
+            "onboarding_eur": Decimal("0"),
+            "net_flow_eur": Decimal("-100"),
+            "return_factor_eur": None,
+            "is_pfa_handover": True,
+            "begin_mv_dkk": Decimal("746"),
+            "end_mv_dkk": Decimal("895.20"),
+            "onboarding_dkk": Decimal("0"),
+            "net_flow_dkk": Decimal("-746"),
+            "return_factor_dkk": None,
+        }
+    ]
+    gap_resp = build_wrapped_response(
+        year=2026,
+        available_years=[2026],
+        net_worth_rows=[],
+        household_returns_rows=gap_rows,
+        account_returns_rows=[],
+        accounts=[],
+        year_end_balances=[],
+        transactions=[],
+        categories=(),
+        fee_rows=[],
+    )
+    assert gap_resp.wealth_engine.twr_eur_pct is None
 
 
 def test_wrapped_annual_route(monkeypatch: pytest.MonkeyPatch) -> None:

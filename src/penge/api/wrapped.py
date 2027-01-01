@@ -321,7 +321,17 @@ def _aggregate_invested_day(
         by_class_prev[cls] = (day, end)
         flow = _dec(row.get(f"net_flow_{suffix}"))
         onboarding = _dec(row.get(f"onboarding_{suffix}"))
-        if begin + onboarding + flow <= ZERO and end > ZERO:
+        # On a PFA source handover, capital reclassified into a newly appearing
+        # asset class (e.g. pension -> fund) starts at begin=0 with zero flow
+        # and positive end value; let _is_unknown_flow_row skip the day instead
+        # of failing closed, while still rejecting corrupted flow/gap rows.
+        is_handover_entry = (
+            bool(row.get("is_pfa_handover"))
+            and begin == ZERO
+            and onboarding == ZERO
+            and flow == ZERO
+        )
+        if not is_handover_entry and begin + onboarding + flow <= ZERO and end > ZERO:
             return None
         if _is_unknown_flow_row(
             row, suffix, begin=begin, end=end, onboarding=onboarding, flow=flow

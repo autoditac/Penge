@@ -197,14 +197,24 @@ def test_build_wrapped_response_computes_metrics_benchmarks_wins_and_watchouts()
         },
     ]
     accounts = [
-        {"id": "acct-cash", "name": "Example Checking", "provider": "gls", "kind": "checking"},
         {
-            "id": "acct-etf",
+            "account_id": "acct-cash",
+            "name": "Example Checking",
+            "provider": "gls",
+            "kind": "checking",
+        },
+        {
+            "account_id": "acct-etf",
             "name": "Example ETF Depot",
             "provider": "nordnet",
             "kind": "aktiedepot",
         },
-        {"id": "acct-home", "name": "Example Home", "provider": "manual", "kind": "real_estate"},
+        {
+            "account_id": "acct-home",
+            "name": "Example Home",
+            "provider": "manual",
+            "kind": "real_estate",
+        },
     ]
     year_end_balances = [
         {
@@ -282,6 +292,11 @@ def test_build_wrapped_response_computes_metrics_benchmarks_wins_and_watchouts()
     assert resp.wealth_engine.best_account is not None
     assert resp.wealth_engine.best_account.account_id == "acct-etf"
     assert resp.wealth_engine.best_account.twr_eur_pct == Decimal("18.00")
+    assert {s.asset_class for s in resp.wealth_engine.asset_classes} == {
+        "investments",
+        "real_estate",
+        "cash",
+    }
 
     # Cashflow: 100k income - 34k spending = 66k surplus -> 66.0% savings rate
     assert resp.cashflow.total_income.eur == Decimal("100000.00")
@@ -372,19 +387,35 @@ def test_wrapped_integrity_guards() -> None:
             "balance_dkk": Decimal("836000"),
         },
     ]
-    # 3. Unknown external flow day (return_factor=None) suppresses market gain & TWR.
+    # 3. PFA handover day (is_pfa_handover=True, return_factor=None) suppresses strict TWR,
+    #    excludes the handover jump from market_gain, and preserves valid days' flows & gains.
     household_returns_rows = [
         {
             "as_of": date(2026, 6, 1),
             "begin_mv_eur": Decimal("100000"),
+            "end_mv_eur": Decimal("105000"),
+            "onboarding_eur": Decimal("0"),
+            "net_flow_eur": Decimal("2000"),
+            "return_factor_eur": Decimal("1.0294118"),
+            "is_pfa_handover": False,
+            "begin_mv_dkk": Decimal("746000"),
+            "end_mv_dkk": Decimal("783300"),
+            "onboarding_dkk": Decimal("0"),
+            "net_flow_dkk": Decimal("14920"),
+            "return_factor_dkk": Decimal("1.0294118"),
+        },
+        {
+            "as_of": date(2026, 12, 22),
+            "begin_mv_eur": Decimal("105000"),
             "end_mv_eur": Decimal("120000"),
             "onboarding_eur": Decimal("0"),
-            "net_flow_eur": Decimal("0"),
+            "net_flow_eur": Decimal("-500"),
             "return_factor_eur": None,
-            "begin_mv_dkk": Decimal("746000"),
+            "is_pfa_handover": True,
+            "begin_mv_dkk": Decimal("783300"),
             "end_mv_dkk": Decimal("895200"),
             "onboarding_dkk": Decimal("0"),
-            "net_flow_dkk": Decimal("0"),
+            "net_flow_dkk": Decimal("-3730"),
             "return_factor_dkk": None,
         },
     ]
@@ -514,10 +545,10 @@ def test_wrapped_integrity_guards() -> None:
     assert resp.headline.net_worth_delta_eur_pct == Decimal("10.0")
     assert resp.headline.net_worth_delta_dkk_pct == Decimal("12.2")
 
-    # Unknown external flow day -> market gain & TWR unavailable
-    assert resp.wealth_engine.market_gain.eur is None
+    # PFA handover day -> strict TWR unavailable, handover jump excluded from market gain
     assert resp.wealth_engine.twr_eur_pct is None
-    assert "market_outearned_contributions" not in {a.code for a in resp.achievements}
+    assert resp.wealth_engine.net_contributions.eur == Decimal("1500.00")
+    assert resp.wealth_engine.market_gain.eur == Decimal("3000.00")
 
     # Unclassified Jan movements appear in January monthly totals & average divides by 12
     assert resp.cashflow.monthly[0].spending.eur == Decimal("120.00")

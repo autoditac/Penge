@@ -270,7 +270,13 @@ def _sum_currency_flows_and_gains(
     rows: Sequence[Mapping[str, object]],
     suffix: str,
 ) -> tuple[Decimal | None, Decimal | None]:
-    """Sum net flows and market gain for one currency; return (None, None) if attribution breaks."""
+    """Decompose value change into external flows vs market gain for one currency.
+
+    Mirrors ``contributionGrowthSeries`` on the Performance page: every day must
+    have complete start/end valuations (missing valuations fail closed), net
+    external flows accumulate across all days, and ``is_pfa_handover`` source
+    switchover days are excluded from market gain rather than aborting the year.
+    """
     if not rows:
         return None, None
     flow_total = ZERO
@@ -282,13 +288,9 @@ def _sum_currency_flows_and_gains(
             return None, None
         flow = _dec(row.get(f"net_flow_{suffix}"))
         onboarding = _dec(row.get(f"onboarding_{suffix}"))
-        if (
-            row.get(f"return_factor_{suffix}") is None
-            and begin + onboarding + flow > ZERO
-            and end > ZERO
-        ):
-            return None, None
         flow_total += flow
+        if bool(row.get("is_pfa_handover")):
+            continue
         gain_total += end - begin - onboarding - flow
     return flow_total, gain_total
 
@@ -433,7 +435,7 @@ def _build_wealth_engine(
     )
 
     account_meta: dict[str, Mapping[str, object]] = {
-        str(a["id"]): a for a in accounts if a.get("id") is not None
+        str(aid): a for a in accounts if (aid := a.get("account_id") or a.get("id")) is not None
     }
     latest_acct_balance, asset_classes, total_bal_eur, cash_eur, cash_dkk = (
         _aggregate_year_end_classes(

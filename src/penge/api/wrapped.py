@@ -73,6 +73,7 @@ _PENSION_KINDS = frozenset({"ratepension", "livrente", "aldersopsparing", "pensi
 _MAX_SPARKLINE_POINTS = 52
 _SUBSCRIPTION_COUNT_THRESHOLD = 100
 _MIN_BEST_ACCOUNT_EUR = Decimal("500")
+_MIN_ATTRIBUTED_DAY_RATIO = Decimal("0.90")
 
 
 def _q2(value: Decimal) -> Decimal:
@@ -270,11 +271,20 @@ def _sum_currency_flows_and_gains(
     rows: Sequence[Mapping[str, object]],
     suffix: str,
 ) -> tuple[Decimal | None, Decimal | None]:
-    """Sum net flows and market gain for one currency; return (None, None) if attribution breaks."""
+    """Decompose value change into external flows vs market gain for one currency.
+
+    Every row must have complete start/end valuations (missing valuations fail
+    closed). Days flagged ``is_pfa_handover`` or positive-capital days with
+    ``return_factor = None`` (unknown external flows, e.g. PFA product-total
+    windows) are never attributed to market gain so pension contributions or
+    source handovers cannot inflate investment growth. If fewer than 90% of
+    rows have verified attribution, return ``(None, None)``.
+    """
     if not rows:
         return None, None
     flow_total = ZERO
     gain_total = ZERO
+    attributed_days = 0
     for row in rows:
         begin = _opt_dec(row.get(f"begin_mv_{suffix}"))
         end = _opt_dec(row.get(f"end_mv_{suffix}"))
@@ -282,14 +292,21 @@ def _sum_currency_flows_and_gains(
             return None, None
         flow = _dec(row.get(f"net_flow_{suffix}"))
         onboarding = _dec(row.get(f"onboarding_{suffix}"))
-        if (
+        unknown_flow = bool(row.get("is_pfa_handover")) or (
             row.get(f"return_factor_{suffix}") is None
             and begin + onboarding + flow > ZERO
             and end > ZERO
-        ):
-            return None, None
+        )
+        if unknown_flow:
+            continue
+        attributed_days += 1
         flow_total += flow
         gain_total += end - begin - onboarding - flow
+    if (
+        attributed_days == 0
+        or Decimal(attributed_days) / Decimal(len(rows)) < _MIN_ATTRIBUTED_DAY_RATIO
+    ):
+        return None, None
     return flow_total, gain_total
 
 
@@ -433,7 +450,7 @@ def _build_wealth_engine(
     )
 
     account_meta: dict[str, Mapping[str, object]] = {
-        str(a["id"]): a for a in accounts if a.get("id") is not None
+        str(aid): a for a in accounts if (aid := a.get("account_id") or a.get("id")) is not None
     }
     latest_acct_balance, asset_classes, total_bal_eur, cash_eur, cash_dkk = (
         _aggregate_year_end_classes(

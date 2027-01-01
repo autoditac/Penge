@@ -20,6 +20,7 @@ from penge.analytics.household import (
 from penge.api import data
 from penge.api.app import create_app
 from penge.api.wrapped import build_wrapped_response, resolve_default_wrapped_year
+from penge.household.defaults import PKV_SUBCATEGORY_ID
 
 
 def _make_categories() -> tuple[Category, ...]:
@@ -790,6 +791,84 @@ def test_wrapped_twr_dormant_zero_and_handover_data_gap() -> None:
         fee_rows=[],
     )
     assert gap_resp.wealth_engine.twr_eur_pct is None
+
+
+def test_wrapped_excludes_mixed_split_and_renamed_pkv_by_stable_id() -> None:
+    """Mixed PKV/ordinary splits and renamed PKV categories (by stable ID) stay excluded."""
+    pkv_id = str(PKV_SUBCATEGORY_ID)
+    categories = (
+        Category(category_id="cat-groc", name="Groceries", kind="expense", parent_id=None),
+        Category(category_id="cat-health", name="Health", kind="expense", parent_id=None),
+        Category(
+            category_id=pkv_id,
+            name="Medical advances",  # renamed: no "PKV" or "Beihilfe" in name!
+            kind="expense",
+            parent_id="cat-health",
+        ),
+        Category(
+            category_id="cat-pkv-child",
+            name="Hospital stays",
+            kind="expense",
+            parent_id=pkv_id,
+        ),
+    )
+    mixed_split_tx = BankTransaction(
+        transaction_id="tx-mixed-split",
+        value_date=date(2026, 4, 10),
+        account_id="acct-cash",
+        entity_id="ent-1",
+        amount_native=Decimal("-100.00"),
+        currency="EUR",
+        allocations=(
+            BankAllocation(
+                category_id=pkv_id,
+                treatment=AllocationTreatment.EXPENSE,
+                amount_native=Decimal("-60.00"),
+                amount_eur=Decimal("-60.00"),
+                amount_dkk=Decimal("-447.60"),
+            ),
+            BankAllocation(
+                category_id="cat-groc",
+                treatment=AllocationTreatment.EXPENSE,
+                amount_native=Decimal("-40.00"),
+                amount_eur=Decimal("-40.00"),
+                amount_dkk=Decimal("-298.40"),
+            ),
+        ),
+        description="Pharmacy & Snacks",
+        counterparty="Apotheke Plus",
+    )
+    child_pkv_tx = _expense_tx(
+        "tx-pkv-child",
+        date(2026, 4, 12),
+        "cat-pkv-child",
+        "4000",
+        counterparty="Clinic Child",
+    )
+    resp = build_wrapped_response(
+        year=2026,
+        available_years=[2026],
+        net_worth_rows=[],
+        household_returns_rows=[],
+        account_returns_rows=[],
+        accounts=[],
+        year_end_balances=[],
+        transactions=[mixed_split_tx, child_pkv_tx],
+        categories=categories,
+        fee_rows=[],
+    )
+    # Only the 40 EUR Groceries leg counts in spending, monthly totals, merchants, and daily peak.
+    assert resp.cashflow.net_spending.eur == Decimal("40.00")
+    assert resp.cashflow.monthly[3].spending.eur == Decimal("40.00")
+    assert resp.spending_dna.biggest_spending_day is not None
+    assert resp.spending_dna.biggest_spending_day.amount.eur == Decimal("40.00")
+    assert [m.label for m in resp.spending_dna.top_merchants_by_spend] == ["Apotheke Plus"]
+    assert resp.spending_dna.top_merchants_by_spend[0].amount.eur == Decimal("40.00")
+    # The full 4,060 EUR PKV gap (60 + 4,000 child) still triggers the PKV watch-out.
+    pkv_watchouts = [w for w in resp.watchouts if w.code == "pkv_reimbursement_gap"]
+    assert len(pkv_watchouts) == 1
+    assert pkv_watchouts[0].amount is not None
+    assert pkv_watchouts[0].amount.eur == Decimal("4060.00")
 
 
 def test_wrapped_annual_route(monkeypatch: pytest.MonkeyPatch) -> None:

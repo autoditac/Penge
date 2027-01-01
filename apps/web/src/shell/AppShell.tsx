@@ -28,6 +28,7 @@ const primary = [
   { to: "/", page: "overview", icon: "overview" },
   { to: "/performance", page: "performance", icon: "performance" },
   { to: "/household", page: "spending", icon: "spending" },
+  { to: "/wrapped", page: "wrapped", icon: "wrapped" },
   { to: "/ask", page: "ask", icon: "ask" },
 ] as const;
 

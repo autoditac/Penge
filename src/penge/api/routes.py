@@ -76,6 +76,8 @@ from penge.api.models import (
     ReturnsSummaryResponse,
 )
 from penge.api.refresh_config import MetaRefreshConfig
+from penge.api.wrapped import build_wrapped_response, resolve_default_wrapped_year
+from penge.api.wrapped_models import WrappedAnnualResponse
 from penge.ops.net_worth_refresh import (
     DbtRefreshError,
     DbtRunner,
@@ -1176,4 +1178,89 @@ def returns_fees(
         since=resolved_since,
         until=resolved_until,
         rows=[FeeYearRow.model_validate(row) for row in rows],
+    )
+
+
+_WrappedYearParam = Annotated[
+    int | None,
+    Query(
+        ge=2000,
+        le=2100,
+        description="Calendar year to summarize. Defaults to the latest completed year with data.",
+    ),
+]
+
+
+@router.get("/wrapped/annual", response_model=WrappedAnnualResponse)
+def wrapped_annual(year: _WrappedYearParam = None) -> WrappedAnnualResponse:
+    """Annual Penge Wrapped summary across net worth, returns, spending, and DK benchmarks."""
+    available_years = data.fetch_wrapped_years()
+    resolved_year = (
+        year
+        if year is not None
+        else resolve_default_wrapped_year(available_years, today=datetime.now(UTC).date())
+    )
+    since = date(resolved_year, 1, 1)
+    until = date(resolved_year, 12, 31)
+
+    net_worth_rows, _ = data.fetch_net_worth_total(
+        since=since,
+        until=until,
+        account_id=None,
+        entity_id=None,
+        limit=DEFAULT_LIMIT,
+        offset=0,
+        valuation="chart",
+    )
+    nw_dates: list[date] = [d for r in net_worth_rows if isinstance((d := r.get("as_of")), date)]
+    end_date = max(nw_dates) if nw_dates else None
+    year_end_balances: list[dict[str, object]] = []
+    if end_date is not None:
+        year_end_balances, _ = data.fetch_net_worth(
+            since=end_date,
+            until=end_date,
+            account_id=None,
+            entity_id=None,
+            limit=MAX_LIMIT,
+            offset=0,
+            valuation="chart",
+        )
+
+    household_returns_rows = data.fetch_returns_window(
+        since=since,
+        until=until,
+        scope=ReturnsScope.HOUSEHOLD.value,
+    )
+    account_returns_rows = data.fetch_returns_window(
+        since=since,
+        until=until,
+        scope=ReturnsScope.ACCOUNT.value,
+    )
+    accounts = data.fetch_accounts()
+    categories = categories_from_rows(data.fetch_household_categories())
+    account_ids = data.fetch_household_default_accounts(entity_ids=[])
+    fact_rows = (
+        data.fetch_household_report_facts(
+            since=since,
+            until=until,
+            account_ids=account_ids,
+            entity_ids=[],
+        )
+        if account_ids
+        else []
+    )
+    transactions = _household_category_transactions(rows=fact_rows)
+    fee_rows = data.fetch_fees(since=since, until=until)
+
+    return build_wrapped_response(
+        year=resolved_year,
+        available_years=available_years,
+        net_worth_rows=net_worth_rows,
+        household_returns_rows=household_returns_rows,
+        account_returns_rows=account_returns_rows,
+        accounts=accounts,
+        year_end_balances=year_end_balances,
+        transactions=transactions,
+        categories=categories,
+        fee_rows=fee_rows,
     )

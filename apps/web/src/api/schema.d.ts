@@ -997,6 +997,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/wrapped/annual": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Wrapped Annual
+     * @description Annual Penge Wrapped summary across net worth, returns, spending, and DK benchmarks.
+     */
+    get: operations["wrapped_annual_wrapped_annual_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3278,6 +3298,321 @@ export interface components {
       /** Error Type */
       type: string;
     };
+    /**
+     * WrappedAccountHighlight
+     * @description One notable account return performer for the year.
+     */
+    WrappedAccountHighlight: {
+      /** Account Id */
+      account_id: string;
+      end_value: components["schemas"]["WrappedMoneyPair"];
+      /** Kind */
+      kind: string;
+      /** Name */
+      name: string;
+      /** Provider */
+      provider: string;
+      /** Twr Dkk Pct */
+      twr_dkk_pct?: string | null;
+      /** Twr Eur Pct */
+      twr_eur_pct?: string | null;
+    };
+    /**
+     * WrappedAchievement
+     * @description Dynamically earned highlight badge grounded in year metrics.
+     */
+    WrappedAchievement: {
+      /**
+       * Code
+       * @enum {string}
+       */
+      code:
+        | "savings_superstar"
+        | "market_outearned_contributions"
+        | "net_worth_milestone"
+        | "double_digit_twr"
+        | "low_housing_burden"
+        | "high_classification_hygiene";
+      /** Secondary Value */
+      secondary_value?: string | null;
+      /**
+       * Unit
+       * @enum {string}
+       */
+      unit: "pct" | "eur" | "dkk" | "months";
+      /** Value */
+      value: string;
+    };
+    /**
+     * WrappedAnnualResponse
+     * @description Complete data-driven annual Penge Wrapped payload for one calendar year.
+     */
+    WrappedAnnualResponse: {
+      /** Achievements */
+      achievements?: components["schemas"]["WrappedAchievement"][];
+      /** As Of */
+      as_of?: string | null;
+      /** Available Years */
+      available_years: number[];
+      cashflow: components["schemas"]["WrappedCashflow"];
+      /** Classified Volume Pct */
+      classified_volume_pct: string;
+      /** Coverage Days */
+      coverage_days: number;
+      /** Dk Benchmarks */
+      dk_benchmarks?: components["schemas"]["WrappedDkBenchmark"][];
+      headline: components["schemas"]["WrappedHeadline"];
+      spending_dna: components["schemas"]["WrappedSpendingDna"];
+      /** Transaction Count */
+      transaction_count: number;
+      /** Watchouts */
+      watchouts?: components["schemas"]["WrappedWatchout"][];
+      wealth_engine: components["schemas"]["WrappedWealthEngine"];
+      /** Year */
+      year: number;
+    };
+    /**
+     * WrappedAssetClassSlice
+     * @description Year-end balance share for one reporting asset class.
+     */
+    WrappedAssetClassSlice: {
+      /** Asset Class */
+      asset_class: string;
+      balance: components["schemas"]["WrappedMoneyPair"];
+      /** Share Pct */
+      share_pct: string;
+    };
+    /**
+     * WrappedBiggestDay
+     * @description Single day with the highest net classified spending.
+     */
+    WrappedBiggestDay: {
+      amount: components["schemas"]["WrappedMoneyPair"];
+      /**
+       * Day
+       * Format: date
+       */
+      day: string;
+      /** Top Label */
+      top_label?: string | null;
+      /** Tx Count */
+      tx_count: number;
+    };
+    /**
+     * WrappedCashflow
+     * @description Annual household income, net spending, surplus, and monthly rhythm.
+     */
+    WrappedCashflow: {
+      avg_monthly_spending: components["schemas"]["WrappedMoneyPair"];
+      leanest_spending_month?: components["schemas"]["WrappedMonthlySpend"] | null;
+      /** Monthly */
+      monthly?: components["schemas"]["WrappedMonthlySpend"][];
+      net_spending: components["schemas"]["WrappedMoneyPair"];
+      peak_spending_month?: components["schemas"]["WrappedMonthlySpend"] | null;
+      /** Savings Rate Pct */
+      savings_rate_pct?: string | null;
+      surplus: components["schemas"]["WrappedMoneyPair"];
+      total_income: components["schemas"]["WrappedMoneyPair"];
+    };
+    /**
+     * WrappedCategoryRank
+     * @description One top net spending category for the year.
+     */
+    WrappedCategoryRank: {
+      amount: components["schemas"]["WrappedMoneyPair"];
+      /** Category Id */
+      category_id: string;
+      /** Name */
+      name: string;
+      /** Parent Name */
+      parent_name?: string | null;
+      /** Share Pct */
+      share_pct: string;
+      /** Tx Count */
+      tx_count: number;
+    };
+    /**
+     * WrappedDkBenchmark
+     * @description Comparison against a published Danmarks Statistik household metric.
+     */
+    WrappedDkBenchmark: {
+      /** Benchmark Value */
+      benchmark_value: string;
+      /** Delta */
+      delta: string;
+      /**
+       * Direction
+       * @enum {string}
+       */
+      direction: "higher_is_better" | "lower_is_better" | "informational";
+      /** Household Value */
+      household_value: string;
+      /**
+       * Id
+       * @enum {string}
+       */
+      id:
+        | "dk_net_worth_vs_median"
+        | "dk_net_worth_vs_mean"
+        | "dk_savings_rate"
+        | "dk_annual_spending"
+        | "dk_groceries_share"
+        | "dk_housing_share";
+      /** Ratio */
+      ratio?: string | null;
+      /** Reference Year */
+      reference_year: number;
+      /** Source Table */
+      source_table: string;
+      /**
+       * Unit
+       * @enum {string}
+       */
+      unit: "dkk" | "pct";
+    };
+    /**
+     * WrappedHeadline
+     * @description Hero net-worth trajectory for the wrapped year.
+     */
+    WrappedHeadline: {
+      /** End Date */
+      end_date?: string | null;
+      end_net_worth: components["schemas"]["WrappedMoneyPair"];
+      net_worth_delta: components["schemas"]["WrappedMoneyPair"];
+      /** Net Worth Delta Pct */
+      net_worth_delta_pct?: string | null;
+      /** Peak Date */
+      peak_date?: string | null;
+      peak_net_worth: components["schemas"]["WrappedMoneyPair"];
+      /** Sparkline */
+      sparkline?: components["schemas"]["WrappedSparklinePoint"][];
+      /** Start Date */
+      start_date?: string | null;
+      start_net_worth: components["schemas"]["WrappedMoneyPair"];
+    };
+    /**
+     * WrappedMerchantRank
+     * @description One top expense merchant/counterparty by spend or visit count.
+     */
+    WrappedMerchantRank: {
+      amount: components["schemas"]["WrappedMoneyPair"];
+      /** Label */
+      label: string;
+      /** Tx Count */
+      tx_count: number;
+    };
+    /**
+     * WrappedMoneyPair
+     * @description Exact monetary amount reported in EUR and DKK in parallel.
+     */
+    WrappedMoneyPair: {
+      /** Dkk */
+      dkk: string;
+      /** Eur */
+      eur: string;
+    };
+    /**
+     * WrappedMonthlySpend
+     * @description One calendar month's net spending and income.
+     */
+    WrappedMonthlySpend: {
+      income: components["schemas"]["WrappedMoneyPair"];
+      /** Month */
+      month: number;
+      spending: components["schemas"]["WrappedMoneyPair"];
+    };
+    /**
+     * WrappedSparklinePoint
+     * @description One sampled point in the annual net-worth sparkline.
+     */
+    WrappedSparklinePoint: {
+      /**
+       * As Of
+       * Format: date
+       */
+      as_of: string;
+      /** Dkk */
+      dkk: string;
+      /** Eur */
+      eur: string;
+    };
+    /**
+     * WrappedSpendingDna
+     * @description Spending personality metrics: categories, merchants, cadence, currencies.
+     */
+    WrappedSpendingDna: {
+      biggest_spending_day?: components["schemas"]["WrappedBiggestDay"] | null;
+      /**
+       * Busiest Weekday
+       * @description ISO weekday index (0=Monday .. 6=Sunday) with most expense transactions.
+       */
+      busiest_weekday?: number | null;
+      /**
+       * Busiest Weekday Tx Count
+       * @default 0
+       */
+      busiest_weekday_tx_count: number;
+      /** Dkk Spending Share Pct */
+      dkk_spending_share_pct?: string | null;
+      /** Eur Spending Share Pct */
+      eur_spending_share_pct?: string | null;
+      most_frequent_category?: components["schemas"]["WrappedCategoryRank"] | null;
+      most_visited_merchant?: components["schemas"]["WrappedMerchantRank"] | null;
+      /** Top Categories */
+      top_categories?: components["schemas"]["WrappedCategoryRank"][];
+      /** Top Merchants By Spend */
+      top_merchants_by_spend?: components["schemas"]["WrappedMerchantRank"][];
+    };
+    /**
+     * WrappedWatchout
+     * @description Candid risk or inefficiency signal detected from the year's numbers.
+     */
+    WrappedWatchout: {
+      amount?: components["schemas"]["WrappedMoneyPair"] | null;
+      /**
+       * Code
+       * @enum {string}
+       */
+      code:
+        | "cash_drag"
+        | "food_dining_spike"
+        | "pkv_reimbursement_gap"
+        | "subscription_creep"
+        | "shopping_concentration"
+        | "fee_and_tax_drag"
+        | "unclassified_residual"
+        | "single_account_concentration";
+      /** Count */
+      count?: number | null;
+      /** Label */
+      label?: string | null;
+      /** Months */
+      months?: string | null;
+      /**
+       * Severity
+       * @enum {string}
+       */
+      severity: "high" | "medium" | "info";
+      /** Share Pct */
+      share_pct?: string | null;
+    };
+    /**
+     * WrappedWealthEngine
+     * @description Breakdown of savings contributions vs. market appreciation.
+     */
+    WrappedWealthEngine: {
+      /** Asset Classes */
+      asset_classes?: components["schemas"]["WrappedAssetClassSlice"][];
+      best_account?: components["schemas"]["WrappedAccountHighlight"] | null;
+      market_gain: components["schemas"]["WrappedMoneyPair"];
+      /** Market Months Of Spending */
+      market_months_of_spending?: string | null;
+      net_contributions: components["schemas"]["WrappedMoneyPair"];
+      /** Twr Dkk Pct */
+      twr_dkk_pct?: string | null;
+      /** Twr Eur Pct */
+      twr_eur_pct?: string | null;
+    };
   };
   responses: never;
   parameters: never;
@@ -5148,6 +5483,38 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ReferenceIndexStatusOut"];
+        };
+      };
+    };
+  };
+  wrapped_annual_wrapped_annual_get: {
+    parameters: {
+      query?: {
+        /** @description Calendar year to summarize. Defaults to the latest completed year with data. */
+        year?: number | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WrappedAnnualResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
     };

@@ -62,6 +62,7 @@ class TestOpenApiSchema:
             "/household/reports/transactions",
             "/vendors/reference-index/status",
             "/vendors/reference-index/search",
+            "/wrapped/annual",
         }
 
     def test_render_is_deterministic(self) -> None:

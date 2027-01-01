@@ -4,6 +4,7 @@ const shell = {
     overview: "Overview",
     performance: "Performance",
     spending: "Spending",
+    wrapped: "Wrapped",
     ask: "Ask Penge",
     imports: "Imports",
     connections: "Connections",

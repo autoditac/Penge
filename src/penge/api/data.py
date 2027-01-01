@@ -1200,3 +1200,20 @@ def fetch_freshness() -> list[dict[str, object]]:
         row = _rows(_FRESHNESS_SQL_TEMPLATE.format(mart=mart), {})[0]
         out.append({"mart": mart, **row})
     return out
+
+
+_WRAPPED_YEARS_SQL = """
+    select distinct extract(year from as_of)::int as year
+    from analytics_marts.mart_net_worth_daily
+    order by year desc
+"""
+
+
+def fetch_wrapped_years() -> list[int]:
+    """Return distinct calendar years present in ``mart_net_worth_daily`` (newest first)."""
+    years: list[int] = []
+    for row in _rows(_WRAPPED_YEARS_SQL, {}):
+        raw = row.get("year")
+        if isinstance(raw, int) and not isinstance(raw, bool):
+            years.append(raw)
+    return years

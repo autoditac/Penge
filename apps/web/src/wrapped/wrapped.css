@@ -1,0 +1,337 @@
+/* Penge Wrapped — Spotify-Wrapped-inspired editorial story stage & animations */
+
+@keyframes wrappedOrbFloatA {
+    0%,
+    100% {
+        transform: translate3d(0, 0, 0) scale(1);
+    }
+    50% {
+        transform: translate3d(38px, -28px, 0) scale(1.12);
+    }
+}
+
+@keyframes wrappedOrbFloatB {
+    0%,
+    100% {
+        transform: translate3d(0, 0, 0) scale(1);
+    }
+    50% {
+        transform: translate3d(-44px, 32px, 0) scale(1.15);
+    }
+}
+
+@keyframes wrappedFadeUp {
+    0% {
+        opacity: 0;
+        transform: translate3d(0, 26px, 0);
+    }
+    100% {
+        opacity: 1;
+        transform: translate3d(0, 0, 0);
+    }
+}
+
+@keyframes wrappedScalePop {
+    0% {
+        opacity: 0;
+        transform: scale(0.88) translate3d(0, 14px, 0);
+    }
+    70% {
+        opacity: 1;
+        transform: scale(1.02) translate3d(0, -2px, 0);
+    }
+    100% {
+        opacity: 1;
+        transform: scale(1) translate3d(0, 0, 0);
+    }
+}
+
+@keyframes wrappedBarGrow {
+    0% {
+        transform: scaleX(0);
+    }
+    100% {
+        transform: scaleX(1);
+    }
+}
+
+@keyframes wrappedColGrow {
+    0% {
+        transform: scaleY(0);
+    }
+    100% {
+        transform: scaleY(1);
+    }
+}
+
+@keyframes wrappedStrokeDraw {
+    0% {
+        stroke-dashoffset: 1000;
+    }
+    100% {
+        stroke-dashoffset: 0;
+    }
+}
+
+@keyframes wrappedConfettiDrop {
+    0% {
+        opacity: 0;
+        transform: translate3d(0, -24px, 0) rotate(0deg);
+    }
+    15% {
+        opacity: 0.9;
+    }
+    85% {
+        opacity: 0.7;
+    }
+    100% {
+        opacity: 0;
+        transform: translate3d(var(--confetti-dx, 18px), 420px, 0) rotate(320deg);
+    }
+}
+
+.wrappedStage {
+    position: relative;
+    overflow: hidden;
+    border-radius: 24px;
+    min-height: clamp(560px, 72vh, 760px);
+    padding: clamp(1.25rem, 3vw, 2.5rem);
+    color: #f7f7f5;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 1.5rem;
+    box-shadow: 0 28px 64px rgba(0, 0, 0, 0.35);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    transition: background 600ms cubic-bezier(0.22, 1, 0.36, 1);
+    user-select: none;
+    touch-action: pan-y;
+}
+
+/* 8 slide-specific ambient moods */
+.wrappedTheme-hero {
+    background: radial-gradient(circle at 18% 18%, #0d6e58 0%, #092626 48%, #0a1014 100%);
+    --wrapped-accent: #5eead4;
+    --wrapped-orb-a: rgba(52, 211, 153, 0.42);
+    --wrapped-orb-b: rgba(56, 189, 248, 0.28);
+}
+
+.wrappedTheme-wealth {
+    background: radial-gradient(circle at 82% 16%, #925614 0%, #2b1a0c 52%, #110d0a 100%);
+    --wrapped-accent: #fbbf24;
+    --wrapped-orb-a: rgba(251, 191, 36, 0.36);
+    --wrapped-orb-b: rgba(16, 185, 129, 0.25);
+}
+
+.wrappedTheme-cashflow {
+    background: radial-gradient(circle at 20% 80%, #2f3b98 0%, #15193b 50%, #0b0e1d 100%);
+    --wrapped-accent: #93c5fd;
+    --wrapped-orb-a: rgba(99, 102, 241, 0.42);
+    --wrapped-orb-b: rgba(45, 212, 191, 0.28);
+}
+
+.wrappedTheme-dna {
+    background: radial-gradient(circle at 80% 20%, #9b2c4e 0%, #2e1120 52%, #120911 100%);
+    --wrapped-accent: #fda4af;
+    --wrapped-orb-a: rgba(244, 114, 182, 0.36);
+    --wrapped-orb-b: rgba(251, 146, 60, 0.26);
+}
+
+.wrappedTheme-achievements {
+    background: radial-gradient(circle at 50% 10%, #116448 0%, #0c2c24 52%, #071312 100%);
+    --wrapped-accent: #6ee7b7;
+    --wrapped-orb-a: rgba(16, 185, 129, 0.44);
+    --wrapped-orb-b: rgba(250, 204, 21, 0.3);
+}
+
+.wrappedTheme-dk {
+    background: radial-gradient(circle at 18% 22%, #991b2e 0%, #281321 52%, #101322 100%);
+    --wrapped-accent: #fca5a5;
+    --wrapped-orb-a: rgba(239, 68, 68, 0.34);
+    --wrapped-orb-b: rgba(96, 165, 250, 0.28);
+}
+
+.wrappedTheme-watchouts {
+    background: radial-gradient(circle at 84% 78%, #8f3a18 0%, #2b1512 52%, #140b0b 100%);
+    --wrapped-accent: #fdba74;
+    --wrapped-orb-a: rgba(249, 115, 22, 0.35);
+    --wrapped-orb-b: rgba(244, 63, 94, 0.28);
+}
+
+.wrappedTheme-finale {
+    background: radial-gradient(circle at 50% 0%, #283635 0%, #15171a 55%, #090a0c 100%);
+    --wrapped-accent: #fde68a;
+    --wrapped-orb-a: rgba(253, 224, 71, 0.22);
+    --wrapped-orb-b: rgba(94, 234, 212, 0.22);
+}
+
+.wrappedOrb {
+    position: absolute;
+    border-radius: 999px;
+    filter: blur(72px);
+    pointer-events: none;
+    z-index: 0;
+    will-change: transform;
+}
+
+.wrappedOrbA {
+    width: 340px;
+    height: 340px;
+    top: -80px;
+    right: -60px;
+    background: var(--wrapped-orb-a);
+    animation: wrappedOrbFloatA 12s ease-in-out infinite;
+}
+
+.wrappedOrbB {
+    width: 300px;
+    height: 300px;
+    bottom: -90px;
+    left: -60px;
+    background: var(--wrapped-orb-b);
+    animation: wrappedOrbFloatB 15s ease-in-out infinite;
+}
+
+.wrappedProgressRow {
+    position: relative;
+    z-index: 2;
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    gap: 6px;
+}
+
+.wrappedProgressSeg {
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.22);
+    overflow: hidden;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+}
+
+.wrappedProgressFill {
+    height: 100%;
+    border-radius: 999px;
+    background: #ffffff;
+    transform-origin: left center;
+    transition: transform 350ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.wrappedSlideBody {
+    position: relative;
+    z-index: 2;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 1.25rem;
+}
+
+.wrappedAnimUp {
+    animation: wrappedFadeUp 580ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.wrappedAnimPop {
+    animation: wrappedScalePop 620ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.wrappedBarFill {
+    transform-origin: left center;
+    animation: wrappedBarGrow 820ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.wrappedColFill {
+    transform-origin: bottom center;
+    animation: wrappedColGrow 780ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.wrappedSparklinePath {
+    stroke-dasharray: 1000;
+    stroke-dashoffset: 0;
+    animation: wrappedStrokeDraw 1400ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.wrappedCardGlass {
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    backdrop-filter: blur(10px);
+    border-radius: 16px;
+    padding: 1rem 1.15rem;
+}
+
+.wrappedHeroNumber {
+    font-family: var(--font-display);
+    font-size: clamp(2.5rem, 6.5vw, 4.75rem);
+    font-weight: 700;
+    line-height: 1.02;
+    letter-spacing: -0.025em;
+    font-variant-numeric: tabular-nums;
+}
+
+.wrappedKicker {
+    text-transform: uppercase;
+    letter-spacing: 0.14em;
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--wrapped-accent);
+}
+
+.wrappedHeadline {
+    font-family: var(--font-display);
+    font-size: clamp(1.55rem, 3.2vw, 2.35rem);
+    font-weight: 600;
+    line-height: 1.15;
+    margin: 0;
+}
+
+.wrappedConfettiLayer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+    z-index: 1;
+}
+
+.wrappedConfettiPiece {
+    position: absolute;
+    top: -12px;
+    width: 9px;
+    height: 14px;
+    border-radius: 2px;
+    animation: wrappedConfettiDrop 3.6s ease-in infinite;
+}
+
+.wrappedPosterGrid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 1.5rem;
+}
+
+.wrappedStageFooter {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .wrappedOrbA,
+    .wrappedOrbB,
+    .wrappedAnimUp,
+    .wrappedAnimPop,
+    .wrappedBarFill,
+    .wrappedColFill,
+    .wrappedSparklinePath,
+    .wrappedConfettiPiece {
+        animation: none !important;
+        transition: none !important;
+    }
+    .wrappedConfettiLayer {
+        display: none;
+    }
+}

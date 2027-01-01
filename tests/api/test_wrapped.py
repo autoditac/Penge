@@ -1096,8 +1096,10 @@ def test_build_wrapped_response_computes_invested_twr_excluding_cash_and_real_es
         categories=_make_categories(),
         fee_rows=[],
     )
-    assert handover_resp.wealth_engine.invested_twr_eur_pct is not None
-    assert handover_resp.wealth_engine.invested_twr_eur_pct > Decimal("9.00")
+    # 19 verified days at +0.5%/day -> (1.005**19 - 1) * 100 = 9.94%; the day-20
+    # handover valuation jump is excluded rather than counted as investment growth.
+    assert handover_resp.wealth_engine.invested_twr_eur_pct == Decimal("9.94")
+    assert handover_resp.wealth_engine.invested_twr_dkk_pct == Decimal("9.94")
 
     # A handover row with a corrupted flow wiping out capital at risk must still fail closed.
     corrupted_handover_rows = [

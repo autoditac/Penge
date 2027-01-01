@@ -1004,6 +1004,130 @@ def test_build_wrapped_response_computes_invested_twr_excluding_cash_and_real_es
     assert corrupted.wealth_engine.invested_twr_eur_pct is None
     assert corrupted.wealth_engine.invested_twr_dkk_pct is None
 
+    # Explicit PFA handover (pension -> fund with begin=0, end>0, is_pfa_handover=True)
+    # skips the handover day without failing closed when >=90% of days are verified.
+    handover_rows: list[dict[str, object]] = []
+    sec_mv = Decimal("100000")
+    pen_mv = Decimal("100000")
+    for idx in range(1, 21):
+        day = date(2026, 1, idx)
+        next_sec = sec_mv * Decimal("1.005")
+        next_pen = pen_mv * Decimal("1.005")
+        if idx < 20:
+            handover_rows.append(
+                {
+                    "scope_key": "security",
+                    "as_of": day,
+                    "begin_mv_eur": sec_mv,
+                    "end_mv_eur": next_sec,
+                    "onboarding_eur": Decimal("0"),
+                    "net_flow_eur": Decimal("0"),
+                    "return_factor_eur": Decimal("1.005"),
+                    "begin_mv_dkk": sec_mv * Decimal("7.46"),
+                    "end_mv_dkk": next_sec * Decimal("7.46"),
+                    "onboarding_dkk": Decimal("0"),
+                    "net_flow_dkk": Decimal("0"),
+                    "return_factor_dkk": Decimal("1.005"),
+                }
+            )
+            handover_rows.append(
+                {
+                    "scope_key": "pension",
+                    "as_of": day,
+                    "begin_mv_eur": pen_mv,
+                    "end_mv_eur": next_pen,
+                    "onboarding_eur": Decimal("0"),
+                    "net_flow_eur": Decimal("0"),
+                    "return_factor_eur": Decimal("1.005"),
+                    "begin_mv_dkk": pen_mv * Decimal("7.46"),
+                    "end_mv_dkk": next_pen * Decimal("7.46"),
+                    "onboarding_dkk": Decimal("0"),
+                    "net_flow_dkk": Decimal("0"),
+                    "return_factor_dkk": Decimal("1.005"),
+                }
+            )
+        else:
+            handover_rows.append(
+                {
+                    "scope_key": "security",
+                    "as_of": day,
+                    "begin_mv_eur": sec_mv,
+                    "end_mv_eur": next_sec,
+                    "onboarding_eur": Decimal("0"),
+                    "net_flow_eur": Decimal("0"),
+                    "return_factor_eur": Decimal("1.005"),
+                    "begin_mv_dkk": sec_mv * Decimal("7.46"),
+                    "end_mv_dkk": next_sec * Decimal("7.46"),
+                    "onboarding_dkk": Decimal("0"),
+                    "net_flow_dkk": Decimal("0"),
+                    "return_factor_dkk": Decimal("1.005"),
+                }
+            )
+            handover_rows.append(
+                {
+                    "scope_key": "fund",
+                    "as_of": day,
+                    "begin_mv_eur": Decimal("0"),
+                    "end_mv_eur": next_pen,
+                    "onboarding_eur": Decimal("0"),
+                    "net_flow_eur": Decimal("0"),
+                    "return_factor_eur": None,
+                    "is_pfa_handover": True,
+                    "begin_mv_dkk": Decimal("0"),
+                    "end_mv_dkk": next_pen * Decimal("7.46"),
+                    "onboarding_dkk": Decimal("0"),
+                    "net_flow_dkk": Decimal("0"),
+                    "return_factor_dkk": None,
+                }
+            )
+        sec_mv = next_sec
+        pen_mv = next_pen
+
+    handover_resp = build_wrapped_response(
+        year=2026,
+        available_years=[2026],
+        net_worth_rows=[],
+        household_returns_rows=household_rows,
+        asset_class_returns_rows=handover_rows,
+        account_returns_rows=[],
+        accounts=[],
+        year_end_balances=[],
+        transactions=[],
+        categories=_make_categories(),
+        fee_rows=[],
+    )
+    assert handover_resp.wealth_engine.invested_twr_eur_pct is not None
+    assert handover_resp.wealth_engine.invested_twr_eur_pct > Decimal("9.00")
+
+    # A handover row with a corrupted flow wiping out capital at risk must still fail closed.
+    corrupted_handover_rows = [
+        *handover_rows[:-1],
+        {
+            **handover_rows[-1],
+            "begin_mv_eur": Decimal("1000"),
+            "net_flow_eur": Decimal("-1000"),
+            "end_mv_eur": Decimal("1200"),
+            "begin_mv_dkk": Decimal("7460"),
+            "net_flow_dkk": Decimal("-7460"),
+            "end_mv_dkk": Decimal("8952"),
+        },
+    ]
+    corrupted_resp = build_wrapped_response(
+        year=2026,
+        available_years=[2026],
+        net_worth_rows=[],
+        household_returns_rows=household_rows,
+        asset_class_returns_rows=corrupted_handover_rows,
+        account_returns_rows=[],
+        accounts=[],
+        year_end_balances=[],
+        transactions=[],
+        categories=_make_categories(),
+        fee_rows=[],
+    )
+    assert corrupted_resp.wealth_engine.invested_twr_eur_pct is None
+    assert corrupted_resp.wealth_engine.invested_twr_dkk_pct is None
+
 
 def test_wrapped_annual_route(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(data, "fetch_wrapped_years", lambda: [2026])

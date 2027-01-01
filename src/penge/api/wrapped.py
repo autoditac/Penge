@@ -271,10 +271,6 @@ def _twr_pct_from_rows(
         prev_end = end
         flow = _dec(row.get(f"net_flow_{suffix}"))
         onboarding = _dec(row.get(f"onboarding_{suffix}"))
-        if _is_unknown_flow_row(
-            row, suffix, begin=begin, end=end, onboarding=onboarding, flow=flow
-        ):
-            continue
         point = ReturnPoint(
             as_of=as_of,
             begin_value=begin,
@@ -284,14 +280,14 @@ def _twr_pct_from_rows(
         )
         if point.denominator <= ZERO and point.end_value > ZERO:
             return None
+        if _is_unknown_flow_row(
+            row, suffix, begin=begin, end=end, onboarding=onboarding, flow=flow
+        ):
+            continue
         attributed_days += 1
         if point.factor is not None:
             factors.append(point.factor)
-    if (
-        not factors
-        or attributed_days == 0
-        or Decimal(attributed_days) / Decimal(len(rows)) < min_attributed_ratio
-    ):
+    if attributed_days == 0 or Decimal(attributed_days) / Decimal(len(rows)) < min_attributed_ratio:
         return None
     return _q2((chain_linked_twr(factors) - Decimal("1")) * HUNDRED)
 

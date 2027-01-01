@@ -708,6 +708,86 @@ def test_wrapped_trailing_pfa_window_excludes_unattributed_days() -> None:
     assert resp.wealth_engine.best_account is None
 
 
+def test_wrapped_twr_dormant_zero_and_handover_data_gap() -> None:
+    """Dormant attributed series return 0.00%; positive-value gaps on handover still fail closed."""
+    dormant_rows = [
+        {
+            "as_of": date(2026, 1, 1),
+            "begin_mv_eur": Decimal("0"),
+            "end_mv_eur": Decimal("0"),
+            "onboarding_eur": Decimal("0"),
+            "net_flow_eur": Decimal("0"),
+            "return_factor_eur": None,
+            "is_pfa_handover": False,
+            "begin_mv_dkk": Decimal("0"),
+            "end_mv_dkk": Decimal("0"),
+            "onboarding_dkk": Decimal("0"),
+            "net_flow_dkk": Decimal("0"),
+            "return_factor_dkk": None,
+        }
+    ]
+    dormant_resp = build_wrapped_response(
+        year=2026,
+        available_years=[2026],
+        net_worth_rows=[],
+        household_returns_rows=dormant_rows,
+        account_returns_rows=[],
+        accounts=[],
+        year_end_balances=[],
+        transactions=[],
+        categories=(),
+        fee_rows=[],
+    )
+    assert dormant_resp.wealth_engine.twr_eur_pct == Decimal("0.00")
+
+    # Handover row with non-positive capital at risk but positive end value is a data gap -> None.
+    gap_rows = [
+        {
+            "as_of": date(2026, 1, day),
+            "begin_mv_eur": Decimal("100"),
+            "end_mv_eur": Decimal("100"),
+            "onboarding_eur": Decimal("0"),
+            "net_flow_eur": Decimal("0"),
+            "return_factor_eur": Decimal("1"),
+            "is_pfa_handover": False,
+            "begin_mv_dkk": Decimal("746"),
+            "end_mv_dkk": Decimal("746"),
+            "onboarding_dkk": Decimal("0"),
+            "net_flow_dkk": Decimal("0"),
+            "return_factor_dkk": Decimal("1"),
+        }
+        for day in range(1, 11)
+    ] + [
+        {
+            "as_of": date(2026, 1, 11),
+            "begin_mv_eur": Decimal("100"),
+            "end_mv_eur": Decimal("120"),
+            "onboarding_eur": Decimal("0"),
+            "net_flow_eur": Decimal("-100"),
+            "return_factor_eur": None,
+            "is_pfa_handover": True,
+            "begin_mv_dkk": Decimal("746"),
+            "end_mv_dkk": Decimal("895.20"),
+            "onboarding_dkk": Decimal("0"),
+            "net_flow_dkk": Decimal("-746"),
+            "return_factor_dkk": None,
+        }
+    ]
+    gap_resp = build_wrapped_response(
+        year=2026,
+        available_years=[2026],
+        net_worth_rows=[],
+        household_returns_rows=gap_rows,
+        account_returns_rows=[],
+        accounts=[],
+        year_end_balances=[],
+        transactions=[],
+        categories=(),
+        fee_rows=[],
+    )
+    assert gap_resp.wealth_engine.twr_eur_pct is None
+
+
 def test_wrapped_annual_route(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(data, "fetch_wrapped_years", lambda: [2026])
     monkeypatch.setattr(

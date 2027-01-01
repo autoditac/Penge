@@ -113,6 +113,7 @@ describe("AppShell", () => {
     expect(screen.getByRole("link", { name: /Overview/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Performance/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Spending/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Wrapped/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Ask Penge/ })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Planning/ })).not.toBeInTheDocument();
     expect(screen.getByText("page body")).toBeInTheDocument();

@@ -6,6 +6,7 @@ const shell: Translation<typeof en> = {
     overview: "Übersicht",
     performance: "Rendite",
     spending: "Ausgaben",
+    wrapped: "Wrapped",
     ask: "Frag Penge",
     imports: "Importe",
     connections: "Verbindungen",

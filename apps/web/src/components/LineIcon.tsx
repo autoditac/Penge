@@ -5,6 +5,8 @@ const paths = {
   overview: "M3 4h7v9H3zM14 4h7v5h-7zM3 17h7v3H3zM14 13h7v7h-7z",
   performance: "M3 18l6-7 4 3 8-10M15 4h6v6",
   spending: "M4 5h16v15l-4-2-4 2-4-2-4 2zM8 9h8m-8 4h5",
+  wrapped:
+    "M12 3l2.2 5.3L20 10.5l-5.8 2.2L12 18l-2.2-5.3L4 10.5l5.8-2.2zM18.5 3.5l.8 1.7 1.7.8-1.7.8-.8 1.7-.8-1.7-1.7-.8 1.7-.8z",
   ask: "M4 5h16v11H9l-5 4V5zM8 9h8m-8 4h5",
   more: "M3 6h18M3 12h18M3 18h18",
   settings: "M4 21v-7m0-4V3m8 18v-9m0-4V3m8 18v-5m0-4V3M1 14h6m2-6h6m2 8h6",

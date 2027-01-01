@@ -1,0 +1,628 @@
+"""Unit and route tests for the annual Penge Wrapped endpoint (ADR-0080)."""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+import pytest
+from fastapi.testclient import TestClient
+
+from penge.analytics.household import (
+    AllocationTreatment,
+    BankAllocation,
+    BankTransaction,
+    Category,
+    PaymentDetail,
+    PaymentDetailAllocation,
+    PaymentEventKind,
+)
+from penge.api import data
+from penge.api.app import create_app
+from penge.api.wrapped import build_wrapped_response, resolve_default_wrapped_year
+
+
+def _make_categories() -> tuple[Category, ...]:
+    return (
+        Category("cat-sal", None, "income", "Salary", 1, False, 1),
+        Category("cat-groc", None, "expense", "Groceries", 1, False, 1),
+        Category("cat-din", None, "expense", "Dining", 2, False, 1),
+        Category("cat-house", None, "expense", "Housing", 3, False, 1),
+        Category("cat-shop", None, "expense", "Shopping", 4, False, 1),
+        Category("cat-sub", None, "expense", "Subscriptions", 5, False, 1),
+        Category("cat-health", None, "expense", "Health", 6, False, 1),
+        Category(
+            "cat-pkv",
+            "cat-health",
+            "expense",
+            "Private medical (PKV & Beihilfe)",
+            1,
+            False,
+            1,
+        ),
+    )
+
+
+def _expense_tx(
+    tx_id: str,
+    day: date,
+    cat_id: str,
+    eur: str,
+    *,
+    counterparty: str = "Demo Merchant",
+    currency: str = "EUR",
+    paypal_merchant: str | None = None,
+) -> BankTransaction:
+    amt_eur = -Decimal(eur)
+    amt_dkk = (amt_eur * Decimal("7.46")).quantize(Decimal("0.01"))
+    native = amt_eur if currency == "EUR" else amt_dkk
+    details: tuple[PaymentDetailAllocation, ...] = ()
+    if paypal_merchant is not None:
+        details = (
+            PaymentDetailAllocation(
+                detail=PaymentDetail(
+                    detail_id=f"det-{tx_id}",
+                    external_reference=f"ext-{tx_id}",
+                    revision=1,
+                    amount=native,
+                    currency=currency,
+                    event_kind=PaymentEventKind.PURCHASE,
+                    merchant_name=paypal_merchant,
+                    reference=None,
+                    source_date=day,
+                ),
+                bank_amount=native,
+                detail_revision=1,
+                approved=True,
+            ),
+        )
+    return BankTransaction(
+        transaction_id=tx_id,
+        value_date=day,
+        account_id="acct-cash",
+        entity_id="ent-1",
+        amount_native=native,
+        currency=currency,
+        allocations=(
+            BankAllocation(
+                category_id=cat_id,
+                treatment=AllocationTreatment.EXPENSE,
+                amount_native=native,
+                amount_eur=amt_eur,
+                amount_dkk=amt_dkk,
+            ),
+        ),
+        payment_details=details,
+        description=counterparty,
+        counterparty=counterparty,
+    )
+
+
+def _income_tx(tx_id: str, day: date, eur: str) -> BankTransaction:
+    amt_eur = Decimal(eur)
+    amt_dkk = (amt_eur * Decimal("7.46")).quantize(Decimal("0.01"))
+    return BankTransaction(
+        transaction_id=tx_id,
+        value_date=day,
+        account_id="acct-cash",
+        entity_id="ent-1",
+        amount_native=amt_eur,
+        currency="EUR",
+        allocations=(
+            BankAllocation(
+                category_id="cat-sal",
+                treatment=AllocationTreatment.INCOME,
+                amount_native=amt_eur,
+                amount_eur=amt_eur,
+                amount_dkk=amt_dkk,
+            ),
+        ),
+        description="Monthly Salary",
+        counterparty="Example Employer",
+    )
+
+
+def test_resolve_default_wrapped_year_prefers_latest_completed() -> None:
+    assert resolve_default_wrapped_year([2027, 2026, 2025], today=date(2027, 1, 1)) == 2026
+    assert resolve_default_wrapped_year([2027], today=date(2027, 1, 1)) == 2027
+    assert resolve_default_wrapped_year([], today=date(2027, 1, 1)) == 2026
+
+
+def test_build_wrapped_response_computes_metrics_benchmarks_wins_and_watchouts() -> None:
+    categories = _make_categories()
+    net_worth_rows = [
+        {
+            "as_of": date(2026, 1, 1),
+            "balance_eur": Decimal("280000"),
+            "balance_dkk": Decimal("2088800"),
+        },
+        {
+            "as_of": date(2026, 6, 30),
+            "balance_eur": Decimal("340000"),
+            "balance_dkk": Decimal("2536400"),
+        },
+        {
+            "as_of": date(2026, 11, 30),
+            "balance_eur": Decimal("365000"),
+            "balance_dkk": Decimal("2722900"),
+        },
+        {
+            "as_of": date(2026, 12, 31),
+            "balance_eur": Decimal("360000"),
+            "balance_dkk": Decimal("2685600"),
+        },
+    ]
+    household_returns_rows = [
+        {
+            "as_of": date(2026, 1, 2),
+            "begin_mv_eur": Decimal("280000"),
+            "end_mv_eur": Decimal("335000"),
+            "onboarding_eur": Decimal("0"),
+            "net_flow_eur": Decimal("20000"),
+            "return_factor_eur": Decimal("1.1166667"),
+            "begin_mv_dkk": Decimal("2088800"),
+            "end_mv_dkk": Decimal("2499100"),
+            "onboarding_dkk": Decimal("0"),
+            "net_flow_dkk": Decimal("149200"),
+            "return_factor_dkk": Decimal("1.1166667"),
+        },
+        {
+            "as_of": date(2026, 12, 31),
+            "begin_mv_eur": Decimal("335000"),
+            "end_mv_eur": Decimal("360000"),
+            "onboarding_eur": Decimal("0"),
+            "net_flow_eur": Decimal("10000"),
+            "return_factor_eur": Decimal("1.0434783"),
+            "begin_mv_dkk": Decimal("2499100"),
+            "end_mv_dkk": Decimal("2685600"),
+            "onboarding_dkk": Decimal("0"),
+            "net_flow_dkk": Decimal("74600"),
+            "return_factor_dkk": Decimal("1.0434783"),
+        },
+    ]
+    account_returns_rows = [
+        {
+            "scope_key": "acct-etf",
+            "as_of": date(2026, 12, 31),
+            "begin_mv_eur": Decimal("100000"),
+            "end_mv_eur": Decimal("118000"),
+            "onboarding_eur": Decimal("0"),
+            "net_flow_eur": Decimal("0"),
+            "return_factor_eur": Decimal("1.18"),
+            "begin_mv_dkk": Decimal("746000"),
+            "end_mv_dkk": Decimal("880280"),
+            "onboarding_dkk": Decimal("0"),
+            "net_flow_dkk": Decimal("0"),
+            "return_factor_dkk": Decimal("1.18"),
+        },
+    ]
+    accounts = [
+        {"id": "acct-cash", "name": "Example Checking", "provider": "gls", "kind": "checking"},
+        {
+            "id": "acct-etf",
+            "name": "Example ETF Depot",
+            "provider": "nordnet",
+            "kind": "aktiedepot",
+        },
+        {"id": "acct-home", "name": "Example Home", "provider": "manual", "kind": "real_estate"},
+    ]
+    year_end_balances = [
+        {
+            "account_id": "acct-cash",
+            "balance_eur": Decimal("70000"),
+            "balance_dkk": Decimal("522200"),
+        },
+        {
+            "account_id": "acct-etf",
+            "balance_eur": Decimal("150000"),
+            "balance_dkk": Decimal("1119000"),
+        },
+        {
+            "account_id": "acct-home",
+            "balance_eur": Decimal("140000"),
+            "balance_dkk": Decimal("1044400"),
+        },
+    ]
+
+    txns = [
+        _income_tx("inc-1", date(2026, 1, 30), "50000"),
+        _income_tx("inc-2", date(2026, 7, 30), "50000"),
+        _expense_tx(
+            "exp-1",
+            date(2026, 2, 10),
+            "cat-groc",
+            "9000",
+            counterparty="Bio Market",
+            currency="DKK",
+        ),
+        _expense_tx("exp-2", date(2026, 3, 12), "cat-din", "3000", counterparty="Cafe Nord"),
+        _expense_tx(
+            "exp-3",
+            date(2026, 4, 15),
+            "cat-house",
+            "4000",
+            counterparty="District Heating",
+            currency="DKK",
+        ),
+        _expense_tx(
+            "exp-4",
+            date(2026, 5, 20),
+            "cat-shop",
+            "8000",
+            counterparty="PayPal Europe",
+            paypal_merchant="Online Shop Co",
+        ),
+        _expense_tx("exp-5", date(2026, 6, 18), "cat-sub", "3500", counterparty="Media Sub"),
+        _expense_tx("exp-6", date(2026, 8, 5), "cat-pkv", "6500", counterparty="Clinic Example"),
+    ]
+
+    resp = build_wrapped_response(
+        year=2026,
+        available_years=[2026, 2025],
+        net_worth_rows=net_worth_rows,
+        household_returns_rows=household_returns_rows,
+        account_returns_rows=account_returns_rows,
+        accounts=accounts,
+        year_end_balances=year_end_balances,
+        transactions=txns,
+        categories=categories,
+        fee_rows=[{"fees_eur": Decimal("750"), "fees_dkk": Decimal("5595")}],
+    )
+
+    assert resp.year == 2026
+    assert resp.available_years == [2026, 2025]
+    assert resp.headline.start_net_worth.eur == Decimal("280000.00")
+    assert resp.headline.end_net_worth.eur == Decimal("360000.00")
+    assert resp.headline.peak_date == date(2026, 11, 30)
+    assert resp.headline.net_worth_delta.eur == Decimal("80000.00")
+
+    # Contributions = 30k, Market gain = 50k > 30k -> achievement earned
+    assert resp.wealth_engine.net_contributions.eur == Decimal("30000.00")
+    assert resp.wealth_engine.market_gain.eur == Decimal("50000.00")
+    assert resp.wealth_engine.best_account is not None
+    assert resp.wealth_engine.best_account.account_id == "acct-etf"
+    assert resp.wealth_engine.best_account.twr_eur_pct == Decimal("18.00")
+
+    # Cashflow: 100k income - 34k spending = 66k surplus -> 66.0% savings rate
+    assert resp.cashflow.total_income.eur == Decimal("100000.00")
+    assert resp.cashflow.net_spending.eur == Decimal("34000.00")
+    assert resp.cashflow.savings_rate_pct == Decimal("66.0")
+
+    # PayPal payment detail overrides generic processor label
+    merchant_labels = {m.label for m in resp.spending_dna.top_merchants_by_spend}
+    assert "Online Shop Co" in merchant_labels
+    assert "PayPal Europe" not in merchant_labels
+
+    # Achievements earned
+    win_codes = {w.code for w in resp.achievements}
+    assert {
+        "savings_superstar",
+        "market_outearned_contributions",
+        "net_worth_milestone",
+        "double_digit_twr",
+        "low_housing_burden",
+        "high_classification_hygiene",
+    }.issubset(win_codes)
+
+    # All 6 Danmarks Statistik benchmarks present
+    bench_ids = {b.id for b in resp.dk_benchmarks}
+    assert bench_ids == {
+        "dk_net_worth_vs_median",
+        "dk_net_worth_vs_mean",
+        "dk_savings_rate",
+        "dk_annual_spending",
+        "dk_groceries_share",
+        "dk_housing_share",
+    }
+
+    # Watchouts detected
+    watchout_codes = {w.code for w in resp.watchouts}
+    assert {
+        "cash_drag",
+        "food_dining_spike",
+        "pkv_reimbursement_gap",
+        "subscription_creep",
+        "shopping_concentration",
+        "fee_and_tax_drag",
+        "single_account_concentration",
+    }.issubset(watchout_codes)
+
+
+def test_build_wrapped_response_handles_empty_year() -> None:
+    resp = build_wrapped_response(
+        year=2024,
+        available_years=[],
+        net_worth_rows=[],
+        household_returns_rows=[],
+        account_returns_rows=[],
+        accounts=[],
+        year_end_balances=[],
+        transactions=[],
+        categories=(),
+        fee_rows=[],
+    )
+    assert resp.year == 2024
+    assert resp.coverage_days == 0
+    assert resp.headline.end_net_worth.eur is None
+    assert resp.cashflow.savings_rate_pct is None
+    assert resp.dk_benchmarks == []
+    assert resp.watchouts == []
+
+
+def test_wrapped_integrity_guards() -> None:
+    """Regression tests for completeness, opening anchors, and net daily spend."""
+    categories = _make_categories()
+
+    # 1. Dec 31 prior-year opening anchor captures Jan 1 changes without inflating coverage_days.
+    # 2. Separate EUR and DKK delta percentages when FX shifts across the year.
+    net_worth_rows = [
+        {
+            "as_of": date(2025, 12, 31),
+            "balance_eur": Decimal("100000"),
+            "balance_dkk": Decimal("745000"),
+        },
+        {
+            "as_of": date(2026, 1, 1),
+            "balance_eur": Decimal("101000"),
+            "balance_dkk": Decimal("752450"),
+        },
+        {
+            "as_of": date(2026, 12, 31),
+            "balance_eur": Decimal("110000"),
+            "balance_dkk": Decimal("836000"),
+        },
+    ]
+    # 3. Unknown external flow day (return_factor=None) suppresses market gain & TWR.
+    household_returns_rows = [
+        {
+            "as_of": date(2026, 6, 1),
+            "begin_mv_eur": Decimal("100000"),
+            "end_mv_eur": Decimal("120000"),
+            "onboarding_eur": Decimal("0"),
+            "net_flow_eur": Decimal("0"),
+            "return_factor_eur": None,
+            "begin_mv_dkk": Decimal("746000"),
+            "end_mv_dkk": Decimal("895200"),
+            "onboarding_dkk": Decimal("0"),
+            "net_flow_dkk": Decimal("0"),
+            "return_factor_dkk": None,
+        },
+    ]
+
+    # 4. Same-day refunded €1,000 purchase must NOT outrank another day's €200 expense.
+    # 5. Unclassified €120 debit + €2,400 credit appear in January monthly totals.
+    # 6. Unreconciled PayPal detail does not override bank counterparty.
+    unreconciled_paypal = BankTransaction(
+        transaction_id="tx-unrec",
+        value_date=date(2026, 3, 5),
+        account_id="acct-cash",
+        entity_id="ent-1",
+        amount_native=Decimal("-200.00"),
+        currency="EUR",
+        allocations=(
+            BankAllocation(
+                category_id="cat-shop",
+                treatment=AllocationTreatment.EXPENSE,
+                amount_native=Decimal("-200.00"),
+                amount_eur=Decimal("-200.00"),
+                amount_dkk=Decimal("-1492.00"),
+            ),
+        ),
+        payment_details=(
+            PaymentDetailAllocation(
+                detail=PaymentDetail(
+                    detail_id="det-stale",
+                    external_reference="ext-stale",
+                    revision=2,
+                    amount=Decimal("-200.00"),
+                    currency="EUR",
+                    event_kind=PaymentEventKind.PURCHASE,
+                    merchant_name="Stale Merchant",
+                    source_date=date(2026, 3, 5),
+                ),
+                bank_amount=Decimal("-200.00"),
+                detail_revision=1,  # revision mismatch -> stale!
+                approved=True,
+            ),
+        ),
+        description="PayPal Europe",
+        counterparty="PayPal Europe",
+    )
+    refund_same_day = BankTransaction(
+        transaction_id="tx-ref-1000",
+        value_date=date(2026, 2, 10),
+        account_id="acct-cash",
+        entity_id="ent-1",
+        amount_native=Decimal("1000.00"),
+        currency="EUR",
+        allocations=(
+            BankAllocation(
+                category_id="cat-shop",
+                treatment=AllocationTreatment.REFUND,
+                amount_native=Decimal("1000.00"),
+                amount_eur=Decimal("1000.00"),
+                amount_dkk=Decimal("7460.00"),
+            ),
+        ),
+        description="Refund",
+        counterparty="Store A",
+    )
+    unclassified_jan_debit = BankTransaction(
+        transaction_id="tx-unc-deb",
+        value_date=date(2026, 1, 15),
+        account_id="acct-cash",
+        entity_id="ent-1",
+        amount_native=Decimal("-120.00"),
+        currency="EUR",
+        allocations=(
+            BankAllocation(
+                category_id=None,
+                treatment=AllocationTreatment.UNCLASSIFIED,
+                amount_native=Decimal("-120.00"),
+                amount_eur=Decimal("-120.00"),
+                amount_dkk=Decimal("-895.20"),
+            ),
+        ),
+        description="Unclassified Debit",
+        counterparty="Unknown Debit",
+    )
+    unclassified_jan_credit = BankTransaction(
+        transaction_id="tx-unc-crd",
+        value_date=date(2026, 1, 20),
+        account_id="acct-cash",
+        entity_id="ent-1",
+        amount_native=Decimal("2400.00"),
+        currency="EUR",
+        allocations=(
+            BankAllocation(
+                category_id=None,
+                treatment=AllocationTreatment.UNCLASSIFIED,
+                amount_native=Decimal("2400.00"),
+                amount_eur=Decimal("2400.00"),
+                amount_dkk=Decimal("17904.00"),
+            ),
+        ),
+        description="Unclassified Credit",
+        counterparty="Unknown Credit",
+    )
+
+    resp = build_wrapped_response(
+        year=2026,
+        available_years=[2026],
+        net_worth_rows=net_worth_rows,
+        household_returns_rows=household_returns_rows,
+        account_returns_rows=[],
+        accounts=[],
+        year_end_balances=[],
+        transactions=[
+            _expense_tx(
+                "tx-buy-1000", date(2026, 2, 10), "cat-shop", "1000", counterparty="Store A"
+            ),
+            refund_same_day,
+            unreconciled_paypal,
+            unclassified_jan_debit,
+            unclassified_jan_credit,
+        ],
+        categories=categories,
+        fee_rows=[],
+    )
+
+    # Dec 31 anchor used; coverage_days counts only 2026 days (2)
+    assert resp.coverage_days == 2
+    assert resp.headline.start_date == date(2025, 12, 31)
+    assert resp.headline.net_worth_delta.eur == Decimal("10000.00")
+    assert resp.headline.net_worth_delta_eur_pct == Decimal("10.0")
+    assert resp.headline.net_worth_delta_dkk_pct == Decimal("12.2")
+
+    # Unknown external flow day -> market gain & TWR unavailable
+    assert resp.wealth_engine.market_gain.eur is None
+    assert resp.wealth_engine.twr_eur_pct is None
+    assert "market_outearned_contributions" not in {a.code for a in resp.achievements}
+
+    # Unclassified Jan movements appear in January monthly totals & average divides by 12
+    assert resp.cashflow.monthly[0].spending.eur == Decimal("120.00")
+    assert resp.cashflow.monthly[0].income.eur == Decimal("2400.00")
+    assert resp.cashflow.net_spending.eur == Decimal("320.00")
+    assert resp.cashflow.avg_monthly_spending.eur == Decimal("26.67")
+
+    # Refunded €1,000 day nets to €0, so March 5 (€200) is biggest day
+    assert resp.spending_dna.biggest_spending_day is not None
+    assert resp.spending_dna.biggest_spending_day.day == date(2026, 3, 5)
+    assert resp.spending_dna.biggest_spending_day.amount.eur == Decimal("200.00")
+
+    # Stale PayPal detail ignored -> keeps bank counterparty
+    labels = {m.label for m in resp.spending_dna.top_merchants_by_spend}
+    assert "Stale Merchant" not in labels
+    assert "PayPal Europe" in labels
+
+
+def test_wrapped_incomplete_fx_suppresses_rates_and_benchmarks() -> None:
+    categories = _make_categories()
+    missing_fx_tx = BankTransaction(
+        transaction_id="tx-no-fx",
+        value_date=date(2026, 4, 1),
+        account_id="acct-cash",
+        entity_id="ent-1",
+        amount_native=Decimal("-500.00"),
+        currency="DKK",
+        allocations=(
+            BankAllocation(
+                category_id="cat-groc",
+                treatment=AllocationTreatment.EXPENSE,
+                amount_native=Decimal("-500.00"),
+                amount_eur=None,
+                amount_dkk=Decimal("-500.00"),
+            ),
+        ),
+        description="Missing FX",
+        counterparty="Shop",
+    )
+    resp = build_wrapped_response(
+        year=2026,
+        available_years=[2026],
+        net_worth_rows=[
+            {"as_of": date(2026, 12, 31), "balance_eur": None, "balance_dkk": None},
+        ],
+        household_returns_rows=[],
+        account_returns_rows=[],
+        accounts=[],
+        year_end_balances=[],
+        transactions=[_income_tx("inc-1", date(2026, 1, 30), "5000"), missing_fx_tx],
+        categories=categories,
+        fee_rows=[],
+    )
+    assert resp.headline.end_net_worth.eur is None
+    assert resp.cashflow.net_spending.eur is None
+    assert resp.cashflow.savings_rate_pct is None
+    assert resp.classified_volume_pct is None
+    assert "dk_net_worth_vs_median" not in {b.id for b in resp.dk_benchmarks}
+    assert "dk_savings_rate" not in {b.id for b in resp.dk_benchmarks}
+
+
+def test_wrapped_annual_route(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(data, "fetch_wrapped_years", lambda: [2026])
+    monkeypatch.setattr(
+        data,
+        "fetch_net_worth_total",
+        lambda **_kw: (
+            [
+                {
+                    "as_of": date(2026, 12, 31),
+                    "balance_eur": Decimal("120000"),
+                    "balance_dkk": Decimal("895200"),
+                }
+            ],
+            1,
+        ),
+    )
+    monkeypatch.setattr(
+        data,
+        "fetch_net_worth",
+        lambda **_kw: (
+            [
+                {
+                    "account_id": "a1",
+                    "balance_eur": Decimal("120000"),
+                    "balance_dkk": Decimal("895200"),
+                }
+            ],
+            1,
+        ),
+    )
+    monkeypatch.setattr(data, "fetch_returns_window", lambda **_kw: [])
+    monkeypatch.setattr(
+        data,
+        "fetch_accounts",
+        lambda: [{"id": "a1", "name": "Demo Account", "provider": "gls", "kind": "checking"}],
+    )
+    monkeypatch.setattr(data, "fetch_household_categories", lambda: [])
+    monkeypatch.setattr(data, "fetch_household_default_accounts", lambda **_kw: [])
+    monkeypatch.setattr(data, "fetch_fees", lambda **_kw: [])
+
+    client = TestClient(create_app())
+    r = client.get("/wrapped/annual?year=2026")
+    assert r.status_code == 200
+    payload = r.json()
+    assert payload["year"] == 2026
+    assert payload["available_years"] == [2026]
+    assert Decimal(payload["headline"]["end_net_worth"]["eur"]) == Decimal("120000.00")

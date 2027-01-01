@@ -20,6 +20,12 @@ export const router = createBrowserRouter([
       { path: "connections", Component: ConnectionsPage },
       { path: "planning", element: <Navigate to="/ask" replace /> },
       {
+        path: "wrapped",
+        lazy: async () => ({
+          Component: (await import("./pages/Wrapped")).WrappedPage,
+        }),
+      },
+      {
         path: "ask",
         // Loaded on demand so the Markdown renderer stays out of the main bundle.
         lazy: async () => ({

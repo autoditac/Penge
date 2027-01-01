@@ -6062,6 +6062,941 @@
         ],
         "title": "ValidationError",
         "type": "object"
+      },
+      "WrappedAccountHighlight": {
+        "additionalProperties": false,
+        "description": "One notable account return performer for the year.",
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "end_value": {
+            "$ref": "#/components/schemas/WrappedMoneyPair"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "twr_dkk_pct": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Twr Dkk Pct"
+          },
+          "twr_eur_pct": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Twr Eur Pct"
+          }
+        },
+        "required": [
+          "account_id",
+          "name",
+          "provider",
+          "kind",
+          "end_value"
+        ],
+        "title": "WrappedAccountHighlight",
+        "type": "object"
+      },
+      "WrappedAchievement": {
+        "additionalProperties": false,
+        "description": "Dynamically earned highlight badge grounded in year metrics.",
+        "properties": {
+          "code": {
+            "enum": [
+              "savings_superstar",
+              "market_outearned_contributions",
+              "net_worth_milestone",
+              "double_digit_twr",
+              "low_housing_burden",
+              "high_classification_hygiene"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "secondary_value": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Secondary Value"
+          },
+          "unit": {
+            "enum": [
+              "pct",
+              "eur",
+              "dkk",
+              "months"
+            ],
+            "title": "Unit",
+            "type": "string"
+          },
+          "value": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "value",
+          "unit"
+        ],
+        "title": "WrappedAchievement",
+        "type": "object"
+      },
+      "WrappedAnnualResponse": {
+        "additionalProperties": false,
+        "description": "Complete data-driven annual Penge Wrapped payload for one calendar year.",
+        "properties": {
+          "achievements": {
+            "items": {
+              "$ref": "#/components/schemas/WrappedAchievement"
+            },
+            "title": "Achievements",
+            "type": "array"
+          },
+          "as_of": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "available_years": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Available Years",
+            "type": "array"
+          },
+          "cashflow": {
+            "$ref": "#/components/schemas/WrappedCashflow"
+          },
+          "classified_volume_pct": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Classified Volume Pct"
+          },
+          "coverage_days": {
+            "title": "Coverage Days",
+            "type": "integer"
+          },
+          "dk_benchmarks": {
+            "items": {
+              "$ref": "#/components/schemas/WrappedDkBenchmark"
+            },
+            "title": "Dk Benchmarks",
+            "type": "array"
+          },
+          "headline": {
+            "$ref": "#/components/schemas/WrappedHeadline"
+          },
+          "spending_dna": {
+            "$ref": "#/components/schemas/WrappedSpendingDna"
+          },
+          "transaction_count": {
+            "title": "Transaction Count",
+            "type": "integer"
+          },
+          "watchouts": {
+            "items": {
+              "$ref": "#/components/schemas/WrappedWatchout"
+            },
+            "title": "Watchouts",
+            "type": "array"
+          },
+          "wealth_engine": {
+            "$ref": "#/components/schemas/WrappedWealthEngine"
+          },
+          "year": {
+            "title": "Year",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "year",
+          "available_years",
+          "coverage_days",
+          "transaction_count",
+          "headline",
+          "wealth_engine",
+          "cashflow",
+          "spending_dna"
+        ],
+        "title": "WrappedAnnualResponse",
+        "type": "object"
+      },
+      "WrappedAssetClassSlice": {
+        "additionalProperties": false,
+        "description": "Year-end balance share for one reporting asset class.",
+        "properties": {
+          "asset_class": {
+            "title": "Asset Class",
+            "type": "string"
+          },
+          "balance": {
+            "$ref": "#/components/schemas/WrappedMoneyPair"
+          },
+          "share_pct": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Share Pct",
+            "type": "string"
+          }
+        },
+        "required": [
+          "asset_class",
+          "balance",
+          "share_pct"
+        ],
+        "title": "WrappedAssetClassSlice",
+        "type": "object"
+      },
+      "WrappedBiggestDay": {
+        "additionalProperties": false,
+        "description": "Single day with the highest net classified spending.",
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/WrappedMoneyPair"
+          },
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "top_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top Label"
+          },
+          "tx_count": {
+            "title": "Tx Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "day",
+          "amount",
+          "tx_count"
+        ],
+        "title": "WrappedBiggestDay",
+        "type": "object"
+      },
+      "WrappedCashflow": {
+        "additionalProperties": false,
+        "description": "Annual household income, net spending, surplus, and monthly rhythm.",
+        "properties": {
+          "avg_monthly_spending": {
+            "$ref": "#/components/schemas/WrappedMoneyPair"
+          },
+          "leanest_spending_month": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WrappedMonthlySpend"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "monthly": {
+            "items": {
+              "$ref": "#/components/schemas/WrappedMonthlySpend"
+            },
+            "title": "Monthly",
+            "type": "array"
+          },
+          "net_spending": {
+            "$ref": "#/components/schemas/WrappedMoneyPair"
+          },
+          "peak_spending_month": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WrappedMonthlySpend"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "savings_rate_pct": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Savings Rate Pct"
+          },
+          "surplus": {
+            "$ref": "#/components/schemas/WrappedMoneyPair"
+          },
+          "total_income": {
+            "$ref": "#/components/schemas/WrappedMoneyPair"
+          }
+        },
+        "required": [
+          "total_income",
+          "net_spending",
+          "surplus",
+          "avg_monthly_spending"
+        ],
+        "title": "WrappedCashflow",
+        "type": "object"
+      },
+      "WrappedCategoryRank": {
+        "additionalProperties": false,
+        "description": "One top net spending category for the year.",
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/WrappedMoneyPair"
+          },
+          "category_id": {
+            "title": "Category Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "parent_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Name"
+          },
+          "share_pct": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Share Pct"
+          },
+          "tx_count": {
+            "title": "Tx Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "category_id",
+          "name",
+          "amount",
+          "tx_count"
+        ],
+        "title": "WrappedCategoryRank",
+        "type": "object"
+      },
+      "WrappedDkBenchmark": {
+        "additionalProperties": false,
+        "description": "Comparison against a published Danmarks Statistik household metric.",
+        "properties": {
+          "benchmark_value": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Benchmark Value",
+            "type": "string"
+          },
+          "delta": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Delta",
+            "type": "string"
+          },
+          "direction": {
+            "enum": [
+              "higher_is_better",
+              "lower_is_better",
+              "informational"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "household_value": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Household Value",
+            "type": "string"
+          },
+          "id": {
+            "enum": [
+              "dk_net_worth_vs_median",
+              "dk_net_worth_vs_mean",
+              "dk_savings_rate",
+              "dk_annual_spending",
+              "dk_groceries_share",
+              "dk_housing_share"
+            ],
+            "title": "Id",
+            "type": "string"
+          },
+          "ratio": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ratio"
+          },
+          "reference_year": {
+            "title": "Reference Year",
+            "type": "integer"
+          },
+          "source_table": {
+            "title": "Source Table",
+            "type": "string"
+          },
+          "unit": {
+            "enum": [
+              "dkk",
+              "pct"
+            ],
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "household_value",
+          "benchmark_value",
+          "unit",
+          "delta",
+          "direction",
+          "source_table",
+          "reference_year"
+        ],
+        "title": "WrappedDkBenchmark",
+        "type": "object"
+      },
+      "WrappedHeadline": {
+        "additionalProperties": false,
+        "description": "Hero net-worth trajectory for the wrapped year.",
+        "properties": {
+          "end_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Date"
+          },
+          "end_net_worth": {
+            "$ref": "#/components/schemas/WrappedMoneyPair"
+          },
+          "net_worth_delta": {
+            "$ref": "#/components/schemas/WrappedMoneyPair"
+          },
+          "net_worth_delta_dkk_pct": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Worth Delta Dkk Pct"
+          },
+          "net_worth_delta_eur_pct": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Worth Delta Eur Pct"
+          },
+          "peak_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Peak Date"
+          },
+          "peak_net_worth": {
+            "$ref": "#/components/schemas/WrappedMoneyPair"
+          },
+          "sparkline": {
+            "items": {
+              "$ref": "#/components/schemas/WrappedSparklinePoint"
+            },
+            "title": "Sparkline",
+            "type": "array"
+          },
+          "start_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Date"
+          },
+          "start_net_worth": {
+            "$ref": "#/components/schemas/WrappedMoneyPair"
+          }
+        },
+        "required": [
+          "start_net_worth",
+          "end_net_worth",
+          "net_worth_delta",
+          "peak_net_worth"
+        ],
+        "title": "WrappedHeadline",
+        "type": "object"
+      },
+      "WrappedMerchantRank": {
+        "additionalProperties": false,
+        "description": "One top expense merchant/counterparty by spend or visit count.",
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/WrappedMoneyPair"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "tx_count": {
+            "title": "Tx Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "label",
+          "amount",
+          "tx_count"
+        ],
+        "title": "WrappedMerchantRank",
+        "type": "object"
+      },
+      "WrappedMoneyPair": {
+        "additionalProperties": false,
+        "description": "Exact monetary amount reported in EUR and DKK in parallel.",
+        "properties": {
+          "dkk": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dkk"
+          },
+          "eur": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eur"
+          }
+        },
+        "title": "WrappedMoneyPair",
+        "type": "object"
+      },
+      "WrappedMonthlySpend": {
+        "additionalProperties": false,
+        "description": "One calendar month's net spending and income.",
+        "properties": {
+          "income": {
+            "$ref": "#/components/schemas/WrappedMoneyPair"
+          },
+          "month": {
+            "maximum": 12.0,
+            "minimum": 1.0,
+            "title": "Month",
+            "type": "integer"
+          },
+          "spending": {
+            "$ref": "#/components/schemas/WrappedMoneyPair"
+          }
+        },
+        "required": [
+          "month",
+          "spending",
+          "income"
+        ],
+        "title": "WrappedMonthlySpend",
+        "type": "object"
+      },
+      "WrappedSparklinePoint": {
+        "additionalProperties": false,
+        "description": "One sampled point in the annual net-worth sparkline.",
+        "properties": {
+          "as_of": {
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "dkk": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dkk"
+          },
+          "eur": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eur"
+          }
+        },
+        "required": [
+          "as_of"
+        ],
+        "title": "WrappedSparklinePoint",
+        "type": "object"
+      },
+      "WrappedSpendingDna": {
+        "additionalProperties": false,
+        "description": "Spending personality metrics: categories, merchants, cadence, currencies.",
+        "properties": {
+          "biggest_spending_day": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WrappedBiggestDay"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "busiest_weekday": {
+            "anyOf": [
+              {
+                "maximum": 6.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ISO weekday index (0=Monday .. 6=Sunday) with most expense transactions.",
+            "title": "Busiest Weekday"
+          },
+          "busiest_weekday_tx_count": {
+            "default": 0,
+            "title": "Busiest Weekday Tx Count",
+            "type": "integer"
+          },
+          "dkk_spending_share_pct": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dkk Spending Share Pct"
+          },
+          "eur_spending_share_pct": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eur Spending Share Pct"
+          },
+          "most_frequent_category": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WrappedCategoryRank"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "most_visited_merchant": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WrappedMerchantRank"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "top_categories": {
+            "items": {
+              "$ref": "#/components/schemas/WrappedCategoryRank"
+            },
+            "title": "Top Categories",
+            "type": "array"
+          },
+          "top_merchants_by_spend": {
+            "items": {
+              "$ref": "#/components/schemas/WrappedMerchantRank"
+            },
+            "title": "Top Merchants By Spend",
+            "type": "array"
+          }
+        },
+        "title": "WrappedSpendingDna",
+        "type": "object"
+      },
+      "WrappedWatchout": {
+        "additionalProperties": false,
+        "description": "Candid risk or inefficiency signal detected from the year's numbers.",
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WrappedMoneyPair"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "code": {
+            "enum": [
+              "cash_drag",
+              "food_dining_spike",
+              "pkv_reimbursement_gap",
+              "subscription_creep",
+              "shopping_concentration",
+              "fee_and_tax_drag",
+              "unclassified_residual",
+              "single_account_concentration"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Count"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "months": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Months"
+          },
+          "severity": {
+            "enum": [
+              "high",
+              "medium",
+              "info"
+            ],
+            "title": "Severity",
+            "type": "string"
+          },
+          "share_pct": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Share Pct"
+          }
+        },
+        "required": [
+          "code",
+          "severity"
+        ],
+        "title": "WrappedWatchout",
+        "type": "object"
+      },
+      "WrappedWealthEngine": {
+        "additionalProperties": false,
+        "description": "Breakdown of savings contributions vs. market appreciation.",
+        "properties": {
+          "asset_classes": {
+            "items": {
+              "$ref": "#/components/schemas/WrappedAssetClassSlice"
+            },
+            "title": "Asset Classes",
+            "type": "array"
+          },
+          "best_account": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WrappedAccountHighlight"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "market_gain": {
+            "$ref": "#/components/schemas/WrappedMoneyPair"
+          },
+          "market_months_of_spending": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Months Of Spending"
+          },
+          "net_contributions": {
+            "$ref": "#/components/schemas/WrappedMoneyPair"
+          },
+          "twr_dkk_pct": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Twr Dkk Pct"
+          },
+          "twr_eur_pct": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Twr Eur Pct"
+          }
+        },
+        "required": [
+          "net_contributions",
+          "market_gain"
+        ],
+        "title": "WrappedWealthEngine",
+        "type": "object"
       }
     }
   },
@@ -9932,6 +10867,57 @@
         "tags": [
           "merchant reference"
         ]
+      }
+    },
+    "/wrapped/annual": {
+      "get": {
+        "description": "Annual Penge Wrapped summary across net worth, returns, spending, and DK benchmarks.",
+        "operationId": "wrapped_annual_wrapped_annual_get",
+        "parameters": [
+          {
+            "description": "Calendar year to summarize. Defaults to the latest completed year with data.",
+            "in": "query",
+            "name": "year",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2100,
+                  "minimum": 2000,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Calendar year to summarize. Defaults to the latest completed year with data.",
+              "title": "Year"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WrappedAnnualResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Wrapped Annual"
       }
     }
   }

@@ -73,3 +73,4 @@ We use the [MADR](https://adr.github.io/madr/) template — see [`adr-template.m
 | [0077](0077-returns-onboarding-transfers-and-sparse-flow-alignment.md) | Returns onboarding capital, verified transfer alignment, and sparse-snapshot flow dating | Proposed |
 | [0078](0078-progressive-web-app-installability.md) | Progressive Web App installability without offline financial caching | Proposed |
 | [0079](0079-growney-json-bundle-import.md) | Growney JSON bundle export and structured import | Proposed |
+| [0080](0080-annual-penge-wrapped-review.md) | Annual Penge Wrapped review API and interactive story tab | Proposed |

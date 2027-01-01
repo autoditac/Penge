@@ -197,7 +197,7 @@ button {
     position: fixed;
     inset: auto 0 0;
     display: grid;
-    grid-template-columns: 1fr 1.2fr 1fr 1fr;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     background: var(--bg-raised);
     border-top: 1px solid var(--border);
     padding-bottom: env(safe-area-inset-bottom);
@@ -211,8 +211,11 @@ button {
     gap: 0.1875rem;
     background: none;
     border: 0;
-    padding: 0.5rem 0;
-    font-size: 0.75rem;
+    padding: 0.5rem 0.125rem;
+    font-size: 0.7rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .mobileNav a[aria-current],

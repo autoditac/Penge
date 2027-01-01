@@ -9,6 +9,7 @@ import deOverview from "./locales/de/overview";
 import dePerformance from "./locales/de/performance";
 import dePlanning from "./locales/de/planning";
 import deShell from "./locales/de/shell";
+import deWrapped from "./locales/de/wrapped";
 import enAsk from "./locales/en/ask";
 import enCommon from "./locales/en/common";
 import enConnections from "./locales/en/connections";
@@ -18,6 +19,7 @@ import enOverview from "./locales/en/overview";
 import enPerformance from "./locales/en/performance";
 import enPlanning from "./locales/en/planning";
 import enShell from "./locales/en/shell";
+import enWrapped from "./locales/en/wrapped";
 
 export const en = {
   common: enCommon,
@@ -29,6 +31,7 @@ export const en = {
   connections: enConnections,
   ask: enAsk,
   planning: enPlanning,
+  wrapped: enWrapped,
 } as const;
 
 export const de = {
@@ -41,6 +44,7 @@ export const de = {
   connections: deConnections,
   ask: deAsk,
   planning: dePlanning,
+  wrapped: deWrapped,
 } as const;
 
 export type Namespace = keyof typeof en;

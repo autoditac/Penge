@@ -361,10 +361,82 @@ function collectEvidenceSignals(
   }
 }
 
+const ISO_CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const GENERATED_AT_FRESH_WINDOW_MS = 24 * 60 * 60 * 1000;
+const AS_OF_FRESH_WINDOW_MS = 35 * 24 * 60 * 60 * 1000;
+const FUTURE_CLOCK_SKEW_MS = 5 * 60 * 1000;
+
+/**
+ * Tools whose backing allowlisted catalog source is statically invariant even
+ * when individual aggregate rows omit a per-row `source` column.
+ */
+const DETERMINISTIC_TOOL_SOURCES: Partial<Record<McpToolName, readonly string[]>> = {
+  get_household_taxonomy_summary: ["household_classification"],
+  get_household_rule_summary: ["household_classification"],
+  get_household_merchant_summary: ["household_classification"],
+  get_merchant_reference_status: ["nsi_merchant_reference"],
+  search_merchant_reference: ["nsi_merchant_reference"],
+  query_household_report: ["ecb_fx", "household_classification"],
+  query_household_merchants: ["ecb_fx", "household_classification"],
+};
+
+function freshnessFromIsoTimestamp(value: unknown, nowMs: number): "fresh" | "stale" | null {
+  if (typeof value !== "string") return null;
+  const parsed = Date.parse(value);
+  if (Number.isNaN(parsed)) return null;
+  if (parsed > nowMs + FUTURE_CLOCK_SKEW_MS) return "stale";
+  return nowMs - parsed <= GENERATED_AT_FRESH_WINDOW_MS ? "fresh" : "stale";
+}
+
+function freshnessFromIsoDate(value: unknown, nowMs: number): "fresh" | "stale" | null {
+  if (typeof value !== "string" || !ISO_CALENDAR_DATE.test(value)) return null;
+  const parsed = Date.parse(`${value}T00:00:00Z`);
+  if (Number.isNaN(parsed)) return null;
+  if (parsed > nowMs + 86_400_000) return "stale";
+  return nowMs - parsed <= AS_OF_FRESH_WINDOW_MS ? "fresh" : "stale";
+}
+
+function inferDeclaredCompleteness(data: Record<string, JsonValue>): "full" | "partial" | null {
+  if (data.truncated === true) {
+    return "partial";
+  }
+  if (typeof data.total === "number" && typeof data.offset === "number") {
+    for (const key of ["entries", "items", "rules", "merchants"] as const) {
+      const collection = data[key];
+      if (Array.isArray(collection)) {
+        return data.offset === 0 && collection.length >= data.total ? "full" : "partial";
+      }
+    }
+  }
+  if (data.ledger_semantics === "single_source_ledger") {
+    return "full";
+  }
+  if (typeof data.missing_fx_count === "number" && typeof data.truncated === "boolean") {
+    return data.missing_fx_count === 0 && !data.truncated ? "full" : "partial";
+  }
+  if (data.source === "pfa" && "fx_eur_to_dkk" in data) {
+    return data.fx_eur_to_dkk !== null ? "full" : "partial";
+  }
+  if (Array.isArray(data.scopes)) {
+    const scopes = data.scopes;
+    if (scopes.length === 0) return "partial";
+    const anyTruncated = scopes.some(
+      (entry) =>
+        entry !== null &&
+        typeof entry === "object" &&
+        !Array.isArray(entry) &&
+        entry.daily_truncated === true,
+    );
+    return anyTruncated ? "partial" : "full";
+  }
+  return null;
+}
+
 export function projectEvidence(
   tool: McpToolName,
   structuredContent: unknown,
   allSourcesRequested = false,
+  nowMs = Date.now(),
 ): Extract<StreamEventInput, { type: "evidence" }> {
   const parsed = StructuredContentSchema.safeParse(structuredContent);
   if (!parsed.success) {
@@ -415,6 +487,34 @@ export function projectEvidence(
     nodes: 0,
   };
   collectEvidenceSignals(parsed.data, signals);
+  if (parsed.data.truncated === true) {
+    signals.completeness.add("partial");
+  }
+  if (signals.completeness.size === 0) {
+    const inferredCompleteness = inferDeclaredCompleteness(parsed.data);
+    if (inferredCompleteness !== null) {
+      signals.completeness.add(inferredCompleteness);
+    }
+  }
+  if (signals.freshness.size === 0) {
+    const inferredFreshness =
+      freshnessFromIsoTimestamp(parsed.data.generated_at, nowMs) ??
+      freshnessFromIsoDate(parsed.data.as_of, nowMs) ??
+      freshnessFromIsoDate(parsed.data.fx_as_of, nowMs);
+    if (inferredFreshness !== null) {
+      signals.freshness.add(inferredFreshness);
+    }
+  }
+  if (signals.sources.size === 0) {
+    const deterministicSources = DETERMINISTIC_TOOL_SOURCES[tool];
+    if (deterministicSources !== undefined) {
+      for (const source of deterministicSources) {
+        if (SOURCE_SET.has(source)) {
+          signals.sources.add(source);
+        }
+      }
+    }
+  }
   const coverage = signals.completeness.has("missing")
     ? "missing"
     : signals.completeness.has("partial")
@@ -441,7 +541,7 @@ export function projectEvidence(
     currency,
     summary:
       `Validated structured output (${Object.keys(parsed.data).length} top-level fields, ` +
-      `${sources.length} allowlisted sources). Raw rows were not exposed.`,
+      `${sources.length} allowlisted ${sources.length === 1 ? "source" : "sources"}). Raw rows were not exposed.`,
   };
 }
 

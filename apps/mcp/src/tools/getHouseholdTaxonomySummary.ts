@@ -10,7 +10,7 @@ const InputSchema = z
   .object({
     parent_id: z.string().regex(UUID).nullable().optional(),
     include_archived: z.boolean().default(false),
-    limit: z.number().int().min(1).max(50).default(25),
+    limit: z.number().int().min(1).max(200).default(100),
     offset: z.number().int().min(0).max(5000).default(0),
   })
   .strict();
@@ -33,9 +33,9 @@ const OutputSchema = z
   .object({
     generated_at: z.string().datetime(),
     total: z.number().int().nonnegative(),
-    limit: z.number().int().min(1).max(50),
+    limit: z.number().int().min(1).max(200),
     offset: z.number().int().min(0).max(5000),
-    entries: z.array(EntrySchema).max(50),
+    entries: z.array(EntrySchema).max(200),
   })
   .strict();
 

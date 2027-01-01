@@ -8,6 +8,7 @@ import { getMerchantReferenceStatusTool } from "./getMerchantReferenceStatus.js"
 import { getSourceCoverageTool } from "./getSourceCoverage.js";
 import { listKnowledgeConceptsTool, readKnowledgeConceptTool } from "./knowledgeTools.js";
 import { queryCashflowTool } from "./queryCashflow.js";
+import { queryHouseholdMerchantsTool } from "./queryHouseholdMerchants.js";
 import { queryHouseholdReportTool } from "./queryHouseholdReport.js";
 import { queryInvestmentTransactionsTool } from "./queryInvestmentTransactions.js";
 import { queryNetWorthTool } from "./queryNetWorth.js";
@@ -41,6 +42,7 @@ export function createPengeTools(options: PengeToolOptions) {
     queryInvestmentTransactionsTool({ runner: options.runner }),
     queryPfaPolicyTool({ runner: options.runner }),
     queryHouseholdReportTool({ runner: options.runner }),
+    queryHouseholdMerchantsTool({ runner: options.runner }),
     searchHouseholdTransactionsTool({
       runner: options.runner,
       ...(options.unrestrictedLocal ? { maxDateRangeDays: 4000, maxLimit: 200 } : {}),

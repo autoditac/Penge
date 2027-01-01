@@ -93,13 +93,44 @@ function coverageSql(martTable: string): string {
     throw new ToolDataError("source coverage mart table must be a schema-qualified identifier");
   }
   return `
-  WITH account_counts AS (
+  WITH pfa_link_candidates AS (
+    SELECT
+      m.id AS manual_id,
+      p.id AS pfa_id,
+      count(*) OVER (PARTITION BY m.id) AS imported_matches,
+      count(*) OVER (PARTITION BY p.id) AS manual_matches
+    FROM account AS m
+    INNER JOIN account AS p
+      ON p.entity_id = m.entity_id
+      AND (p.kind = m.kind OR m.kind = 'cash')
+      AND p.currency = m.currency
+      AND replace(m.name, '-', '') = 'PFA ' || initcap(p.kind) || ' '
+        || replace(split_part(p.external_id, ':', 1), '-', '')
+    WHERE m.provider = 'manual' AND p.provider = 'pfa'
+      AND p.currency = 'DKK'
+      AND p.kind IN ('aldersopsparing', 'livrente', 'ratepension')
+      AND m.name ~ '^PFA [A-Za-z]+ [0-9]+(-[0-9]+)*$'
+      AND p.external_id ~ '^[0-9]+(-[0-9]+)*:[a-z]+:[^:]+$'
+      AND split_part(p.external_id, ':', 2) = p.kind
+  ),
+  superseded_manual_pfa AS (
+    SELECT c.manual_id, c.pfa_id, min(h.as_of) AS first_pfa_date
+    FROM pfa_link_candidates AS c
+    INNER JOIN holding_snapshot AS h ON h.account_id = c.pfa_id
+    WHERE c.imported_matches = 1 AND c.manual_matches = 1
+      AND h.market_value IS NOT NULL
+    GROUP BY c.manual_id, c.pfa_id
+  ),
+  account_counts AS (
     SELECT a.provider, count(*)::int AS account_count,
       count(*) FILTER (WHERE NOT EXISTS (
         SELECT 1 FROM holding_snapshot AS h WHERE h.account_id = a.id
       ))::int AS missing_holding_count
     FROM account AS a
     WHERE a.provider = ANY($1::text[])
+      AND NOT EXISTS (
+        SELECT 1 FROM superseded_manual_pfa AS smp WHERE smp.manual_id = a.id
+      )
     GROUP BY a.provider
   ),
   transaction_counts AS (
@@ -119,6 +150,9 @@ function coverageSql(martTable: string): string {
     FROM holding_snapshot AS h
     INNER JOIN account AS a ON a.id = h.account_id
     WHERE a.provider = ANY($1::text[])
+      AND NOT EXISTS (
+        SELECT 1 FROM superseded_manual_pfa AS smp WHERE smp.manual_id = a.id
+      )
     ORDER BY h.account_id, h.instrument_id, h.as_of DESC
   ),
   latest_holding_accounts AS (
@@ -149,6 +183,9 @@ function coverageSql(martTable: string): string {
     INNER JOIN account AS a ON a.id = h.account_id
     INNER JOIN holding_account_access AS access ON access.account_id = h.account_id
     WHERE a.provider = ANY($1::text[])
+      AND NOT EXISTS (
+        SELECT 1 FROM superseded_manual_pfa AS smp WHERE smp.manual_id = a.id
+      )
     GROUP BY a.provider
   ),
   nordnet_import_observations AS (
@@ -187,6 +224,12 @@ function coverageSql(martTable: string): string {
         WHEN accounts.missing_holding_count > 0
           OR coalesce(transactions.inaccessible_count, 0) > 0
           OR coalesce(holdings.inaccessible_count, 0) > 0 THEN NULL
+        WHEN accounts.provider = 'pfa'
+          THEN CASE
+            WHEN holdings.latest_holding_at IS NULL THEN NULL
+            WHEN transactions.latest_transaction_at IS NULL THEN holdings.latest_holding_at
+            ELSE least(transactions.latest_transaction_at, holdings.latest_holding_at)
+          END
         WHEN accounts.provider = ANY($3::text[])
           THEN CASE
             WHEN transactions.latest_transaction_at IS NULL OR holdings.latest_holding_at IS NULL
@@ -302,7 +345,11 @@ function completeness(sourceId: SourceId, row: z.infer<typeof ObservationRowSche
   if (row.inaccessible_evidence_count > 0) {
     return "partial" as const;
   }
+  if (sourceId === "pfa" && (row.account_count === 0 || row.holding_count === 0)) {
+    return "partial" as const;
+  }
   if (
+    sourceId !== "pfa" &&
     TRANSACTION_SOURCES.includes(sourceId) &&
     (row.account_count === 0 || row.transaction_count === 0 || row.holding_count === 0)
   ) {

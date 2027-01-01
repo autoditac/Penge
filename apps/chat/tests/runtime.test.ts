@@ -576,6 +576,7 @@ describe("chat runtime isolation and lifecycle", () => {
               "query_investment_transactions",
               "query_pfa_policy",
               "query_household_report",
+              "query_household_merchants",
               "search_household_transactions",
               "get_household_transaction_detail",
               "get_household_taxonomy_summary",
@@ -1082,6 +1083,163 @@ describe("chat runtime isolation and lifecycle", () => {
       coverage: "partial",
       freshness: "missing",
       currency: "EUR",
+    });
+  });
+
+  it("projects declared freshness, pagination completeness, and deterministic sources for household tools", () => {
+    const nowMs = Date.parse("2026-10-04T08:00:00.000Z");
+
+    expect(
+      projectEvidence(
+        "get_household_taxonomy_summary",
+        {
+          generated_at: "2026-10-04T07:59:00.000Z",
+          total: 2,
+          limit: 100,
+          offset: 0,
+          entries: [{ category_id: "c1" }, { category_id: "c2" }],
+        },
+        false,
+        nowMs,
+      ),
+    ).toMatchObject({
+      source: "household_classification",
+      coverage: "full",
+      freshness: "fresh",
+      currency: "mixed",
+      summary:
+        "Validated structured output (5 top-level fields, 1 allowlisted source). Raw rows were not exposed.",
+    });
+
+    expect(
+      projectEvidence(
+        "get_household_taxonomy_summary",
+        {
+          generated_at: "2026-10-04T07:59:00.000Z",
+          total: 30,
+          limit: 25,
+          offset: 0,
+          entries: [{ category_id: "c1" }],
+        },
+        false,
+        nowMs,
+      ),
+    ).toMatchObject({
+      source: "household_classification",
+      coverage: "partial",
+      freshness: "fresh",
+    });
+
+    expect(
+      projectEvidence(
+        "query_household_report",
+        {
+          generated_at: "2026-10-04T07:59:00.000Z",
+          date_range: { from: "2026-01-01", to: "2026-12-31" },
+          granularity: "month",
+          current: {
+            totals: {
+              net_expenses: {
+                eur: { amount: "100", known_subtotal: "100", complete: true, missing_count: 0 },
+                dkk: { amount: "746", known_subtotal: "746", complete: true, missing_count: 0 },
+              },
+            },
+          },
+        },
+        false,
+        nowMs,
+      ),
+    ).toMatchObject({
+      source: "ecb_fx, household_classification",
+      coverage: "full",
+      freshness: "fresh",
+      currency: "mixed",
+    });
+
+    expect(
+      projectEvidence(
+        "query_household_merchants",
+        {
+          generated_at: "2026-10-04T07:59:00.000Z",
+          date_range: { from: "2026-01-01", to: "2026-12-31" },
+          resolved_category: { category_id: "c1", name: "Subscriptions", kind: "expense" },
+          sort_by: "net_expenses_desc",
+          total_merchants: 5,
+          truncated: false,
+          totals: {
+            net_expenses: {
+              eur: { amount: "500", known_subtotal: "500", complete: true, missing_count: 0 },
+              dkk: { amount: "3730", known_subtotal: "3730", complete: true, missing_count: 0 },
+            },
+          },
+          merchants: [],
+        },
+        false,
+        nowMs,
+      ),
+    ).toMatchObject({
+      source: "ecb_fx, household_classification",
+      coverage: "full",
+      freshness: "fresh",
+    });
+
+    expect(
+      projectEvidence(
+        "query_household_merchants",
+        {
+          generated_at: "2026-10-04T07:59:00.000Z",
+          truncated: true,
+          totals: {
+            net_expenses: {
+              eur: { amount: "500", known_subtotal: "500", complete: true, missing_count: 0 },
+            },
+          },
+          merchants: [],
+        },
+        false,
+        nowMs,
+      ),
+    ).toMatchObject({
+      coverage: "partial",
+      freshness: "fresh",
+    });
+
+    expect(
+      projectEvidence(
+        "search_household_transactions",
+        {
+          generated_at: "2026-10-01T07:59:00.000Z",
+          total: 1,
+          limit: 25,
+          offset: 0,
+          items: [{ source: "gls", currency: "EUR" }],
+        },
+        false,
+        nowMs,
+      ),
+    ).toMatchObject({
+      source: "gls",
+      coverage: "full",
+      freshness: "stale",
+      currency: "EUR",
+    });
+
+    expect(
+      projectEvidence(
+        "query_positions",
+        {
+          as_of: "2026-10-01",
+          missing_fx_count: 0,
+          truncated: false,
+          positions: [{ source: "nordnet" }],
+        },
+        false,
+        nowMs,
+      ),
+    ).toMatchObject({
+      source: "nordnet",
+      coverage: "full",
+      freshness: "fresh",
     });
   });
 

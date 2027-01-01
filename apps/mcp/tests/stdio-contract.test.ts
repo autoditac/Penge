@@ -14,6 +14,7 @@ const expectedTools = [
   "query_investment_transactions",
   "query_pfa_policy",
   "query_household_report",
+  "query_household_merchants",
   "search_household_transactions",
   "get_household_transaction_detail",
   "get_household_taxonomy_summary",
@@ -49,7 +50,7 @@ describe("MCP stdio tools/list contract", () => {
       const list = await client.listTools();
 
       expect(list.tools.map((tool) => tool.name)).toEqual(expectedTools);
-      expect(list.tools).toHaveLength(23);
+      expect(list.tools).toHaveLength(24);
       expect(list.tools.every((tool) => tool.annotations?.readOnlyHint === true)).toBe(true);
       expect(list.tools.every((tool) => tool.outputSchema?.type === "object")).toBe(true);
 

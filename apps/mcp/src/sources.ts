@@ -63,6 +63,7 @@ export const EvidenceToolNameSchema = z.enum([
   "query_investment_transactions",
   "query_pfa_policy",
   "query_household_report",
+  "query_household_merchants",
   "get_source_coverage",
   "search_household_transactions",
   "get_household_transaction_detail",
@@ -83,6 +84,7 @@ export const MCP_READ_ONLY_TOOL_ALLOWLIST = [
   "query_investment_transactions",
   "query_pfa_policy",
   "query_household_report",
+  "query_household_merchants",
   "search_household_transactions",
   "get_household_transaction_detail",
   "get_household_taxonomy_summary",
@@ -139,6 +141,11 @@ const entries = {
         evidence: "Exact EUR/DKK household allocations and missing-FX evidence.",
       },
       {
+        tool: "query_household_merchants",
+        evidence:
+          "Per-merchant EUR/DKK household spending aggregates, optionally filtered by category.",
+      },
+      {
         tool: "query_net_worth",
         evidence: "Source-filtered daily bank balances grouped by account UUID.",
       },
@@ -165,6 +172,11 @@ const entries = {
         evidence: "Exact EUR/DKK household allocations and missing-FX evidence.",
       },
       {
+        tool: "query_household_merchants",
+        evidence:
+          "Per-merchant EUR/DKK household spending aggregates, optionally filtered by category.",
+      },
+      {
         tool: "query_net_worth",
         evidence: "Source-filtered daily bank balances grouped by account UUID.",
       },
@@ -189,6 +201,11 @@ const entries = {
       {
         tool: "query_household_report",
         evidence: "Exact EUR/DKK household allocations and missing-FX evidence.",
+      },
+      {
+        tool: "query_household_merchants",
+        evidence:
+          "Per-merchant EUR/DKK household spending aggregates, optionally filtered by category.",
       },
       {
         tool: "query_net_worth",
@@ -361,6 +378,10 @@ const entries = {
       {
         tool: "get_household_merchant_summary",
         evidence: "Bounded household merchant and alias summaries.",
+      },
+      {
+        tool: "query_household_merchants",
+        evidence: "Category-scoped merchant spending and income aggregates in EUR and DKK.",
       },
       {
         tool: "get_household_transaction_detail",

@@ -95,6 +95,7 @@ const TotalsSchema = z
 
 const OutputSchema = z
   .object({
+    generated_at: z.string().datetime(),
     date_range: z.object({ from: IsoDate, to: IsoDate }).strict(),
     granularity: z.enum(["day", "month", "year"]),
     current: z.object({ since: IsoDate, until: IsoDate, totals: TotalsSchema }).strict(),
@@ -125,6 +126,7 @@ export interface HouseholdReportQueryRunner {
 
 export interface QueryHouseholdReportOptions {
   runner: HouseholdReportQueryRunner;
+  now?: () => Date;
 }
 
 interface MartRow extends Record<string, unknown> {
@@ -437,6 +439,7 @@ export function queryHouseholdReportTool(
         }),
       );
       return {
+        generated_at: (opts.now?.() ?? new Date()).toISOString(),
         date_range: args.date_range,
         granularity: args.granularity,
         current: {

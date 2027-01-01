@@ -85,6 +85,7 @@ DBT_PROJECT_DIR = REPO_ROOT / "dbt"
 
 _RAW_TABLES = (
     "household_classification",
+    "pfa_policy_balance_observation",
     "holding_snapshot",
     "price_history",
     '"transaction"',

@@ -481,3 +481,367 @@ def test_pfa_requires_unique_owner_policy_and_scheme(engine: Engine, _truncate: 
             savepoint.rollback()
         conn.execute(insert, {**pfa, "key": "12-345-678:ratepension:2"})
         assert conn.scalar(links) == 0
+
+
+def test_pfa_policy_observations_separate_contributions_from_returns(
+    engine: Engine, _truncate: None
+) -> None:
+    """Policy balance observations emit exact net contributions in pre-handover manual windows."""
+    entity_id = str(uuid.uuid4())
+    manual_liv = str(uuid.uuid4())
+    manual_rate = str(uuid.uuid4())
+    pfa_liv = str(uuid.uuid4())
+    pfa_rate = str(uuid.uuid4())
+    pension_inst = str(uuid.uuid4())
+    product_liv = str(uuid.uuid4())
+    product_rate = str(uuid.uuid4())
+
+    with engine.begin() as conn:
+        conn.execute(
+            text("insert into entity (id, name, kind) values (:id, 'Owner', 'person')"),
+            {"id": entity_id},
+        )
+        conn.execute(
+            text(
+                "insert into account (id, entity_id, provider, external_id, name, kind, currency) "
+                "values (:id, :entity_id, :provider, :ext, :name, :kind, 'DKK')"
+            ),
+            [
+                {
+                    "id": manual_liv,
+                    "entity_id": entity_id,
+                    "provider": "manual",
+                    "ext": f"{entity_id}:PFA Livrente 73042684",
+                    "name": "PFA Livrente 73042684",
+                    "kind": "livrente",
+                },
+                {
+                    "id": manual_rate,
+                    "entity_id": entity_id,
+                    "provider": "manual",
+                    "ext": f"{entity_id}:PFA Ratepension 73042684",
+                    "name": "PFA Ratepension 73042684",
+                    "kind": "ratepension",
+                },
+                {
+                    "id": pfa_liv,
+                    "entity_id": entity_id,
+                    "provider": "pfa",
+                    "ext": "73042684:livrente:1",
+                    "name": "PFA Livrente 73042684",
+                    "kind": "livrente",
+                },
+                {
+                    "id": pfa_rate,
+                    "entity_id": entity_id,
+                    "provider": "pfa",
+                    "ext": "73042684:ratepension:1",
+                    "name": "PFA Ratepension 73042684",
+                    "kind": "ratepension",
+                },
+            ],
+        )
+        conn.execute(
+            text(
+                "insert into instrument (id, name, kind, currency, ticker) "
+                "values (:id, :name, :kind, 'DKK', :ticker)"
+            ),
+            [
+                {
+                    "id": pension_inst,
+                    "name": "Manual Pension",
+                    "kind": "pension",
+                    "ticker": None,
+                },
+                {
+                    "id": product_liv,
+                    "name": "PFA Livrente",
+                    "kind": "fund",
+                    "ticker": "PFA:PRODUCT:LIVRENTE",
+                },
+                {
+                    "id": product_rate,
+                    "name": "PFA Ratepension",
+                    "kind": "fund",
+                    "ticker": "PFA:PRODUCT:RATEPENSION",
+                },
+            ],
+        )
+        conn.execute(
+            text(
+                "insert into fx_rate (as_of, base_ccy, quote_ccy, rate) "
+                "values ('2025-12-31', 'EUR', 'DKK', 7.5)"
+            )
+        )
+        # Manual month-end snapshots matching policy totals:
+        # 2025-12-31: 1000k, 2026-01-31: 1030k (+20k contrib, +10k return),
+        # 2026-02-28: 1055k (+20k contrib, +5k return -> return_ytd = 15k).
+        for day, liv_mv, rate_mv in [
+            (date(2025, 12, 31), Decimal("500000"), Decimal("500000")),
+            (date(2026, 1, 31), Decimal("515000"), Decimal("515000")),
+            (date(2026, 2, 28), Decimal("527500"), Decimal("527500")),
+        ]:
+            conn.execute(
+                text(
+                    "insert into holding_snapshot "
+                    "(account_id, instrument_id, as_of, quantity, market_value) "
+                    "values (:a1, :inst, :d, 1, :v1), (:a2, :inst, :d, 1, :v2)"
+                ),
+                {
+                    "a1": manual_liv,
+                    "a2": manual_rate,
+                    "inst": pension_inst,
+                    "d": day,
+                    "v1": liv_mv,
+                    "v2": rate_mv,
+                },
+            )
+        # Imported PFA handover starts 2026-03-15.
+        conn.execute(
+            text(
+                "insert into holding_snapshot "
+                "(account_id, instrument_id, as_of, quantity, market_value) "
+                "values (:a1, :i1, '2026-03-15', 1, 535000), (:a2, :i2, '2026-03-15', 1, 535000)"
+            ),
+            {"a1": pfa_liv, "a2": pfa_rate, "i1": product_liv, "i2": product_rate},
+        )
+        # Policy balance observations matching the manual month-end balances.
+        conn.execute(
+            text(
+                "insert into pfa_policy_balance_observation "
+                "(policy_number, as_of, entity_id, total_dkk, return_ytd_dkk) values "
+                "('73042684', '2025-12-31', :e, 1000000, null), "
+                "('73042684', '2026-01-31', :e, 1030000, 10000), "
+                "('73042684', '2026-02-28', :e, 1055000, 15000)"
+            ),
+            {"e": entity_id},
+        )
+
+    _build_dbt("+mart_returns_daily")
+
+    with engine.connect() as conn:
+        rows = {
+            (row.scope, row.scope_key, row.as_of): row
+            for row in conn.execute(
+                text(
+                    "select scope, scope_key, as_of, begin_mv_dkk, end_mv_dkk, "
+                    "net_flow_dkk, net_flow_eur, return_factor_dkk "
+                    "from analytics_marts.mart_returns_daily "
+                    "where as_of in ('2026-01-31', '2026-02-28') "
+                    "and ((scope = 'household' and scope_key = 'household') "
+                    "or (scope = 'asset_class' and scope_key = 'pension'))"
+                )
+            ).all()
+        }
+
+    for scope_pair in [("household", "household"), ("asset_class", "pension")]:
+        jan = rows[(*scope_pair, date(2026, 1, 31))]
+        feb = rows[(*scope_pair, date(2026, 2, 28))]
+        # Jan: +30k total delta - +10k return = +20k net flow; gain = 10k!
+        assert jan.net_flow_dkk == Decimal("20000.0000")
+        assert jan.end_mv_dkk - jan.begin_mv_dkk - jan.net_flow_dkk == Decimal("10000.0000")
+        # Feb: +25k total delta - +5k return = +20k net flow; gain = 5k!
+        assert feb.net_flow_dkk == Decimal("20000.0000")
+        assert feb.end_mv_dkk - feb.begin_mv_dkk - feb.net_flow_dkk == Decimal("5000.0000")
+
+
+def test_pfa_policy_observation_guards_hyphens_fees_onboarding_and_timing(
+    engine: Engine, _truncate: None
+) -> None:
+    """Verify hyphen normalization, fee preservation, onboarding guard, and snapshot timing."""
+    entity_id = str(uuid.uuid4())
+    # Policy 1: hyphenated external_id (12-345-678) + fee drop in Feb + misdated Mar + mid-Apr.
+    m1_liv = str(uuid.uuid4())
+    p1_liv = str(uuid.uuid4())
+    # Policy 2: second scheme activates mid-year (onboarding guard must defer inference).
+    m2_liv = str(uuid.uuid4())
+    m2_rate = str(uuid.uuid4())
+    p2_liv = str(uuid.uuid4())
+    p2_rate = str(uuid.uuid4())
+    pension_inst = str(uuid.uuid4())
+    product_inst = str(uuid.uuid4())
+
+    with engine.begin() as conn:
+        conn.execute(
+            text("insert into entity (id, name, kind) values (:id, 'Owner', 'person')"),
+            {"id": entity_id},
+        )
+        conn.execute(
+            text(
+                "insert into account (id, entity_id, provider, external_id, name, kind, currency) "
+                "values (:id, :entity_id, :provider, :ext, :name, :kind, 'DKK')"
+            ),
+            [
+                {
+                    "id": m1_liv,
+                    "entity_id": entity_id,
+                    "provider": "manual",
+                    "ext": f"{entity_id}:PFA Livrente 12-345-678",
+                    "name": "PFA Livrente 12-345-678",
+                    "kind": "livrente",
+                },
+                {
+                    "id": p1_liv,
+                    "entity_id": entity_id,
+                    "provider": "pfa",
+                    "ext": "12-345-678:livrente:1",
+                    "name": "PFA Livrente 12-345-678",
+                    "kind": "livrente",
+                },
+                {
+                    "id": m2_liv,
+                    "entity_id": entity_id,
+                    "provider": "manual",
+                    "ext": f"{entity_id}:PFA Livrente 99887766",
+                    "name": "PFA Livrente 99887766",
+                    "kind": "livrente",
+                },
+                {
+                    "id": m2_rate,
+                    "entity_id": entity_id,
+                    "provider": "manual",
+                    "ext": f"{entity_id}:PFA Ratepension 99887766",
+                    "name": "PFA Ratepension 99887766",
+                    "kind": "ratepension",
+                },
+                {
+                    "id": p2_liv,
+                    "entity_id": entity_id,
+                    "provider": "pfa",
+                    "ext": "99887766:livrente:1",
+                    "name": "PFA Livrente 99887766",
+                    "kind": "livrente",
+                },
+                {
+                    "id": p2_rate,
+                    "entity_id": entity_id,
+                    "provider": "pfa",
+                    "ext": "99887766:ratepension:1",
+                    "name": "PFA Ratepension 99887766",
+                    "kind": "ratepension",
+                },
+            ],
+        )
+        conn.execute(
+            text(
+                "insert into instrument (id, name, kind, currency, ticker) "
+                "values (:id, :name, :kind, 'DKK', :ticker)"
+            ),
+            [
+                {"id": pension_inst, "name": "Manual Pension", "kind": "pension", "ticker": None},
+                {
+                    "id": product_inst,
+                    "name": "PFA Product",
+                    "kind": "fund",
+                    "ticker": "PFA:PRODUCT:LIVRENTE",
+                },
+            ],
+        )
+        conn.execute(
+            text(
+                "insert into fx_rate (as_of, base_ccy, quote_ccy, rate) "
+                "values ('2025-12-31', 'EUR', 'DKK', 7.5)"
+            )
+        )
+        conn.execute(
+            text(
+                "insert into pfa_policy_balance_observation "
+                "(policy_number, as_of, entity_id, total_dkk, return_ytd_dkk) values "
+                "('12345678', '2025-12-31', :e, 1000, null), "
+                "('12345678', '2026-01-31', :e, 1030, 10), "
+                "('12345678', '2026-02-28', :e, 1020, 10), "
+                "('12345678', '2026-03-31', :e, 1050, 10), "
+                "('12345678', '2026-04-30', :e, 1080, 10), "
+                "('99887766', '2025-12-31', :e, 1000, null), "
+                "('99887766', '2026-05-31', :e, 2000, 0)"
+            ),
+            {"e": entity_id},
+        )
+
+    # Policy 1 snapshots:
+    # - Dec 31: 1000
+    # - Jan 31: 1030 (+20 contrib, +10 return -> hyphenated account MUST match!)
+    # - Feb 28: 1020 (fee-only -10 drop with return_ytd still 10 -> MUST NOT infer -10 flow!)
+    # - Mar 30: 1050 (snapshot a day BEFORE Mar 31 observation -> MUST defer!)
+    # - Apr 15: 1060 + Apr 30: 1080 (intervening snapshot inside Apr -> MUST defer!)
+    for day, val in [
+        (date(2025, 12, 31), Decimal("1000")),
+        (date(2026, 1, 31), Decimal("1030")),
+        (date(2026, 2, 28), Decimal("1020")),
+        (date(2026, 3, 30), Decimal("1050")),
+        (date(2026, 4, 15), Decimal("1060")),
+        (date(2026, 4, 30), Decimal("1080")),
+    ]:
+        _insert_holding_snapshot(
+            engine, account_id=m1_liv, instrument_id=pension_inst, as_of=day, market_value=val
+        )
+    _insert_holding_snapshot(
+        engine,
+        account_id=p1_liv,
+        instrument_id=product_inst,
+        as_of=date(2026, 6, 1),
+        market_value=Decimal("1080"),
+    )
+
+    # Policy 2: livrente starts Dec 31 (1000), ratepension first activates May 31 (1000).
+    # Must NOT double-count May 31 as both +1000 onboarding and +1000 contribution.
+    _insert_holding_snapshot(
+        engine,
+        account_id=m2_liv,
+        instrument_id=pension_inst,
+        as_of=date(2025, 12, 31),
+        market_value=Decimal("1000"),
+    )
+    _insert_holding_snapshot(
+        engine,
+        account_id=m2_liv,
+        instrument_id=pension_inst,
+        as_of=date(2026, 5, 31),
+        market_value=Decimal("1000"),
+    )
+    _insert_holding_snapshot(
+        engine,
+        account_id=m2_rate,
+        instrument_id=pension_inst,
+        as_of=date(2026, 5, 31),
+        market_value=Decimal("1000"),
+    )
+    for pid in (p2_liv, p2_rate):
+        _insert_holding_snapshot(
+            engine,
+            account_id=pid,
+            instrument_id=product_inst,
+            as_of=date(2026, 6, 1),
+            market_value=Decimal("1000"),
+        )
+
+    _build_dbt("+mart_returns_daily")
+
+    with engine.connect() as conn:
+        rows = {
+            row.as_of: row
+            for row in conn.execute(
+                text(
+                    "select as_of, begin_mv_dkk, onboarding_dkk, net_flow_dkk, end_mv_dkk, "
+                    "return_factor_dkk "
+                    "from analytics_marts.mart_returns_daily "
+                    "where scope = 'asset_class' and scope_key = 'pension' "
+                    "and as_of in ('2026-01-31', '2026-02-28', '2026-03-31', "
+                    "'2026-04-30', '2026-05-31')"
+                )
+            ).all()
+        }
+
+    # Jan 31: hyphenated external_id matched -> +20 DKK contribution inferred!
+    assert rows[date(2026, 1, 31)].net_flow_dkk == Decimal("20.0000")
+    # Feb 28: fee-only drop (-10 DKK) is NOT reclassified as negative external flow!
+    assert rows[date(2026, 2, 28)].net_flow_dkk == Decimal("0.0000")
+    assert rows[date(2026, 2, 28)].return_factor_dkk < Decimal("1")
+    # Mar 31: valuation happened on Mar 30 (no snapshot on Mar 31) -> deferred!
+    assert rows[date(2026, 3, 31)].net_flow_dkk == Decimal("0.0000")
+    # Apr 30: intervening snapshot on Apr 15 -> deferred!
+    assert rows[date(2026, 4, 30)].net_flow_dkk == Decimal("0.0000")
+    # May 31: second scheme activation carries +1000 onboarding and 0 inferred contribution.
+    assert rows[date(2026, 5, 31)].onboarding_dkk == Decimal("1000.0000")
+    assert rows[date(2026, 5, 31)].net_flow_dkk == Decimal("0.0000")
+    assert rows[date(2026, 5, 31)].return_factor_dkk == Decimal("1")

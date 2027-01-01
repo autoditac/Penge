@@ -849,6 +849,233 @@ scope_values as (
     group by p.as_of
 ),
 
+-- Pre-existing capital onboarding guard (ADR-0077): identify each non-bank
+-- account's first active day before policy observation inference so we never
+-- double-count a scheme's first positive balance as both onboarding capital
+-- and an inferred policy contribution.
+bank_opening_accounts as (
+    select distinct account_id
+    from {{ ref('int_bank_cash_snapshot') }}
+    where is_opening_balance
+),
+
+account_daily_totals as (
+    select
+        account_id,
+        as_of,
+        sum(mv_eur) as total_mv_eur,
+        sum(mv_dkk) as total_mv_dkk
+    from {{ ref('mart_position_value_daily') }}
+    group by account_id, as_of
+),
+
+account_first_active as (
+    select
+        adt.account_id,
+        min(adt.as_of) as first_as_of
+    from account_daily_totals as adt
+    where
+        adt.total_mv_eur <> 0
+        and not exists (
+            select 1
+            from bank_opening_accounts as boa
+            where adt.account_id = boa.account_id
+        )
+    group by adt.account_id
+),
+
+-- Policy-level net contributions derived from `pfa_policy_balance_observation`
+-- (`Δtotal_dkk - Δreturn_ytd_dkk`) for pre-handover manual PFA windows where
+-- explicit cashflow transactions are absent. Guards:
+--   * normalize hyphenated external_id policy prefixes before joining,
+--   * accept only strictly positive net contributions (so fee-only balance
+--     drops are never reclassified as external withdrawals),
+--   * defer intervals where any participating scheme first becomes active
+--     (preventing double-counting with onboarding capital),
+--   * require an actual observed snapshot on `as_of` with no intervening
+--     observed snapshots inside `(prev_as_of, as_of)` (preventing late
+--     posting onto forward-filled dates),
+--   * verify both endpoint balances against `mart_position_value_daily` and
+--     zero explicit external transactions in `(prev_as_of, as_of]`.
+pfa_policy_accounts as (
+    select distinct
+        replace(split_part(a.external_id, ':', 1), '-', '') as policy_number,
+        a.entity_id,
+        s.pfa_id,
+        s.first_pfa_date
+    from {{ ref('int_pfa_source_snapshot') }} as s
+    inner join {{ source('raw', 'account') }} as a
+        on s.pfa_id = a.id
+    where
+        a.provider = 'pfa'
+        and replace(split_part(a.external_id, ':', 1), '-', '') <> ''
+),
+
+pfa_policy_bounds as (
+    select
+        policy_number,
+        entity_id,
+        min(first_pfa_date) as min_first_pfa_date
+    from pfa_policy_accounts
+    group by policy_number, entity_id
+),
+
+pfa_policy_obs_ordered as (
+    select
+        replace(obs.policy_number, '-', '') as policy_number,
+        obs.entity_id,
+        obs.as_of,
+        obs.total_dkk,
+        obs.return_ytd_dkk,
+        lag(obs.as_of) over (
+            partition by
+                replace(obs.policy_number, '-', ''),
+                obs.entity_id
+            order by obs.as_of
+        ) as prev_as_of,
+        lag(obs.total_dkk) over (
+            partition by
+                replace(obs.policy_number, '-', ''),
+                obs.entity_id
+            order by obs.as_of
+        ) as prev_total_dkk,
+        lag(obs.return_ytd_dkk) over (
+            partition by
+                replace(obs.policy_number, '-', ''),
+                obs.entity_id
+            order by obs.as_of
+        ) as prev_return_ytd_dkk
+    from {{ source('raw', 'pfa_policy_balance_observation') }} as obs
+),
+
+pfa_policy_obs_deltas as (
+    select
+        o.policy_number,
+        o.entity_id,
+        o.prev_as_of,
+        o.as_of,
+        o.prev_total_dkk,
+        o.total_dkk,
+        case
+            when
+                o.return_ytd_dkk is not null
+                and o.prev_total_dkk is not null
+                and extract(year from o.prev_as_of) = extract(year from o.as_of)
+                and o.prev_return_ytd_dkk is not null
+                then
+                    (o.total_dkk - o.prev_total_dkk)
+                    - (o.return_ytd_dkk - o.prev_return_ytd_dkk)
+            when
+                o.return_ytd_dkk is not null
+                and o.prev_total_dkk is not null
+                and o.prev_as_of
+                = make_date(extract(year from o.as_of)::int - 1, 12, 31)
+                then (o.total_dkk - o.prev_total_dkk) - o.return_ytd_dkk
+        end as policy_net_flow_dkk
+    from pfa_policy_obs_ordered as o
+),
+
+pfa_policy_mv_daily as (
+    select
+        pa.policy_number,
+        pa.entity_id,
+        p.as_of,
+        sum(p.mv_acct_ccy) as policy_mv_dkk,
+        case
+            when min(p.instrument_kind) = max(p.instrument_kind)
+                then min(p.instrument_kind)
+        end as instrument_kind
+    from pfa_policy_accounts as pa
+    inner join pfa_policy_bounds as pb
+        on
+            pa.policy_number = pb.policy_number
+            and pa.entity_id = pb.entity_id
+    inner join {{ ref('mart_position_value_daily') }} as p
+        on
+            pa.pfa_id = p.account_id
+            and p.as_of < pb.min_first_pfa_date
+    group by pa.policy_number, pa.entity_id, p.as_of
+),
+
+pfa_policy_obs_flows as (
+    select
+        d.as_of,
+        curr_mv.instrument_kind,
+        (
+            d.policy_net_flow_dkk / nullif(fx_dkk.eur_to_ccy, 0)
+        )::numeric(20, 4) as net_flow_eur,
+        d.policy_net_flow_dkk::numeric(20, 4) as net_flow_dkk
+    from pfa_policy_obs_deltas as d
+    inner join pfa_policy_bounds as pb
+        on
+            d.policy_number = pb.policy_number
+            and d.entity_id = pb.entity_id
+    inner join pfa_policy_mv_daily as curr_mv
+        on
+            d.policy_number = curr_mv.policy_number
+            and d.entity_id = curr_mv.entity_id
+            and d.as_of = curr_mv.as_of
+    inner join pfa_policy_mv_daily as prev_mv
+        on
+            d.policy_number = prev_mv.policy_number
+            and d.entity_id = prev_mv.entity_id
+            and d.prev_as_of = prev_mv.as_of
+    left join {{ ref('int_fx_eur_daily') }} as fx_dkk
+        on
+            d.as_of = fx_dkk.as_of
+            and fx_dkk.currency = 'DKK'
+    where
+        d.policy_net_flow_dkk is not null
+        and d.policy_net_flow_dkk > 0
+        and d.as_of < pb.min_first_pfa_date
+        and abs(curr_mv.policy_mv_dkk - d.total_dkk) <= 1::numeric
+        and abs(prev_mv.policy_mv_dkk - d.prev_total_dkk) <= 1::numeric
+        and exists (
+            select 1
+            from pfa_policy_accounts as pa
+            inner join observed_snapshots as obs_s
+                on pa.pfa_id = obs_s.reporting_account_id
+            where
+                pa.policy_number = d.policy_number
+                and pa.entity_id = d.entity_id
+                and obs_s.as_of = d.as_of
+        )
+        and not exists (
+            select 1
+            from pfa_policy_accounts as pa
+            inner join observed_snapshots as obs_s
+                on pa.pfa_id = obs_s.reporting_account_id
+            where
+                pa.policy_number = d.policy_number
+                and pa.entity_id = d.entity_id
+                and obs_s.as_of > d.prev_as_of
+                and obs_s.as_of < d.as_of
+        )
+        and not exists (
+            select 1
+            from pfa_policy_accounts as pa
+            inner join account_first_active as afa
+                on pa.pfa_id = afa.account_id
+            where
+                pa.policy_number = d.policy_number
+                and pa.entity_id = d.entity_id
+                and afa.first_as_of > d.prev_as_of
+                and afa.first_as_of <= d.as_of
+        )
+        and not exists (
+            select 1
+            from pfa_policy_accounts as pa
+            inner join flows_in_source_window as f
+                on pa.pfa_id = f.reporting_account_id
+            where
+                pa.policy_number = d.policy_number
+                and pa.entity_id = d.entity_id
+                and f.as_of > d.prev_as_of
+                and f.as_of <= d.as_of
+                and f.kind in ('deposit', 'withdrawal', 'internal_transfer')
+        )
+),
+
 scope_flows as (
     -- account scope: external money crossing the account boundary
     select
@@ -919,6 +1146,33 @@ scope_flows as (
             and coalesce(f.instrument_kind, 'cash') = 'cash'
         )
     group by f.attribution_kind, f.att_as_of
+
+    union all
+
+    -- household scope: policy-level net PFA pension contributions derived
+    -- from `pfa_policy_balance_observation` in pre-handover manual windows
+    select
+        'household' as scope,
+        'household' as scope_key,
+        pf.as_of,
+        sum(pf.net_flow_eur) as net_flow_eur,
+        sum(pf.net_flow_dkk) as net_flow_dkk
+    from pfa_policy_obs_flows as pf
+    group by pf.as_of
+
+    union all
+
+    -- asset-class scope: policy-level net PFA pension contributions attributed
+    -- to the shared manual instrument kind (e.g. `pension`)
+    select
+        'asset_class' as scope,
+        pf.instrument_kind as scope_key,
+        pf.as_of,
+        sum(pf.net_flow_eur) as net_flow_eur,
+        sum(pf.net_flow_dkk) as net_flow_dkk
+    from pfa_policy_obs_flows as pf
+    where pf.instrument_kind is not null
+    group by pf.instrument_kind, pf.as_of
 ),
 
 scope_flows_agg as (
@@ -930,42 +1184,6 @@ scope_flows_agg as (
         sum(net_flow_dkk) as net_flow_dkk
     from scope_flows
     group by scope, scope_key, as_of
-),
-
--- Pre-existing capital onboarding guard (ADR-0077): when a non-bank
--- account enters `mart_position_value_daily` for the first time without
--- signed same-day flows explaining its initial balance, emit the
--- unexplained balance in `onboarding_eur`/`onboarding_dkk` rather than
--- mutating `begin_mv` or counting it as fake market return.
-bank_opening_accounts as (
-    select distinct account_id
-    from {{ ref('int_bank_cash_snapshot') }}
-    where is_opening_balance
-),
-
-account_daily_totals as (
-    select
-        account_id,
-        as_of,
-        sum(mv_eur) as total_mv_eur,
-        sum(mv_dkk) as total_mv_dkk
-    from {{ ref('mart_position_value_daily') }}
-    group by account_id, as_of
-),
-
-account_first_active as (
-    select
-        adt.account_id,
-        min(adt.as_of) as first_as_of
-    from account_daily_totals as adt
-    where
-        adt.total_mv_eur <> 0
-        and not exists (
-            select 1
-            from bank_opening_accounts as boa
-            where adt.account_id = boa.account_id
-        )
-    group by adt.account_id
 ),
 
 onboarding_account as (

@@ -22,7 +22,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from datetime import date
 from decimal import Decimal
 
-from penge.analytics import ReturnPoint, ReturnsError, twr_summary
+from penge.analytics import ReturnPoint, chain_linked_twr
 from penge.analytics.household import (
     AllocationTreatment,
     BankTransaction,
@@ -230,41 +230,70 @@ def _build_headline(
     )
 
 
-def _twr_pct_from_rows(rows: Sequence[Mapping[str, object]], suffix: str) -> Decimal | None:
-    """Chain-link daily returns; reject incomplete valuation or unknown-flow windows."""
+def _is_unknown_flow_row(
+    row: Mapping[str, object],
+    suffix: str,
+    *,
+    begin: Decimal,
+    end: Decimal,
+    onboarding: Decimal,
+    flow: Decimal,
+) -> bool:
+    return bool(row.get("is_pfa_handover")) or (
+        row.get(f"return_factor_{suffix}") is None
+        and begin + onboarding + flow > ZERO
+        and end > ZERO
+    )
+
+
+def _twr_pct_from_rows(
+    rows: Sequence[Mapping[str, object]],
+    suffix: str,
+    *,
+    min_attributed_ratio: Decimal = Decimal("1"),
+) -> Decimal | None:
+    """Chain-link daily returns over verified days; fail closed on gaps or low attribution."""
     if not rows:
         return None
-    points: list[ReturnPoint] = []
+    factors: list[Decimal] = []
+    attributed_days = 0
+    prev_as_of: date | None = None
+    prev_end: Decimal | None = None
     for row in rows:
         as_of = row.get("as_of")
         begin = _opt_dec(row.get(f"begin_mv_{suffix}"))
         end = _opt_dec(row.get(f"end_mv_{suffix}"))
         if not isinstance(as_of, date) or begin is None or end is None:
             return None
+        if prev_as_of is not None and (as_of <= prev_as_of or begin != prev_end):
+            return None
+        prev_as_of = as_of
+        prev_end = end
         flow = _dec(row.get(f"net_flow_{suffix}"))
         onboarding = _dec(row.get(f"onboarding_{suffix}"))
-        if (
-            row.get(f"return_factor_{suffix}") is None
-            and begin + onboarding + flow > ZERO
-            and end > ZERO
+        if _is_unknown_flow_row(
+            row, suffix, begin=begin, end=end, onboarding=onboarding, flow=flow
         ):
-            return None
-        points.append(
-            ReturnPoint(
-                as_of=as_of,
-                begin_value=begin,
-                end_value=end,
-                net_flow=flow,
-                onboarding=onboarding,
-            )
+            continue
+        point = ReturnPoint(
+            as_of=as_of,
+            begin_value=begin,
+            end_value=end,
+            net_flow=flow,
+            onboarding=onboarding,
         )
-    try:
-        summary = twr_summary(points)
-    except ReturnsError:
+        if point.denominator <= ZERO and point.end_value > ZERO:
+            return None
+        attributed_days += 1
+        if point.factor is not None:
+            factors.append(point.factor)
+    if (
+        not factors
+        or attributed_days == 0
+        or Decimal(attributed_days) / Decimal(len(rows)) < min_attributed_ratio
+    ):
         return None
-    if summary.cumulative_return is None:
-        return None
-    return _q2(summary.cumulative_return * HUNDRED)
+    return _q2((chain_linked_twr(factors) - Decimal("1")) * HUNDRED)
 
 
 def _sum_currency_flows_and_gains(
@@ -292,12 +321,9 @@ def _sum_currency_flows_and_gains(
             return None, None
         flow = _dec(row.get(f"net_flow_{suffix}"))
         onboarding = _dec(row.get(f"onboarding_{suffix}"))
-        unknown_flow = bool(row.get("is_pfa_handover")) or (
-            row.get(f"return_factor_{suffix}") is None
-            and begin + onboarding + flow > ZERO
-            and end > ZERO
-        )
-        if unknown_flow:
+        if _is_unknown_flow_row(
+            row, suffix, begin=begin, end=end, onboarding=onboarding, flow=flow
+        ):
             continue
         attributed_days += 1
         flow_total += flow
@@ -472,8 +498,16 @@ def _build_wealth_engine(
     engine = WrappedWealthEngine(
         net_contributions=_pair(flow_eur, flow_dkk),
         market_gain=_pair(gain_eur, gain_dkk),
-        twr_eur_pct=_twr_pct_from_rows(household_returns_rows, "eur"),
-        twr_dkk_pct=_twr_pct_from_rows(household_returns_rows, "dkk"),
+        twr_eur_pct=_twr_pct_from_rows(
+            household_returns_rows,
+            "eur",
+            min_attributed_ratio=_MIN_ATTRIBUTED_DAY_RATIO,
+        ),
+        twr_dkk_pct=_twr_pct_from_rows(
+            household_returns_rows,
+            "dkk",
+            min_attributed_ratio=_MIN_ATTRIBUTED_DAY_RATIO,
+        ),
         market_months_of_spending=market_months,
         best_account=best_account,
         asset_classes=asset_classes,

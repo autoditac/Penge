@@ -73,6 +73,7 @@ _PENSION_KINDS = frozenset({"ratepension", "livrente", "aldersopsparing", "pensi
 _MAX_SPARKLINE_POINTS = 52
 _SUBSCRIPTION_COUNT_THRESHOLD = 100
 _MIN_BEST_ACCOUNT_EUR = Decimal("500")
+_MIN_ATTRIBUTED_DAY_RATIO = Decimal("0.90")
 
 
 def _q2(value: Decimal) -> Decimal:
@@ -272,15 +273,18 @@ def _sum_currency_flows_and_gains(
 ) -> tuple[Decimal | None, Decimal | None]:
     """Decompose value change into external flows vs market gain for one currency.
 
-    Mirrors ``contributionGrowthSeries`` on the Performance page: every day must
-    have complete start/end valuations (missing valuations fail closed), net
-    external flows accumulate across all days, and ``is_pfa_handover`` source
-    switchover days are excluded from market gain rather than aborting the year.
+    Every row must have complete start/end valuations (missing valuations fail
+    closed). Days flagged ``is_pfa_handover`` or positive-capital days with
+    ``return_factor = None`` (unknown external flows, e.g. PFA product-total
+    windows) are never attributed to market gain so pension contributions or
+    source handovers cannot inflate investment growth. If fewer than 90% of
+    rows have verified attribution, return ``(None, None)``.
     """
     if not rows:
         return None, None
     flow_total = ZERO
     gain_total = ZERO
+    attributed_days = 0
     for row in rows:
         begin = _opt_dec(row.get(f"begin_mv_{suffix}"))
         end = _opt_dec(row.get(f"end_mv_{suffix}"))
@@ -288,10 +292,21 @@ def _sum_currency_flows_and_gains(
             return None, None
         flow = _dec(row.get(f"net_flow_{suffix}"))
         onboarding = _dec(row.get(f"onboarding_{suffix}"))
-        flow_total += flow
-        if bool(row.get("is_pfa_handover")):
+        unknown_flow = bool(row.get("is_pfa_handover")) or (
+            row.get(f"return_factor_{suffix}") is None
+            and begin + onboarding + flow > ZERO
+            and end > ZERO
+        )
+        if unknown_flow:
             continue
+        attributed_days += 1
+        flow_total += flow
         gain_total += end - begin - onboarding - flow
+    if (
+        attributed_days == 0
+        or Decimal(attributed_days) / Decimal(len(rows)) < _MIN_ATTRIBUTED_DAY_RATIO
+    ):
+        return None, None
     return flow_total, gain_total
 
 

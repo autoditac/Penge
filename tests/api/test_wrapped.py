@@ -387,8 +387,9 @@ def test_wrapped_integrity_guards() -> None:
             "balance_dkk": Decimal("836000"),
         },
     ]
-    # 3. PFA handover day (is_pfa_handover=True, return_factor=None) suppresses strict TWR,
-    #    excludes the handover jump from market_gain, and preserves valid days' flows & gains.
+    # 3. Non-handover positive-capital row with return_factor=None (unknown PFA flows)
+    #    comprising >10% of the window fails closed so pension contributions are never
+    #    misclassified as market gain; strict TWR also fails closed.
     household_returns_rows = [
         {
             "as_of": date(2026, 6, 1),
@@ -405,17 +406,17 @@ def test_wrapped_integrity_guards() -> None:
             "return_factor_dkk": Decimal("1.0294118"),
         },
         {
-            "as_of": date(2026, 12, 22),
+            "as_of": date(2026, 12, 30),
             "begin_mv_eur": Decimal("105000"),
-            "end_mv_eur": Decimal("120000"),
+            "end_mv_eur": Decimal("108000"),
             "onboarding_eur": Decimal("0"),
-            "net_flow_eur": Decimal("-500"),
+            "net_flow_eur": Decimal("0"),
             "return_factor_eur": None,
-            "is_pfa_handover": True,
+            "is_pfa_handover": False,
             "begin_mv_dkk": Decimal("783300"),
-            "end_mv_dkk": Decimal("895200"),
+            "end_mv_dkk": Decimal("805680"),
             "onboarding_dkk": Decimal("0"),
-            "net_flow_dkk": Decimal("-3730"),
+            "net_flow_dkk": Decimal("0"),
             "return_factor_dkk": None,
         },
     ]
@@ -545,10 +546,11 @@ def test_wrapped_integrity_guards() -> None:
     assert resp.headline.net_worth_delta_eur_pct == Decimal("10.0")
     assert resp.headline.net_worth_delta_dkk_pct == Decimal("12.2")
 
-    # PFA handover day -> strict TWR unavailable, handover jump excluded from market gain
+    # Unknown-flow day exceeds 10% threshold -> strict TWR and flow/gain attribution fail closed
     assert resp.wealth_engine.twr_eur_pct is None
-    assert resp.wealth_engine.net_contributions.eur == Decimal("1500.00")
-    assert resp.wealth_engine.market_gain.eur == Decimal("3000.00")
+    assert resp.wealth_engine.net_contributions.eur is None
+    assert resp.wealth_engine.market_gain.eur is None
+    assert "market_outearned_contributions" not in {a.code for a in resp.achievements}
 
     # Unclassified Jan movements appear in January monthly totals & average divides by 12
     assert resp.cashflow.monthly[0].spending.eur == Decimal("120.00")
@@ -610,6 +612,75 @@ def test_wrapped_incomplete_fx_suppresses_rates_and_benchmarks() -> None:
     assert "dk_savings_rate" not in {b.id for b in resp.dk_benchmarks}
 
 
+def test_wrapped_trailing_pfa_window_excludes_unattributed_days() -> None:
+    """A small trailing unknown-flow window (<10% of days) is excluded without misattribution."""
+    verified_days = [
+        {
+            "as_of": date(2026, 1, day),
+            "begin_mv_eur": Decimal("100000"),
+            "end_mv_eur": Decimal("100300"),
+            "onboarding_eur": Decimal("0"),
+            "net_flow_eur": Decimal("100"),
+            "return_factor_eur": Decimal("1.001998"),
+            "is_pfa_handover": False,
+            "begin_mv_dkk": Decimal("746000"),
+            "end_mv_dkk": Decimal("748238"),
+            "onboarding_dkk": Decimal("0"),
+            "net_flow_dkk": Decimal("746"),
+            "return_factor_dkk": Decimal("1.001998"),
+        }
+        for day in range(1, 21)
+    ]
+    trailing_unattributed = [
+        {
+            "as_of": date(2026, 12, 22),
+            "begin_mv_eur": Decimal("106000"),
+            "end_mv_eur": Decimal("115000"),
+            "onboarding_eur": Decimal("0"),
+            "net_flow_eur": Decimal("-500"),
+            "return_factor_eur": None,
+            "is_pfa_handover": True,
+            "begin_mv_dkk": Decimal("790760"),
+            "end_mv_dkk": Decimal("857900"),
+            "onboarding_dkk": Decimal("0"),
+            "net_flow_dkk": Decimal("-3730"),
+            "return_factor_dkk": None,
+        },
+        {
+            "as_of": date(2026, 12, 30),
+            "begin_mv_eur": Decimal("115000"),
+            "end_mv_eur": Decimal("118000"),
+            "onboarding_eur": Decimal("0"),
+            "net_flow_eur": Decimal("0"),
+            "return_factor_eur": None,
+            "is_pfa_handover": False,
+            "begin_mv_dkk": Decimal("857900"),
+            "end_mv_dkk": Decimal("880280"),
+            "onboarding_dkk": Decimal("0"),
+            "net_flow_dkk": Decimal("0"),
+            "return_factor_dkk": None,
+        },
+    ]
+    resp = build_wrapped_response(
+        year=2026,
+        available_years=[2026],
+        net_worth_rows=[],
+        household_returns_rows=[*verified_days, *trailing_unattributed],
+        account_returns_rows=[],
+        accounts=[],
+        year_end_balances=[],
+        transactions=[],
+        categories=(),
+        fee_rows=[],
+    )
+    # 20 of 22 days (90.9% >= 90%) have verified attribution:
+    # flows = 20 * 100 = 2,000; gain = 20 * 200 = 4,000.
+    # Neither the Dec 22 handover (+9,500) nor the Dec 30 unknown-flow jump (+3,000) leaks in.
+    assert resp.wealth_engine.twr_eur_pct is None
+    assert resp.wealth_engine.net_contributions.eur == Decimal("2000.00")
+    assert resp.wealth_engine.market_gain.eur == Decimal("4000.00")
+
+
 def test_wrapped_annual_route(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(data, "fetch_wrapped_years", lambda: [2026])
     monkeypatch.setattr(
@@ -644,7 +715,9 @@ def test_wrapped_annual_route(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         data,
         "fetch_accounts",
-        lambda: [{"id": "a1", "name": "Demo Account", "provider": "gls", "kind": "checking"}],
+        lambda: [
+            {"account_id": "a1", "name": "Demo Account", "provider": "gls", "kind": "checking"}
+        ],
     )
     monkeypatch.setattr(data, "fetch_household_categories", lambda: [])
     monkeypatch.setattr(data, "fetch_household_default_accounts", lambda **_kw: [])

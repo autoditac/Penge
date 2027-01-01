@@ -298,15 +298,19 @@ def test_build_wrapped_response_computes_metrics_benchmarks_wins_and_watchouts()
         "cash",
     }
 
-    # Cashflow: 100k income - 34k spending = 66k surplus -> 66.0% savings rate
+    # Cashflow excludes PKV pass-through (exp-6: 6,500):
+    # 100k income - 27.5k spending = 72.5k surplus -> 72.5% savings rate
     assert resp.cashflow.total_income.eur == Decimal("100000.00")
-    assert resp.cashflow.net_spending.eur == Decimal("34000.00")
-    assert resp.cashflow.savings_rate_pct == Decimal("66.0")
+    assert resp.cashflow.net_spending.eur == Decimal("27500.00")
+    assert resp.cashflow.savings_rate_pct == Decimal("72.5")
 
-    # PayPal payment detail overrides generic processor label
+    # PayPal payment detail overrides generic processor label; PKV clinic is excluded from habits
     merchant_labels = {m.label for m in resp.spending_dna.top_merchants_by_spend}
     assert "Online Shop Co" in merchant_labels
     assert "PayPal Europe" not in merchant_labels
+    assert "Clinic Example" not in merchant_labels
+    assert resp.spending_dna.biggest_spending_day is not None
+    assert resp.spending_dna.biggest_spending_day.top_label != "Clinic Example"
 
     # Achievements earned
     win_codes = {w.code for w in resp.achievements}

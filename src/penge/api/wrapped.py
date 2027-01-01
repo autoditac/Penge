@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
@@ -761,9 +762,49 @@ def _collect_spending_habits(
     )
 
 
+def _pkv_category_ids(categories: Sequence[Category]) -> frozenset[str]:
+    """Return category IDs for PKV / Beihilfe pass-through medical categories and descendants."""
+    direct = {
+        cat.category_id
+        for cat in categories
+        if "pkv" in cat.name.casefold() or "beihilfe" in cat.name.casefold()
+    }
+    if not direct:
+        return frozenset()
+    result = set(direct)
+    changed = True
+    while changed:
+        changed = False
+        for cat in categories:
+            if cat.parent_id in result and cat.category_id not in result:
+                result.add(cat.category_id)
+                changed = True
+    return frozenset(result)
+
+
+def _strip_pkv_allocations(
+    transactions: Sequence[BankTransaction],
+    pkv_ids: frozenset[str],
+) -> list[BankTransaction]:
+    """Remove PKV/Beihilfe allocations from transactions so pass-through advances stay out."""
+    if not pkv_ids:
+        return list(transactions)
+    filtered: list[BankTransaction] = []
+    for tx in transactions:
+        kept = tuple(a for a in tx.allocations if a.category_id not in pkv_ids)
+        if not kept:
+            continue
+        if len(kept) == len(tx.allocations):
+            filtered.append(tx)
+        else:
+            filtered.append(replace(tx, allocations=kept))
+    return filtered
+
+
 def _rank_categories_and_pkv(
     *,
     year_txns: Sequence[BankTransaction],
+    non_pkv_txns: Sequence[BankTransaction],
     categories: Sequence[Category],
     since: date,
     until: date,
@@ -773,23 +814,33 @@ def _rank_categories_and_pkv(
     dict[str, tuple[Decimal | None, Decimal | None, int]],
     tuple[Decimal | None, Decimal | None],
 ]:
-    rollups = category_rollups(year_txns, categories=categories, since=since, until=until)
+    full_rollups = category_rollups(year_txns, categories=categories, since=since, until=until)
+    rollups = category_rollups(non_pkv_txns, categories=categories, since=since, until=until)
     root_by_name: dict[str, tuple[Decimal | None, Decimal | None, int]] = {}
     ranked: list[WrappedCategoryRank] = []
     pkv_net_eur: Decimal | None = ZERO
     pkv_net_dkk: Decimal | None = ZERO
 
+    pkv_ids = _pkv_category_ids(categories)
     for cat in categories:
+        if cat.category_id in pkv_ids and cat.parent_id not in pkv_ids:
+            full_rollup = full_rollups.get(cat.category_id)
+            if full_rollup is not None:
+                pkv_eur = full_rollup.totals.net_expenses.eur.amount
+                pkv_dkk = full_rollup.totals.net_expenses.dkk.amount
+                pkv_net_eur = (
+                    None if pkv_net_eur is None or pkv_eur is None else pkv_net_eur + pkv_eur
+                )
+                pkv_net_dkk = (
+                    None if pkv_net_dkk is None or pkv_dkk is None else pkv_net_dkk + pkv_dkk
+                )
+        if cat.kind != "expense" or cat.parent_id is not None:
+            continue
         rollup = rollups.get(cat.category_id)
         if rollup is None:
             continue
         amt_eur = rollup.totals.net_expenses.eur.amount
         amt_dkk = rollup.totals.net_expenses.dkk.amount
-        if "pkv" in cat.name.casefold() or "beihilfe" in cat.name.casefold():
-            pkv_net_eur = None if pkv_net_eur is None or amt_eur is None else pkv_net_eur + amt_eur
-            pkv_net_dkk = None if pkv_net_dkk is None or amt_dkk is None else pkv_net_dkk + amt_dkk
-        if cat.kind != "expense" or cat.parent_id is not None:
-            continue
         root_by_name[cat.name.casefold()] = (amt_eur, amt_dkk, rollup.transaction_count)
         if amt_eur is not None and amt_eur > ZERO:
             ranked.append(
@@ -818,12 +869,21 @@ def _build_cashflow_and_dna(
     dict[str, tuple[Decimal | None, Decimal | None, int]],
     tuple[Decimal | None, Decimal | None],
 ]:
-    """Compute cashflow, spending DNA, classified %, root category map, and PKV net gap."""
+    """Compute cashflow, spending DNA, classified %, root category map, and PKV net gap.
+
+    Excludes PKV / Beihilfe pass-through medical allocations from spending totals,
+    monthly bars, top categories, top merchants, and biggest spending day (matching
+    the Household dashboard's default ``hidePkv`` view), while still computing the
+    net PKV reimbursement gap separately for the watch-out check.
+    """
     since = date(year, 1, 1)
     until = date(year, 12, 31)
     year_txns = [tx for tx in transactions if since <= tx.value_date <= until]
+    pkv_ids = _pkv_category_ids(categories)
+    non_pkv_txns = _strip_pkv_allocations(year_txns, pkv_ids)
+
     report = aggregate_bank_transactions(
-        year_txns,
+        non_pkv_txns,
         categories=categories,
         since=since,
         until=until,
@@ -836,7 +896,8 @@ def _build_cashflow_and_dna(
     surplus_eur = report.totals.surplus.eur.amount
     surplus_dkk = report.totals.surplus.dkk.amount
 
-    monthly_list, classified_pct = _collect_monthly_and_coverage(year_txns)
+    monthly_list, _ = _collect_monthly_and_coverage(non_pkv_txns)
+    _, classified_pct = _collect_monthly_and_coverage(year_txns)
     (
         top_merchants,
         most_visited,
@@ -845,7 +906,7 @@ def _build_cashflow_and_dna(
         busiest_wd_cnt,
         eur_share,
         dkk_share,
-    ) = _collect_spending_habits(year_txns)
+    ) = _collect_spending_habits(non_pkv_txns)
 
     complete_positive_months = [
         m for m in monthly_list if m.spending.eur is not None and m.spending.eur > ZERO
@@ -875,6 +936,7 @@ def _build_cashflow_and_dna(
 
     ranked_categories, root_by_name, pkv_net = _rank_categories_and_pkv(
         year_txns=year_txns,
+        non_pkv_txns=non_pkv_txns,
         categories=categories,
         since=since,
         until=until,

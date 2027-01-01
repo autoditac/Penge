@@ -849,14 +849,57 @@ scope_values as (
     group by p.as_of
 ),
 
+-- Pre-existing capital onboarding guard (ADR-0077): identify each non-bank
+-- account's first active day before policy observation inference so we never
+-- double-count a scheme's first positive balance as both onboarding capital
+-- and an inferred policy contribution.
+bank_opening_accounts as (
+    select distinct account_id
+    from {{ ref('int_bank_cash_snapshot') }}
+    where is_opening_balance
+),
+
+account_daily_totals as (
+    select
+        account_id,
+        as_of,
+        sum(mv_eur) as total_mv_eur,
+        sum(mv_dkk) as total_mv_dkk
+    from {{ ref('mart_position_value_daily') }}
+    group by account_id, as_of
+),
+
+account_first_active as (
+    select
+        adt.account_id,
+        min(adt.as_of) as first_as_of
+    from account_daily_totals as adt
+    where
+        adt.total_mv_eur <> 0
+        and not exists (
+            select 1
+            from bank_opening_accounts as boa
+            where adt.account_id = boa.account_id
+        )
+    group by adt.account_id
+),
+
 -- Policy-level net contributions derived from `pfa_policy_balance_observation`
 -- (`Δtotal_dkk - Δreturn_ytd_dkk`) for pre-handover manual PFA windows where
--- explicit cashflow transactions are absent. Verified against the exact
--- manual balances in `mart_position_value_daily` so contributions never
--- double-count explicit transactions or mis-align with manual snapshots.
+-- explicit cashflow transactions are absent. Guards:
+--   * normalize hyphenated external_id policy prefixes before joining,
+--   * accept only strictly positive net contributions (so fee-only balance
+--     drops are never reclassified as external withdrawals),
+--   * defer intervals where any participating scheme first becomes active
+--     (preventing double-counting with onboarding capital),
+--   * require an actual observed snapshot on `as_of` with no intervening
+--     observed snapshots inside `(prev_as_of, as_of)` (preventing late
+--     posting onto forward-filled dates),
+--   * verify both endpoint balances against `mart_position_value_daily` and
+--     zero explicit external transactions in `(prev_as_of, as_of]`.
 pfa_policy_accounts as (
     select distinct
-        split_part(a.external_id, ':', 1) as policy_number,
+        replace(split_part(a.external_id, ':', 1), '-', '') as policy_number,
         a.entity_id,
         s.pfa_id,
         s.first_pfa_date
@@ -865,7 +908,7 @@ pfa_policy_accounts as (
         on s.pfa_id = a.id
     where
         a.provider = 'pfa'
-        and split_part(a.external_id, ':', 1) <> ''
+        and replace(split_part(a.external_id, ':', 1), '-', '') <> ''
 ),
 
 pfa_policy_bounds as (
@@ -879,21 +922,27 @@ pfa_policy_bounds as (
 
 pfa_policy_obs_ordered as (
     select
-        obs.policy_number,
+        replace(obs.policy_number, '-', '') as policy_number,
         obs.entity_id,
         obs.as_of,
         obs.total_dkk,
         obs.return_ytd_dkk,
         lag(obs.as_of) over (
-            partition by obs.policy_number, obs.entity_id
+            partition by
+                replace(obs.policy_number, '-', ''),
+                obs.entity_id
             order by obs.as_of
         ) as prev_as_of,
         lag(obs.total_dkk) over (
-            partition by obs.policy_number, obs.entity_id
+            partition by
+                replace(obs.policy_number, '-', ''),
+                obs.entity_id
             order by obs.as_of
         ) as prev_total_dkk,
         lag(obs.return_ytd_dkk) over (
-            partition by obs.policy_number, obs.entity_id
+            partition by
+                replace(obs.policy_number, '-', ''),
+                obs.entity_id
             order by obs.as_of
         ) as prev_return_ytd_dkk
     from {{ source('raw', 'pfa_policy_balance_observation') }} as obs
@@ -977,10 +1026,42 @@ pfa_policy_obs_flows as (
             and fx_dkk.currency = 'DKK'
     where
         d.policy_net_flow_dkk is not null
-        and d.policy_net_flow_dkk <> 0
+        and d.policy_net_flow_dkk > 0
         and d.as_of < pb.min_first_pfa_date
         and abs(curr_mv.policy_mv_dkk - d.total_dkk) <= 1::numeric
         and abs(prev_mv.policy_mv_dkk - d.prev_total_dkk) <= 1::numeric
+        and exists (
+            select 1
+            from pfa_policy_accounts as pa
+            inner join observed_snapshots as obs_s
+                on pa.pfa_id = obs_s.reporting_account_id
+            where
+                pa.policy_number = d.policy_number
+                and pa.entity_id = d.entity_id
+                and obs_s.as_of = d.as_of
+        )
+        and not exists (
+            select 1
+            from pfa_policy_accounts as pa
+            inner join observed_snapshots as obs_s
+                on pa.pfa_id = obs_s.reporting_account_id
+            where
+                pa.policy_number = d.policy_number
+                and pa.entity_id = d.entity_id
+                and obs_s.as_of > d.prev_as_of
+                and obs_s.as_of < d.as_of
+        )
+        and not exists (
+            select 1
+            from pfa_policy_accounts as pa
+            inner join account_first_active as afa
+                on pa.pfa_id = afa.account_id
+            where
+                pa.policy_number = d.policy_number
+                and pa.entity_id = d.entity_id
+                and afa.first_as_of > d.prev_as_of
+                and afa.first_as_of <= d.as_of
+        )
         and not exists (
             select 1
             from pfa_policy_accounts as pa
@@ -1103,42 +1184,6 @@ scope_flows_agg as (
         sum(net_flow_dkk) as net_flow_dkk
     from scope_flows
     group by scope, scope_key, as_of
-),
-
--- Pre-existing capital onboarding guard (ADR-0077): when a non-bank
--- account enters `mart_position_value_daily` for the first time without
--- signed same-day flows explaining its initial balance, emit the
--- unexplained balance in `onboarding_eur`/`onboarding_dkk` rather than
--- mutating `begin_mv` or counting it as fake market return.
-bank_opening_accounts as (
-    select distinct account_id
-    from {{ ref('int_bank_cash_snapshot') }}
-    where is_opening_balance
-),
-
-account_daily_totals as (
-    select
-        account_id,
-        as_of,
-        sum(mv_eur) as total_mv_eur,
-        sum(mv_dkk) as total_mv_dkk
-    from {{ ref('mart_position_value_daily') }}
-    group by account_id, as_of
-),
-
-account_first_active as (
-    select
-        adt.account_id,
-        min(adt.as_of) as first_as_of
-    from account_daily_totals as adt
-    where
-        adt.total_mv_eur <> 0
-        and not exists (
-            select 1
-            from bank_opening_accounts as boa
-            where adt.account_id = boa.account_id
-        )
-    group by adt.account_id
 ),
 
 onboarding_account as (

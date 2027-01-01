@@ -82,7 +82,12 @@ describe("WrappedPage", () => {
     expect(tabs).toHaveLength(8);
     await user.click(tabs[5]!);
     expect(screen.getByText(/How you compare to Danish households/i)).toBeInTheDocument();
-    expect(screen.getAllByText(/Danmarks Statistik FORMUE11/i).length).toBeGreaterThanOrEqual(2);
+    const formueButtons = screen.getAllByRole("button", {
+      name: /Danmarks Statistik FORMUE11/i,
+    });
+    expect(formueButtons.length).toBeGreaterThanOrEqual(2);
+    await user.hover(formueButtons[0]!);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(/Danmarks Statistik FORMUE11/i);
 
     // Slide 7 (Watchouts)
     await user.click(screen.getByRole("button", { name: "Next" }));

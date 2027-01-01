@@ -4,6 +4,7 @@ import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
 import Stack from "@mui/material/Stack";
+import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
@@ -786,16 +787,22 @@ function formatBenchmarkValue(value: number, unit: WrappedDkBenchmark["unit"]): 
 function DkBenchmarksSlide({ data }: SlideProps): React.JSX.Element {
   const { t } = useTranslation("wrapped");
   return (
-    <Stack spacing={2}>
+    <Stack spacing={1.4}>
       <span className="wrappedKicker wrappedAnimUp">{t("slides.dkBenchmarks.kicker")}</span>
       <h2 className="wrappedHeadline wrappedAnimUp" style={{ animationDelay: "80ms" }}>
         {t("slides.dkBenchmarks.title")}
       </h2>
-      <Typography sx={{ opacity: 0.78, fontSize: "0.9rem" }} className="wrappedAnimUp">
+      <Typography sx={{ opacity: 0.78, fontSize: "0.88rem" }} className="wrappedAnimUp">
         {t("slides.dkBenchmarks.subtitle")}
       </Typography>
 
-      <Stack spacing={1.2}>
+      <Box
+        sx={{
+          display: "grid",
+          gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" },
+          gap: 1,
+        }}
+      >
         {data.dk_benchmarks.map((b, idx) => {
           const hhVal = num(b.household_value);
           const dkVal = num(b.benchmark_value);
@@ -815,99 +822,182 @@ function DkBenchmarksSlide({ data }: SlideProps): React.JSX.Element {
               : t("slides.dkBenchmarks.deltaPts", {
                   delta: `${deltaVal >= 0 ? "+" : ""}${fmtDecimal(deltaVal, 1)}`,
                 });
+          const labelText = t(`slides.dkBenchmarks.items.${b.id}.label`);
+          const detailText = `${t(`slides.dkBenchmarks.items.${b.id}.note`)} · ${t(
+            "slides.dkBenchmarks.sourceNote",
+            {
+              source: b.source_table,
+              year: b.reference_year,
+            },
+          )}`;
 
           return (
-            <Box
+            <Tooltip
               key={b.id}
-              className="wrappedCardGlass wrappedAnimUp"
-              sx={{ animationDelay: `${160 + idx * 75}ms`, py: 1.1 }}
+              title={detailText}
+              arrow
+              placement="top"
+              enterTouchDelay={0}
+              leaveTouchDelay={3500}
             >
               <Box
+                className="wrappedCardGlass wrappedAnimUp"
                 sx={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  gap: 1,
+                  animationDelay: `${150 + idx * 60}ms`,
+                  px: 1.35,
+                  py: 0.9,
+                  cursor: "default",
                 }}
               >
-                <Typography sx={{ fontWeight: 600, fontSize: "0.92rem" }}>
-                  {t(`slides.dkBenchmarks.items.${b.id}.label`)}
-                </Typography>
-                <Chip
-                  size="small"
-                  label={badgeText}
+                <Box
                   sx={{
-                    bgcolor: isPositive ? "rgba(110, 231, 183, 0.2)" : "rgba(253, 186, 116, 0.22)",
-                    color: isPositive ? "#6ee7b7" : "#fed7aa",
-                    fontWeight: 700,
-                    fontSize: "0.75rem",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: 0.75,
                   }}
-                />
+                >
+                  <Box
+                    sx={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 0.5,
+                      minWidth: 0,
+                    }}
+                  >
+                    <Typography
+                      sx={{
+                        fontWeight: 600,
+                        fontSize: "0.86rem",
+                        lineHeight: 1.25,
+                      }}
+                    >
+                      {labelText}
+                    </Typography>
+                    <Box
+                      component="button"
+                      type="button"
+                      aria-label={`${labelText}: ${detailText}`}
+                      sx={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        width: 16,
+                        height: 16,
+                        p: 0,
+                        border: "1px solid rgba(255,255,255,0.28)",
+                        borderRadius: "50%",
+                        bgcolor: "transparent",
+                        color: "rgba(255,255,255,0.68)",
+                        fontSize: "0.65rem",
+                        fontWeight: 700,
+                        lineHeight: 1,
+                        cursor: "help",
+                        flexShrink: 0,
+                        "&:hover, &:focus-visible": {
+                          color: "#ffffff",
+                          borderColor: "rgba(255,255,255,0.65)",
+                          outline: "none",
+                        },
+                      }}
+                    >
+                      i
+                    </Box>
+                  </Box>
+                  <Chip
+                    size="small"
+                    label={badgeText}
+                    sx={{
+                      height: 22,
+                      bgcolor: isPositive
+                        ? "rgba(110, 231, 183, 0.2)"
+                        : "rgba(253, 186, 116, 0.22)",
+                      color: isPositive ? "#6ee7b7" : "#fed7aa",
+                      fontWeight: 700,
+                      fontSize: "0.72rem",
+                      flexShrink: 0,
+                    }}
+                  />
+                </Box>
+
+                <Stack spacing={0.35} sx={{ mt: 0.65 }}>
+                  <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
+                    <Typography sx={{ width: 76, fontSize: "0.73rem", opacity: 0.85 }}>
+                      {t("slides.dkBenchmarks.youLabel")}
+                    </Typography>
+                    <Box
+                      sx={{
+                        flex: 1,
+                        height: 6,
+                        borderRadius: 3,
+                        bgcolor: "rgba(255,255,255,0.12)",
+                      }}
+                    >
+                      <Box
+                        className="wrappedBarFill"
+                        sx={{
+                          width: `${hhPct}%`,
+                          height: "100%",
+                          borderRadius: 3,
+                          bgcolor: isPositive ? "#6ee7b7" : "#fb923c",
+                          animationDelay: `${220 + idx * 60}ms`,
+                        }}
+                      />
+                    </Box>
+                    <Typography
+                      sx={{
+                        width: 90,
+                        textAlign: "right",
+                        fontSize: "0.78rem",
+                        fontWeight: 600,
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {formatBenchmarkValue(hhVal, b.unit)}
+                    </Typography>
+                  </Box>
+
+                  <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
+                    <Typography sx={{ width: 76, fontSize: "0.73rem", opacity: 0.65 }}>
+                      {t("slides.dkBenchmarks.dkLabel")}
+                    </Typography>
+                    <Box
+                      sx={{
+                        flex: 1,
+                        height: 6,
+                        borderRadius: 3,
+                        bgcolor: "rgba(255,255,255,0.08)",
+                      }}
+                    >
+                      <Box
+                        className="wrappedBarFill"
+                        sx={{
+                          width: `${dkPct}%`,
+                          height: "100%",
+                          borderRadius: 3,
+                          bgcolor: "rgba(255,255,255,0.42)",
+                          animationDelay: `${260 + idx * 60}ms`,
+                        }}
+                      />
+                    </Box>
+                    <Typography
+                      sx={{
+                        width: 90,
+                        textAlign: "right",
+                        fontSize: "0.78rem",
+                        opacity: 0.72,
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {formatBenchmarkValue(dkVal, b.unit)}
+                    </Typography>
+                  </Box>
+                </Stack>
               </Box>
-
-              <Stack spacing={0.5} sx={{ mt: 0.75 }}>
-                <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-                  <Typography sx={{ width: 92, fontSize: "0.76rem", opacity: 0.85 }}>
-                    {t("slides.dkBenchmarks.youLabel")}
-                  </Typography>
-                  <Box
-                    sx={{ flex: 1, height: 7, borderRadius: 4, bgcolor: "rgba(255,255,255,0.12)" }}
-                  >
-                    <Box
-                      className="wrappedBarFill"
-                      sx={{
-                        width: `${hhPct}%`,
-                        height: "100%",
-                        borderRadius: 4,
-                        bgcolor: isPositive ? "#6ee7b7" : "#fb923c",
-                        animationDelay: `${240 + idx * 75}ms`,
-                      }}
-                    />
-                  </Box>
-                  <Typography
-                    sx={{ width: 96, textAlign: "right", fontSize: "0.8rem", fontWeight: 600 }}
-                  >
-                    {formatBenchmarkValue(hhVal, b.unit)}
-                  </Typography>
-                </Box>
-
-                <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-                  <Typography sx={{ width: 92, fontSize: "0.76rem", opacity: 0.65 }}>
-                    {t("slides.dkBenchmarks.dkLabel")}
-                  </Typography>
-                  <Box
-                    sx={{ flex: 1, height: 7, borderRadius: 4, bgcolor: "rgba(255,255,255,0.08)" }}
-                  >
-                    <Box
-                      className="wrappedBarFill"
-                      sx={{
-                        width: `${dkPct}%`,
-                        height: "100%",
-                        borderRadius: 4,
-                        bgcolor: "rgba(255,255,255,0.42)",
-                        animationDelay: `${280 + idx * 75}ms`,
-                      }}
-                    />
-                  </Box>
-                  <Typography
-                    sx={{ width: 96, textAlign: "right", fontSize: "0.8rem", opacity: 0.72 }}
-                  >
-                    {formatBenchmarkValue(dkVal, b.unit)}
-                  </Typography>
-                </Box>
-              </Stack>
-
-              <Typography sx={{ fontSize: "0.72rem", opacity: 0.6, mt: 0.5 }}>
-                {t(`slides.dkBenchmarks.items.${b.id}.note`)} ·{" "}
-                {t("slides.dkBenchmarks.sourceNote", {
-                  source: b.source_table,
-                  year: b.reference_year,
-                })}
-              </Typography>
-            </Box>
+            </Tooltip>
           );
         })}
-      </Stack>
+      </Box>
     </Stack>
   );
 }

@@ -91,6 +91,7 @@ const wrapped = {
         double_digit_twr: {
           title: "Double-Digit Return",
           body: "{{value}}% time-weighted return across investments & pension.",
+          bodyFallback: "{{value}}% time-weighted return across total net worth.",
         },
         low_housing_burden: {
           title: "Lean Housing Costs",

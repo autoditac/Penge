@@ -321,6 +321,8 @@ def _aggregate_invested_day(
         by_class_prev[cls] = (day, end)
         flow = _dec(row.get(f"net_flow_{suffix}"))
         onboarding = _dec(row.get(f"onboarding_{suffix}"))
+        if begin + onboarding + flow <= ZERO and end > ZERO:
+            return None
         if _is_unknown_flow_row(
             row, suffix, begin=begin, end=end, onboarding=onboarding, flow=flow
         ):

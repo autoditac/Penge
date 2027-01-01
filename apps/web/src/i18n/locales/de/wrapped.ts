@@ -92,6 +92,7 @@ const wrapped: Translation<typeof en> = {
         double_digit_twr: {
           title: "Zweistellige Rendite",
           body: "{{value}} % zeitgewichtete Rendite auf Wertpapiere & Altersvorsorge.",
+          bodyFallback: "{{value}} % zeitgewichtete Rendite über das gesamte Nettovermögen.",
         },
         low_housing_burden: {
           title: "Schlanke Wohnkosten",

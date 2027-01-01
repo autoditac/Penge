@@ -778,10 +778,16 @@ function AchievementsSlide({ data }: SlideProps): React.JSX.Element {
                   {t(`slides.achievements.items.${item.code}.title`)}
                 </Typography>
                 <Typography sx={{ fontSize: "0.9rem", opacity: 0.9, mt: 0.5 }}>
-                  {t(`slides.achievements.items.${item.code}.body`, {
-                    value: formatAchievementValue(item),
-                    year: data.year,
-                  })}
+                  {t(
+                    item.code === "double_digit_twr" &&
+                      data.wealth_engine.invested_twr_eur_pct === null
+                      ? "slides.achievements.items.double_digit_twr.bodyFallback"
+                      : `slides.achievements.items.${item.code}.body`,
+                    {
+                      value: formatAchievementValue(item),
+                      year: data.year,
+                    },
+                  )}
                 </Typography>
               </Box>
             ))}

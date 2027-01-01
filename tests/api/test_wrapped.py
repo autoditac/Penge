@@ -969,6 +969,41 @@ def test_build_wrapped_response_computes_invested_twr_excluding_cash_and_real_es
     badge_codes = {a.code: a.value for a in resp.achievements}
     assert badge_codes["double_digit_twr"] == Decimal("12.50")
 
+    # Mixed-class fail-closed guard: valid capital in security must not mask an
+    # unexplained positive ending value in pension with nonpositive denominator.
+    unexplained_rows = [
+        asset_class_rows[0],
+        {
+            "scope_key": "pension",
+            "as_of": date(2026, 1, 2),
+            "begin_mv_eur": Decimal("0"),
+            "end_mv_eur": Decimal("100000"),
+            "onboarding_eur": Decimal("0"),
+            "net_flow_eur": Decimal("0"),
+            "return_factor_eur": None,
+            "begin_mv_dkk": Decimal("0"),
+            "end_mv_dkk": Decimal("746000"),
+            "onboarding_dkk": Decimal("0"),
+            "net_flow_dkk": Decimal("0"),
+            "return_factor_dkk": None,
+        },
+    ]
+    corrupted = build_wrapped_response(
+        year=2026,
+        available_years=[2026],
+        net_worth_rows=[],
+        household_returns_rows=household_rows,
+        asset_class_returns_rows=unexplained_rows,
+        account_returns_rows=[],
+        accounts=[],
+        year_end_balances=[],
+        transactions=[],
+        categories=_make_categories(),
+        fee_rows=[],
+    )
+    assert corrupted.wealth_engine.invested_twr_eur_pct is None
+    assert corrupted.wealth_engine.invested_twr_dkk_pct is None
+
 
 def test_wrapped_annual_route(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(data, "fetch_wrapped_years", lambda: [2026])

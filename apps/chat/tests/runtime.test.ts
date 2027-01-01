@@ -1241,6 +1241,49 @@ describe("chat runtime isolation and lifecycle", () => {
       coverage: "full",
       freshness: "fresh",
     });
+
+    expect(
+      projectEvidence(
+        "query_pfa_policy",
+        {
+          source: "pfa",
+          fx_eur_to_dkk: 7.46,
+          fx_as_of: "2026-10-01",
+          summaries: [],
+          balance_observations: [],
+          contributions: [],
+          payout_projections: [],
+        },
+        false,
+        nowMs,
+      ),
+    ).toMatchObject({
+      source: "pfa",
+      coverage: "partial",
+      freshness: "fresh",
+    });
+
+    expect(
+      projectEvidence(
+        "query_returns",
+        {
+          currency: "EUR",
+          scope: "household",
+          scopes: [
+            {
+              scope_key: "household",
+              twr_pct: 5.2,
+              missing_factor_days: 3,
+            },
+          ],
+        },
+        false,
+        nowMs,
+      ),
+    ).toMatchObject({
+      coverage: "partial",
+      currency: "EUR",
+    });
   });
 
   it.each([

@@ -171,7 +171,7 @@ interface MerchantRow extends Record<string, unknown> {
   merchant_id: string | null;
   merchant_label: string;
   transaction_count: string | number;
-  active_months: string | number;
+  active_month_keys: string[] | null;
   first_date: string;
   last_date: string;
   gross_expenses_eur: string;
@@ -244,8 +244,8 @@ const MERCHANTS_SQL = `
     GROUP BY pdl.transaction_id, tx.source_amount_native
     HAVING bool_and(pdl.detail_revision = pd.revision)
       AND sum(pdl.bank_amount) = tx.source_amount_native
-      AND count(DISTINCT NULLIF(trim(pd.merchant_name), '')) = 1
-      AND min(NULLIF(trim(pd.merchant_name), '')) IS NOT NULL
+      AND bool_and(NULLIF(trim(pd.merchant_name), '') IS NOT NULL)
+      AND count(DISTINCT trim(pd.merchant_name)) = 1
   ),
   scoped_rows AS (
     SELECT
@@ -256,7 +256,7 @@ const MERCHANTS_SQL = `
         NULLIF(trim(m.name), ''),
         rdm.detail_merchant_name,
         NULLIF(trim(f.counterparty), ''),
-        left(NULLIF(trim(f.description), ''), 80),
+        NULLIF(trim(f.description), ''),
         'Unknown'
       ) AS merchant_label,
       CASE
@@ -291,17 +291,18 @@ const MERCHANTS_SQL = `
     sr.merchant_id::text AS merchant_id,
     sr.merchant_label,
     count(DISTINCT sr.transaction_id)::int AS transaction_count,
-    count(DISTINCT to_char(sr.as_of, 'YYYY-MM'))::int AS active_months,
+    array_agg(DISTINCT to_char(sr.as_of, 'YYYY-MM') ORDER BY to_char(sr.as_of, 'YYYY-MM'))
+      AS active_month_keys,
     to_char(min(sr.as_of), 'YYYY-MM-DD') AS first_date,
     to_char(max(sr.as_of), 'YYYY-MM-DD') AS last_date,
     coalesce(
       sum(abs(sr.allocation_amount_eur)) FILTER (WHERE sr.reporting_treatment = 'expense'),
       0::numeric
-    )::text AS gross_expenses_eur,
+    )::numeric(24, 8)::text AS gross_expenses_eur,
     coalesce(
       sum(abs(sr.allocation_amount_dkk)) FILTER (WHERE sr.reporting_treatment = 'expense'),
       0::numeric
-    )::text AS gross_expenses_dkk,
+    )::numeric(24, 8)::text AS gross_expenses_dkk,
     count(*) FILTER (
       WHERE sr.reporting_treatment = 'expense' AND sr.allocation_amount_eur IS NULL
     )::int AS missing_gross_eur,
@@ -311,11 +312,11 @@ const MERCHANTS_SQL = `
     coalesce(
       sum(abs(sr.allocation_amount_eur)) FILTER (WHERE sr.reporting_treatment = 'refund'),
       0::numeric
-    )::text AS refunds_eur,
+    )::numeric(24, 8)::text AS refunds_eur,
     coalesce(
       sum(abs(sr.allocation_amount_dkk)) FILTER (WHERE sr.reporting_treatment = 'refund'),
       0::numeric
-    )::text AS refunds_dkk,
+    )::numeric(24, 8)::text AS refunds_dkk,
     count(*) FILTER (
       WHERE sr.reporting_treatment = 'refund' AND sr.allocation_amount_eur IS NULL
     )::int AS missing_refund_eur,
@@ -325,11 +326,11 @@ const MERCHANTS_SQL = `
     coalesce(
       sum(sr.allocation_amount_eur) FILTER (WHERE sr.reporting_treatment = 'income'),
       0::numeric
-    )::text AS income_eur,
+    )::numeric(24, 8)::text AS income_eur,
     coalesce(
       sum(sr.allocation_amount_dkk) FILTER (WHERE sr.reporting_treatment = 'income'),
       0::numeric
-    )::text AS income_dkk,
+    )::numeric(24, 8)::text AS income_dkk,
     count(*) FILTER (
       WHERE sr.reporting_treatment = 'income' AND sr.allocation_amount_eur IS NULL
     )::int AS missing_income_eur,
@@ -356,7 +357,7 @@ interface MerchantAccumulator {
   merchant_label: string;
   merchant_id: string | null;
   transaction_count: number;
-  active_months: number;
+  active_month_keys: Set<string>;
   first_date: string;
   last_date: string;
   gross_expenses: MetricAccumulator;
@@ -443,13 +444,13 @@ function formatSharePct(part: AmountAccumulator, total: AmountAccumulator): stri
   if (part.missing > 0 || total.missing > 0 || total.known <= 0n) {
     return null;
   }
-  // Compute one decimal place rounded half-up: round((part * 1000) / total) / 10
-  const scaled = (part.known * 1000n + total.known / 2n) / total.known;
-  const negative = scaled < 0n;
-  const abs = negative ? -scaled : scaled;
-  const whole = abs / 10n;
-  const tenth = abs % 10n;
-  return `${negative ? "-" : ""}${whole}.${tenth}`;
+  // Round the absolute magnitude half-up to one decimal place, then restore sign.
+  const negative = part.known < 0n;
+  const absPart = negative ? -part.known : part.known;
+  const absScaled = (absPart * 1000n + total.known / 2n) / total.known;
+  const whole = absScaled / 10n;
+  const tenth = absScaled % 10n;
+  return `${negative && absScaled > 0n ? "-" : ""}${whole}.${tenth}`;
 }
 
 export function queryHouseholdMerchantsTool(
@@ -557,7 +558,9 @@ export function queryHouseholdMerchantsTool(
           },
         };
         const txCount = parseNonNegativeInt(row.transaction_count, "transaction_count");
-        const activeMonths = parseNonNegativeInt(row.active_months, "active_months");
+        const monthKeys = Array.isArray(row.active_month_keys)
+          ? row.active_month_keys.filter((m): m is string => typeof m === "string" && m.length > 0)
+          : [];
 
         const existing = merged.get(key);
         if (!existing) {
@@ -565,7 +568,7 @@ export function queryHouseholdMerchantsTool(
             merchant_label: label,
             merchant_id: row.merchant_id,
             transaction_count: txCount,
-            active_months: activeMonths,
+            active_month_keys: new Set(monthKeys),
             first_date: row.first_date,
             last_date: row.last_date,
             gross_expenses: rowGross,
@@ -574,7 +577,9 @@ export function queryHouseholdMerchantsTool(
           });
         } else {
           existing.transaction_count += txCount;
-          existing.active_months = Math.max(existing.active_months, activeMonths);
+          for (const monthKey of monthKeys) {
+            existing.active_month_keys.add(monthKey);
+          }
           if (row.first_date < existing.first_date) existing.first_date = row.first_date;
           if (row.last_date > existing.last_date) existing.last_date = row.last_date;
           addMetric(existing.gross_expenses, rowGross);
@@ -635,7 +640,7 @@ export function queryHouseholdMerchantsTool(
           merchant_label: item.merchant_label,
           merchant_id: item.merchant_id,
           transaction_count: item.transaction_count,
-          active_months: item.active_months,
+          active_months: item.active_month_keys.size,
           first_date: item.first_date,
           last_date: item.last_date,
           gross_expenses: serializeMetric(item.gross_expenses),

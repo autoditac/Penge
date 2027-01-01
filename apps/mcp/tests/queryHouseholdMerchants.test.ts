@@ -48,7 +48,20 @@ function merchantRow(overrides: Partial<Record<string, unknown>> = {}): Record<s
     merchant_id: MERCHANT_A,
     merchant_label: "Synthetic Cloud",
     transaction_count: 12,
-    active_months: 12,
+    active_month_keys: [
+      "2026-01",
+      "2026-02",
+      "2026-03",
+      "2026-04",
+      "2026-05",
+      "2026-06",
+      "2026-07",
+      "2026-08",
+      "2026-09",
+      "2026-10",
+      "2026-11",
+      "2026-12",
+    ],
     first_date: "2026-01-15",
     last_date: "2026-12-15",
     gross_expenses_eur: "120.00000000",
@@ -76,7 +89,6 @@ describe("query_household_merchants", () => {
           merchant_id: MERCHANT_A,
           merchant_label: "Alpha Stream",
           transaction_count: 12,
-          active_months: 12,
           gross_expenses_eur: "300.00000000",
           gross_expenses_dkk: "2238.00000000",
           refunds_eur: "0",
@@ -86,7 +98,7 @@ describe("query_household_merchants", () => {
           merchant_id: MERCHANT_B,
           merchant_label: "Beta News",
           transaction_count: 4,
-          active_months: 4,
+          active_month_keys: ["2026-01", "2026-02", "2026-03", "2026-04"],
           gross_expenses_eur: "120.00000000",
           gross_expenses_dkk: "895.20000000",
           refunds_eur: "20.00000000",
@@ -189,7 +201,7 @@ describe("query_household_merchants", () => {
           merchant_id: null,
           merchant_label: "Vendor DE89370400440532013000",
           transaction_count: 1,
-          active_months: 1,
+          active_month_keys: ["2026-02"],
           first_date: "2026-02-01",
           last_date: "2026-02-01",
           gross_expenses_eur: "10",
@@ -201,7 +213,7 @@ describe("query_household_merchants", () => {
           merchant_id: null,
           merchant_label: "Vendor DE44500105175407324931",
           transaction_count: 2,
-          active_months: 2,
+          active_month_keys: ["2026-03", "2026-04"],
           first_date: "2026-03-01",
           last_date: "2026-04-01",
           gross_expenses_eur: "20",
@@ -225,6 +237,7 @@ describe("query_household_merchants", () => {
     expect(out.total_merchants).toBe(1);
     expect(out.merchants[0]?.merchant_label).toBe("Vendor [REDACTED]");
     expect(out.merchants[0]?.transaction_count).toBe(3);
+    expect(out.merchants[0]?.active_months).toBe(3);
     expect(out.merchants[0]?.first_date).toBe("2026-02-01");
     expect(out.merchants[0]?.last_date).toBe("2026-04-01");
     expect(out.merchants[0]?.gross_expenses.eur).toEqual({
@@ -235,6 +248,53 @@ describe("query_household_merchants", () => {
     });
     expect(out.merchants[0]?.share_of_net_expenses_pct).toBeNull();
     expect(runner.calls.at(-1)?.params[3]).toEqual([CAT_PKV]);
+    expect(runner.calls.at(-1)?.sql).toContain("::numeric(24, 8)::text");
+    expect(runner.calls.at(-1)?.sql).not.toContain("left(NULLIF(trim(f.description)");
+    expect(runner.calls.at(-1)?.sql).toContain(
+      "bool_and(NULLIF(trim(pd.merchant_name), '') IS NOT NULL)",
+    );
+  });
+
+  it("rounds negative refund-heavy shares symmetrically by magnitude and redacts long descriptions", async () => {
+    const longPrefix = "x".repeat(78);
+    const runner = new FakeRunner({
+      merchantRows: [
+        merchantRow({
+          merchant_id: MERCHANT_A,
+          merchant_label: "Main Expense",
+          transaction_count: 1,
+          active_month_keys: ["2026-01"],
+          gross_expenses_eur: "1100.00000000",
+          gross_expenses_dkk: "8206.00000000",
+          refunds_eur: "0",
+          refunds_dkk: "0",
+        }),
+        merchantRow({
+          merchant_id: null,
+          merchant_label: `${longPrefix} DE89370400440532013000`,
+          transaction_count: 1,
+          active_month_keys: ["2026-02"],
+          gross_expenses_eur: "0",
+          gross_expenses_dkk: "0",
+          refunds_eur: "100.00000000",
+          refunds_dkk: "746.00000000",
+        }),
+      ],
+    });
+    const tool = queryHouseholdMerchantsTool({ runner, now: () => NOW });
+    const out = await tool.handler(
+      tool.inputSchema.parse({
+        date_range: { from: "2026-01-01", to: "2026-12-31" },
+      }),
+      CTX,
+    );
+    tool.outputSchema.parse(out);
+
+    expect(out.totals.net_expenses.eur.amount).toBe("1000");
+    const refundMerchant = out.merchants[1];
+    expect(refundMerchant?.share_of_net_expenses_pct).toBe("-10.0");
+    expect(refundMerchant?.merchant_label).toContain("[REDACTED]");
+    expect(refundMerchant?.merchant_label).not.toContain("DE8937");
   });
 
   it("supports sort_by modes and sets truncated when limit cuts off merchants", async () => {

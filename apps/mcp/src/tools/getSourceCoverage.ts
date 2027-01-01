@@ -225,11 +225,7 @@ function coverageSql(martTable: string): string {
           OR coalesce(transactions.inaccessible_count, 0) > 0
           OR coalesce(holdings.inaccessible_count, 0) > 0 THEN NULL
         WHEN accounts.provider = 'pfa'
-          THEN CASE
-            WHEN holdings.latest_holding_at IS NULL THEN NULL
-            WHEN transactions.latest_transaction_at IS NULL THEN holdings.latest_holding_at
-            ELSE least(transactions.latest_transaction_at, holdings.latest_holding_at)
-          END
+          THEN holdings.latest_holding_at
         WHEN accounts.provider = ANY($3::text[])
           THEN CASE
             WHEN transactions.latest_transaction_at IS NULL OR holdings.latest_holding_at IS NULL

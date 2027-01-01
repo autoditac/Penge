@@ -415,19 +415,26 @@ function inferDeclaredCompleteness(data: Record<string, JsonValue>): "full" | "p
     return data.missing_fx_count === 0 && !data.truncated ? "full" : "partial";
   }
   if (data.source === "pfa" && "fx_eur_to_dkk" in data) {
-    return data.fx_eur_to_dkk !== null ? "full" : "partial";
+    const hasRecords = (
+      ["summaries", "balance_observations", "contributions", "payout_projections"] as const
+    ).some((key) => Array.isArray(data[key]) && data[key].length > 0);
+    return data.fx_eur_to_dkk !== null && hasRecords ? "full" : "partial";
   }
   if (Array.isArray(data.scopes)) {
     const scopes = data.scopes;
     if (scopes.length === 0) return "partial";
-    const anyTruncated = scopes.some(
-      (entry) =>
-        entry !== null &&
-        typeof entry === "object" &&
-        !Array.isArray(entry) &&
-        entry.daily_truncated === true,
-    );
-    return anyTruncated ? "partial" : "full";
+    const anyIncomplete = scopes.some((entry) => {
+      if (entry === null || typeof entry !== "object" || Array.isArray(entry)) {
+        return true;
+      }
+      if (entry.daily_truncated === true) return true;
+      if (typeof entry.missing_factor_days === "number" && entry.missing_factor_days > 0) {
+        return true;
+      }
+      if ("twr_pct" in entry && entry.twr_pct === null) return true;
+      return false;
+    });
+    return anyIncomplete ? "partial" : "full";
   }
   return null;
 }

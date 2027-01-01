@@ -3606,6 +3606,10 @@ export interface components {
       /** Asset Classes */
       asset_classes?: components["schemas"]["WrappedAssetClassSlice"][];
       best_account?: components["schemas"]["WrappedAccountHighlight"] | null;
+      /** Invested Twr Dkk Pct */
+      invested_twr_dkk_pct?: string | null;
+      /** Invested Twr Eur Pct */
+      invested_twr_eur_pct?: string | null;
       market_gain: components["schemas"]["WrappedMoneyPair"];
       /** Market Months Of Spending */
       market_months_of_spending?: string | null;

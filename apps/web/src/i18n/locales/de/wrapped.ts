@@ -36,7 +36,8 @@ const wrapped: Translation<typeof en> = {
       title: "Was euer Vermögen bewegt hat",
       contributions: "Netto-Einzahlungen",
       marketGain: "Marktwertzuwachs",
-      twrBadge: "Zeitgewichtete Rendite (TWR): {{pct}}",
+      investedTwrBadge: "Anlage-TWR (Wertpapiere & Pension): {{pct}}",
+      twrBadge: "Gesamtvermögen-TWR: {{pct}}",
       marketMonthsHighlight:
         "Der Markt hat so viel verdient wie {{months}} Monate eurer gesamten Haushaltsausgaben.",
       bestAccountLabel: "Top-Performer {{year}}",
@@ -90,7 +91,7 @@ const wrapped: Translation<typeof en> = {
         },
         double_digit_twr: {
           title: "Zweistellige Rendite",
-          body: "{{value}} % zeitgewichtete Rendite über das gesamte Haushaltsportfolio.",
+          body: "{{value}} % zeitgewichtete Rendite auf Wertpapiere & Altersvorsorge.",
         },
         low_housing_burden: {
           title: "Schlanke Wohnkosten",
@@ -188,7 +189,9 @@ const wrapped: Translation<typeof en> = {
       title: "Euer {{year}} auf einen Blick",
       netWorth: "Nettovermögen Ende {{year}}",
       delta: "Jahreszuwachs",
-      twr: "Portfolio-TWR",
+      investedTwr: "Anlage-TWR",
+      twr: "Gesamtvermögen-TWR",
+      netWorthTwrSub: "Gesamtvermögen: {{pct}}",
       savingsRate: "Sparquote",
       topThree: "Top-3-Ausgabenkategorien",
       badgesEarned: "Freigeschaltete Erfolge",

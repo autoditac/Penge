@@ -71,6 +71,8 @@ describe("WrappedPage", () => {
     // Advance via Next button to Slide 2 (Wealth Engine)
     await user.click(screen.getByRole("button", { name: "Next" }));
     expect(screen.getByText(/How your net worth grew/i)).toBeInTheDocument();
+    expect(screen.getByText(/Investments & pension TWR/i)).toBeInTheDocument();
+    expect(screen.getByText(/Total net-worth TWR/i)).toBeInTheDocument();
     expect(screen.getByText("Global Index Depot")).toBeInTheDocument();
 
     // Advance via ArrowRight keyboard key to Slide 3 (Cashflow)
@@ -97,6 +99,8 @@ describe("WrappedPage", () => {
     // Slide 8 (Finale)
     await user.click(screen.getByRole("button", { name: "Next" }));
     expect(screen.getByText(/Your 2026 Financial Snapshot/i)).toBeInTheDocument();
+    expect(screen.getByText(/Investments TWR/i)).toBeInTheDocument();
+    expect(screen.getByText(/Total net worth: \+12\.8\s*%/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Replay" })).toBeInTheDocument();
   });
 

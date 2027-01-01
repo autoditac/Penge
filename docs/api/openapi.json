@@ -6948,6 +6948,30 @@
               }
             ]
           },
+          "invested_twr_dkk_pct": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invested Twr Dkk Pct"
+          },
+          "invested_twr_eur_pct": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invested Twr Eur Pct"
+          },
           "market_gain": {
             "$ref": "#/components/schemas/WrappedMoneyPair"
           },

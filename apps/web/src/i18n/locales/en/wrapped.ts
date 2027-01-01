@@ -35,7 +35,8 @@ const wrapped = {
       title: "How your net worth grew",
       contributions: "Net contributions",
       marketGain: "Market appreciation",
-      twrBadge: "Time-weighted return: {{pct}}",
+      investedTwrBadge: "Investments & pension TWR: {{pct}}",
+      twrBadge: "Total net-worth TWR: {{pct}}",
       marketMonthsHighlight:
         "The markets earned the equivalent of {{months}} months of household spending.",
       bestAccountLabel: "Top performer of {{year}}",
@@ -89,7 +90,7 @@ const wrapped = {
         },
         double_digit_twr: {
           title: "Double-Digit Return",
-          body: "{{value}}% time-weighted return across the household portfolio.",
+          body: "{{value}}% time-weighted return across investments & pension.",
         },
         low_housing_burden: {
           title: "Lean Housing Costs",
@@ -187,7 +188,9 @@ const wrapped = {
       title: "Your {{year}} Financial Snapshot",
       netWorth: "Year-end net worth ({{year}})",
       delta: "Annual change",
-      twr: "Portfolio TWR",
+      investedTwr: "Investments TWR",
+      twr: "Net-worth TWR",
+      netWorthTwrSub: "Total net worth: {{pct}}",
       savingsRate: "Savings rate",
       topThree: "Top 3 spending categories",
       badgesEarned: "Badges unlocked",

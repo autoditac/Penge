@@ -50,6 +50,8 @@ export const wrappedWealthEngineSchema = z.object({
   market_gain: wrappedMoneyPairSchema,
   twr_eur_pct: numericStringSchema.nullable(),
   twr_dkk_pct: numericStringSchema.nullable(),
+  invested_twr_eur_pct: numericStringSchema.nullable().optional().default(null),
+  invested_twr_dkk_pct: numericStringSchema.nullable().optional().default(null),
   market_months_of_spending: numericStringSchema.nullable(),
   best_account: wrappedAccountHighlightSchema.nullable(),
   asset_classes: z.array(wrappedAssetClassSliceSchema),

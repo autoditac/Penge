@@ -237,6 +237,7 @@ function WealthEngineSlide({ data, currency }: SlideProps): React.JSX.Element {
   const contrib = optPairNum(w.net_contributions, currency);
   const gain = optPairNum(w.market_gain, currency);
   const twr = currency === "DKK" ? w.twr_dkk_pct : w.twr_eur_pct;
+  const investedTwr = currency === "DKK" ? w.invested_twr_dkk_pct : w.invested_twr_eur_pct;
   const totalAbs = Math.max(Math.abs(contrib ?? 0) + Math.abs(gain ?? 0), 1);
   const contribWidth = contrib !== null ? Math.round((Math.abs(contrib) / totalAbs) * 100) : 0;
   const gainWidth = gain !== null ? Math.round((Math.abs(gain) / totalAbs) * 100) : 0;
@@ -315,14 +316,27 @@ function WealthEngineSlide({ data, currency }: SlideProps): React.JSX.Element {
 
       <Stack
         direction="row"
-        sx={{ flexWrap: "wrap", gap: 1.25 }}
+        sx={{ flexWrap: "wrap", gap: 1 }}
         className="wrappedAnimUp"
         style={{ animationDelay: "300ms" }}
       >
+        {investedTwr !== null ? (
+          <Chip
+            label={t("slides.wealthEngine.investedTwrBadge", {
+              pct: fmtPct(num(investedTwr), true),
+            })}
+            sx={{ bgcolor: "rgba(251, 191, 36, 0.22)", color: "#fde68a", fontWeight: 700 }}
+          />
+        ) : null}
         {twr !== null ? (
           <Chip
             label={t("slides.wealthEngine.twrBadge", { pct: fmtPct(num(twr), true) })}
-            sx={{ bgcolor: "rgba(251, 191, 36, 0.2)", color: "#fde68a", fontWeight: 600 }}
+            sx={{
+              bgcolor:
+                investedTwr !== null ? "rgba(255, 255, 255, 0.12)" : "rgba(251, 191, 36, 0.2)",
+              color: investedTwr !== null ? "#f7f7f5" : "#fde68a",
+              fontWeight: 600,
+            }}
           />
         ) : null}
         {w.market_months_of_spending !== null ? (
@@ -1094,6 +1108,11 @@ function WatchoutsSlide({ data, currency }: SlideProps): React.JSX.Element {
 function FinaleSlide({ data, currency }: SlideProps): React.JSX.Element {
   const { t } = useTranslation("wrapped");
   const twr = currency === "DKK" ? data.wealth_engine.twr_dkk_pct : data.wealth_engine.twr_eur_pct;
+  const investedTwr =
+    currency === "DKK"
+      ? data.wealth_engine.invested_twr_dkk_pct
+      : data.wealth_engine.invested_twr_eur_pct;
+  const primaryTwr = investedTwr ?? twr;
   return (
     <Stack spacing={2.5}>
       <Box
@@ -1152,11 +1171,16 @@ function FinaleSlide({ data, currency }: SlideProps): React.JSX.Element {
         </Box>
         <Box className="wrappedCardGlass">
           <Typography sx={{ fontSize: "0.75rem", opacity: 0.7 }}>
-            {t("slides.finale.twr")}
+            {investedTwr !== null ? t("slides.finale.investedTwr") : t("slides.finale.twr")}
           </Typography>
           <Typography sx={{ fontSize: "1.35rem", fontWeight: 700, color: "#fde68a" }}>
-            {twr !== null ? fmtPct(num(twr), true) : "—"}
+            {primaryTwr !== null ? fmtPct(num(primaryTwr), true) : "—"}
           </Typography>
+          {investedTwr !== null && twr !== null ? (
+            <Typography sx={{ fontSize: "0.72rem", opacity: 0.68 }}>
+              {t("slides.finale.netWorthTwrSub", { pct: fmtPct(num(twr), true) })}
+            </Typography>
+          ) : null}
         </Box>
         <Box className="wrappedCardGlass">
           <Typography sx={{ fontSize: "0.75rem", opacity: 0.7 }}>

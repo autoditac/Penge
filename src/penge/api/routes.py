@@ -1238,6 +1238,11 @@ def wrapped_annual(year: _WrappedYearParam = None) -> WrappedAnnualResponse:
         until=until,
         scope=ReturnsScope.HOUSEHOLD.value,
     )
+    asset_class_returns_rows = data.fetch_returns_window(
+        since=since,
+        until=until,
+        scope=ReturnsScope.ASSET_CLASS.value,
+    )
     account_returns_rows = data.fetch_returns_window(
         since=since,
         until=until,
@@ -1264,6 +1269,7 @@ def wrapped_annual(year: _WrappedYearParam = None) -> WrappedAnnualResponse:
         available_years=available_years,
         net_worth_rows=net_worth_rows,
         household_returns_rows=household_returns_rows,
+        asset_class_returns_rows=asset_class_returns_rows,
         account_returns_rows=account_returns_rows,
         accounts=accounts,
         year_end_balances=year_end_balances,

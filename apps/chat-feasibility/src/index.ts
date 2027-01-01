@@ -22,6 +22,7 @@ export const implementedPengeMcpChatTools = [
   "query_investment_transactions",
   "query_pfa_policy",
   "query_household_report",
+  "query_household_merchants",
   "run_scenario",
   "answer_planning_question",
   "search_documents",

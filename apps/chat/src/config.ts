@@ -36,6 +36,7 @@ export const MCP_CHAT_TOOL_ALLOWLIST = [
   "query_investment_transactions",
   "query_pfa_policy",
   "query_household_report",
+  "query_household_merchants",
   "search_household_transactions",
   "get_household_transaction_detail",
   "get_household_taxonomy_summary",

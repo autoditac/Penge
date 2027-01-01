@@ -155,6 +155,7 @@ const ask = {
       query_investment_transactions: "Query investment transactions",
       query_pfa_policy: "Query PFA pension",
       query_household_report: "Query household report",
+      query_household_merchants: "Aggregate merchants by category",
       search_household_transactions: "Search household transactions",
       get_household_transaction_detail: "Get household transaction detail",
       get_household_taxonomy_summary: "Get household taxonomy summary",

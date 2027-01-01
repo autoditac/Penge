@@ -273,6 +273,7 @@ describe("answer helpers", () => {
 
   it("toolLabel humanizes identifiers and leaves other names alone", () => {
     expect(toolLabel("query_household_report")).toBe("Query household report");
+    expect(toolLabel("query_household_merchants")).toBe("Aggregate merchants by category");
     expect(toolLabel("lookup")).toBe("lookup");
     expect(toolLabel("Synthetic Penge report lookup")).toBe("Synthetic Penge report lookup");
   });
@@ -280,6 +281,7 @@ describe("answer helpers", () => {
   it("toolLabel translates allowlisted Penge tools and humanizes unknown identifiers", async () => {
     await i18n.changeLanguage("de");
     expect(toolLabel("query_household_report")).toBe("Haushaltsbericht abfragen");
+    expect(toolLabel("query_household_merchants")).toBe("Händler nach Kategorie aggregieren");
     expect(toolLabel("synthetic_unknown_tool")).toBe("Synthetic unknown tool");
   });
 

@@ -729,6 +729,38 @@ other source-level rows.
 
 ### Audit
 
+## `query_household_merchants`
+
+Aggregates household `gross_expenses`, `refunds`, `net_expenses`, and `income`
+by merchant/counterparty over an inclusive calendar-date window from
+`fct_household_report_allocation`, resolving canonical `household_merchant`
+names and reconciled single-merchant PayPal `household_payment_detail` labels.
+Optionally filters to one category (recursively including subcategories) by
+`category_id` or case-insensitive exact `category_name`, and optionally excludes
+categories (and descendants) via `exclude_category_ids`.
+
+### Input
+
+| Field                  | Type                                                                                         | Notes                                                                               |
+| ---------------------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `date_range`           | `{ from: string; to: string }`                                                               | Inclusive ISO dates (max 4000 days).                                                |
+| `category_id`          | `string` UUID (optional)                                                                     | Mutually exclusive with `category_name`; includes descendants.                      |
+| `category_name`        | `string` (optional)                                                                          | Case-insensitive exact category name; fails on unknown or ambiguous names.          |
+| `exclude_category_ids` | `string[]` UUIDs (optional)                                                                  | Categories (and descendants) excluded from the aggregate (e.g. PKV & Beihilfe).     |
+| `account_ids`          | `string[]` (optional)                                                                        | UUIDs of checking accounts only; omitted means all default-scope checking accounts. |
+| `entity_ids`           | `string[]` (optional)                                                                        | Household entity UUID filters; omitted means all entities.                          |
+| `sort_by`              | `"net_expenses_desc" \| "gross_expenses_desc" \| "transaction_count_desc" \| "income_desc"`  | Default `"net_expenses_desc"`.                                                      |
+| `limit`                | `number` (1–100, default 50)                                                                 | Caps returned merchant rows; `truncated` flags when more merchants exist.           |
+
+### Output
+
+Returns `generated_at`, `date_range`, `resolved_category`, `sort_by`,
+`total_merchants`, `truncated`, overall `totals`, and `merchants[]` where each
+entry carries `merchant_label`, `merchant_id`, `transaction_count`,
+`active_months`, `first_date`, `last_date`, exact EUR/DKK decimal strings
+(`gross_expenses`, `refunds`, `net_expenses`, `income`), and
+`share_of_net_expenses_pct`. Free-text labels are bounded and redacted.
+
 Every call is recorded by the MCP audit logger
 (`logs/mcp/audit-YYYY-MM-DD.jsonl`) with tool name, argument key names (never values),
 status, and duration.

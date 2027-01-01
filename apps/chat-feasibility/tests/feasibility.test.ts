@@ -203,7 +203,7 @@ describe("Copilot Fusion SDK feasibility proof", () => {
     }
   });
 
-  it("requires exactly 23 registered tools and exposes only 22 model tools", () => {
+  it("requires exactly 24 registered tools and exposes only 23 model tools", () => {
     expect(plannedChatToolContractVersion).toBe("adr-0076-v1");
     expect(plannedPengeMcpRegisteredTools).toEqual([
       "_meta",
@@ -214,6 +214,7 @@ describe("Copilot Fusion SDK feasibility proof", () => {
       "query_investment_transactions",
       "query_pfa_policy",
       "query_household_report",
+      "query_household_merchants",
       "run_scenario",
       "answer_planning_question",
       "search_documents",
@@ -231,7 +232,7 @@ describe("Copilot Fusion SDK feasibility proof", () => {
       "search_merchant_reference",
     ]);
     expect(plannedPengeMcpChatTools).toEqual(plannedPengeMcpRegisteredTools.slice(1));
-    expect(implementedPengeMcpChatTools).toHaveLength(22);
+    expect(implementedPengeMcpChatTools).toHaveLength(23);
     expect(implementedPengeMcpChatTools).not.toContain("_meta");
     expect(implementedChatToolContractVersion).toBe(plannedChatToolContractVersion);
     expect(() =>

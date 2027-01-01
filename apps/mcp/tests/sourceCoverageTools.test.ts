@@ -1155,4 +1155,59 @@ describe("source coverage tools", () => {
     expect(result?.aliases.every((alias) => alias.length <= 256)).toBe(true);
     expect(JSON.stringify(result)).not.toMatch(/DE8937040044|010101-1234|123456789012/);
   });
+
+  it("marks PFA complete from holdings without requiring bank transactions", async () => {
+    const tool = getSourceCoverageTool({
+      runner: fixedRows([
+        {
+          source_id: "pfa",
+          account_count: 2,
+          transaction_count: 0,
+          holding_count: 4,
+          evidence_count: 4,
+          inaccessible_evidence_count: 0,
+          latest_observed_at: "2026-10-01T00:00:00.000Z",
+        },
+      ]),
+      now: () => NOW,
+    });
+    const out = await tool.handler({ source_ids: ["pfa"] }, CTX);
+    tool.outputSchema.parse(out);
+    expect(out.sources[0]?.coverage).toMatchObject({
+      completeness: "complete",
+      freshness: "fresh",
+    });
+    expect(out.complete).toBe(true);
+  });
+
+  it("accepts up to 200 categories in get_household_taxonomy_summary and defaults to 100", () => {
+    const tool = getHouseholdTaxonomySummaryTool({ runner: fixedRows([]), now: () => NOW });
+    expect(tool.inputSchema.parse({})).toMatchObject({ limit: 100, offset: 0 });
+    expect(tool.inputSchema.parse({ limit: 200 })).toMatchObject({ limit: 200 });
+    expect(() => tool.inputSchema.parse({ limit: 201 })).toThrow();
+  });
+
+  it("passes category_id to search_household_transactions for recursive category filtering", async () => {
+    const calls: Array<{ sql: string; params: ReadonlyArray<unknown> }> = [];
+    const tool = searchHouseholdTransactionsTool({
+      runner: {
+        async query(sql, params) {
+          calls.push({ sql, params });
+          return sql.includes("SELECT count(*)::int AS total_count")
+            ? { rows: [{ total_count: 0 }] }
+            : { rows: [] };
+        },
+      },
+      now: () => NOW,
+    });
+    const parsed = tool.inputSchema.parse({
+      date_range: { from: "2026-01-01", to: "2026-12-31" },
+      category_id: CATEGORY,
+    });
+    await tool.handler(parsed, CTX);
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.sql).toContain("WITH RECURSIVE category_scope");
+    expect(calls[0]?.params[6]).toBe(CATEGORY);
+    expect(calls[1]?.params[6]).toBe(CATEGORY);
+  });
 });

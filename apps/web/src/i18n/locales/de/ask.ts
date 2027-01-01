@@ -157,6 +157,7 @@ const ask: Translation<typeof en> = {
       query_investment_transactions: "Wertpapierumsätze abfragen",
       query_pfa_policy: "PFA-Altersvorsorge abfragen",
       query_household_report: "Haushaltsbericht abfragen",
+      query_household_merchants: "Händler nach Kategorie aggregieren",
       search_household_transactions: "Umsätze des Haushalts suchen",
       get_household_transaction_detail: "Umsatzdetails abrufen",
       get_household_taxonomy_summary: "Kategorienübersicht abrufen",

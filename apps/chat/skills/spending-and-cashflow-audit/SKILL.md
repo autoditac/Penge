@@ -16,7 +16,8 @@ Use this workflow for questions about monthly/annual spending, expense drivers, 
 
 - Never count **own-account internal transfers** (including cross-border Wise transfers between EUR and DKK accounts) as income or expenses.
 - Separate **recurring baseline living costs** (housing/utilities, health insurance/PKV, groceries, transport, subscriptions) from **one-off capital expenses** (vehicles, major renovations, annual lump sums) and **reimbursed expenses** (such as Beihilfe/PKV reimbursements).
-- Drill down with `search_household_transactions` or `get_household_merchant_summary` when a category spikes so you explain _why_, not just _how much_.
+- Use `query_household_merchants` with `category_name` or `category_id` whenever you need a per-merchant or per-subscription breakdown for a category (e.g., Subscriptions, Groceries, Housing, Shopping) instead of running repeated keyword searches.
+- Drill down with `search_household_transactions` (using `category_id` or `query`) or `get_household_transaction_detail` when individual transactions need inspection so you explain _why_, not just _how much_.
 
 ## 3. Connect to Liquidity & Goals
 

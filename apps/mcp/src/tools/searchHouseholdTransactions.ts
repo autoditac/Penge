@@ -19,6 +19,7 @@ function createInputSchema(maxDateRangeDays: number, maxLimit: number) {
     .object({
       source: ProviderSchema.optional(),
       query: z.string().min(2).max(120).optional(),
+      category_id: z.string().regex(UUID).optional(),
       account_ids: z.array(z.string().regex(UUID)).max(20).optional(),
       date_range: z
         .object({ from: z.string().date(), to: z.string().date() })
@@ -153,6 +154,15 @@ export const EFFECTIVE_REVIEW_STATE_SQL = `
   END`;
 
 const SEARCH_SQL = `
+  WITH RECURSIVE category_scope(id) AS (
+    SELECT hc.id
+    FROM household_category AS hc
+    WHERE hc.id = $7::uuid
+    UNION
+    SELECT child.id
+    FROM household_category AS child
+    INNER JOIN category_scope AS parent ON child.parent_id = parent.id
+  )
   SELECT
     t.id::text AS stable_id,
     a.provider AS source,
@@ -192,11 +202,29 @@ const SEARCH_SQL = `
       $6::text IS NULL
       OR position(lower($6) in lower(concat_ws(' ', t.description, t.counterparty, m.name))) > 0
     )
+    AND (
+      $7::uuid IS NULL
+      OR EXISTS (
+        SELECT 1
+        FROM household_allocation AS alloc
+        WHERE alloc.transaction_id = t.id
+          AND alloc.category_id IN (SELECT id FROM category_scope)
+      )
+    )
   ORDER BY t.ts DESC, t.id DESC
-  LIMIT $7 OFFSET $8
+  LIMIT $8 OFFSET $9
 `;
 
 const COUNT_SQL = `
+  WITH RECURSIVE category_scope(id) AS (
+    SELECT hc.id
+    FROM household_category AS hc
+    WHERE hc.id = $7::uuid
+    UNION
+    SELECT child.id
+    FROM household_category AS child
+    INNER JOIN category_scope AS parent ON child.parent_id = parent.id
+  )
   SELECT count(*)::int AS total_count
   FROM transaction AS t
   INNER JOIN account AS a ON a.id = t.account_id
@@ -210,6 +238,15 @@ const COUNT_SQL = `
     AND (
       $6::text IS NULL
       OR position(lower($6) in lower(concat_ws(' ', t.description, t.counterparty, m.name))) > 0
+    )
+    AND (
+      $7::uuid IS NULL
+      OR EXISTS (
+        SELECT 1
+        FROM household_allocation AS alloc
+        WHERE alloc.transaction_id = t.id
+          AND alloc.category_id IN (SELECT id FROM category_scope)
+      )
     )
 `;
 
@@ -230,7 +267,7 @@ export function searchHouseholdTransactionsTool(
   return {
     name: "search_household_transactions",
     description:
-      "Search a bounded date window of EUR/DKK household transactions and return stable IDs, current classification state, and audit references; never raw source payloads.",
+      "Search a bounded date window of EUR/DKK household transactions (optionally filtered by source, account_ids, category_id including subcategories, or free-text query) and return stable IDs, current classification state, and audit references; never raw source payloads.",
     inputSchema: createInputSchema(maxDateRangeDays, maxLimit),
     outputSchema: createOutputSchema(maxLimit),
     async handler(args) {
@@ -243,10 +280,11 @@ export function searchHouseholdTransactionsTool(
         args.account_ids ?? null,
         // Case folding happens only in SQL so both sides share PostgreSQL's lower().
         args.query ?? null,
+        args.category_id ?? null,
         args.limit,
         args.offset,
       ] as const;
-      const countResult = await opts.runner.query(COUNT_SQL, params.slice(0, 6));
+      const countResult = await opts.runner.query(COUNT_SQL, params.slice(0, 7));
       const total = z.coerce
         .number()
         .int()

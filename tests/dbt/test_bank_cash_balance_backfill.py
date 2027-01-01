@@ -1057,3 +1057,107 @@ def test_excludes_non_bank_and_non_cash_accounts(engine: Engine, _truncate: None
     assert _fetch_backfill(engine, nordnet_acct) == {}
     assert _fetch_backfill(engine, manual_acct) == {}
     assert _fetch_backfill(engine, lunar_ask) == {}
+
+
+def test_dominant_offset_survives_uncorroborated_holiday_pending_debit(
+    engine: Engine, _truncate: None
+) -> None:
+    """A dominant offset (>=5 states, >50%) stays anchored through a 1-state pending debit."""
+    entity_id = str(uuid.uuid4())
+    dominant_acct = str(uuid.uuid4())
+    settled_higher_acct = str(uuid.uuid4())
+    eur_cash = str(uuid.uuid4())
+
+    with engine.begin() as conn:
+        conn.execute(
+            text("insert into entity (id, name, kind) values (:id, 'Synthetic', 'person')"),
+            {"id": entity_id},
+        )
+        conn.execute(
+            text(
+                "insert into account (id, entity_id, provider, external_id, name, kind, currency) "
+                "values (:id, :entity_id, 'gls', :ext, :name, 'checking', 'EUR')"
+            ),
+            [
+                {
+                    "id": dominant_acct,
+                    "entity_id": entity_id,
+                    "ext": "gls-dom",
+                    "name": "GLS dominant",
+                },
+                {
+                    "id": settled_higher_acct,
+                    "entity_id": entity_id,
+                    "ext": "gls-high",
+                    "name": "GLS settled higher",
+                },
+            ],
+        )
+        conn.execute(
+            text(
+                "insert into instrument (id, name, kind, currency, ticker) "
+                "values (:id, 'EUR cash', 'cash', 'EUR', 'CASH:EUR')"
+            ),
+            {"id": eur_cash},
+        )
+
+    _insert_fx(engine, as_of=date(2026, 1, 1), quote_ccy="DKK", rate=Decimal("7.46"))
+
+    # Dominant offset 500 corroborated across 5 distinct balance states (Jul 21..Jul 25),
+    # then a booking on Dec 30 with a transient +3 fee offset, then a single-state -100
+    # pending debit across Dec 31 and Jan 1 (offset 400 < 500).
+    _seed_ledger(
+        engine,
+        account_id=dominant_acct,
+        instrument_id=eur_cash,
+        txs=[
+            (date(2026, 1, 5), "100"),
+            (date(2026, 7, 22), "50"),
+            (date(2026, 7, 23), "50"),
+            (date(2026, 7, 24), "50"),
+            (date(2026, 7, 25), "50"),
+            (date(2026, 12, 30), "200"),
+        ],
+        snaps=[
+            (date(2026, 7, 21), "600"),
+            (date(2026, 7, 22), "650"),
+            (date(2026, 7, 23), "700"),
+            (date(2026, 7, 24), "750"),
+            (date(2026, 7, 25), "800"),
+            (date(2026, 12, 30), "1003"),
+            (date(2026, 12, 31), "900"),
+            (date(2027, 1, 1), "900"),
+        ],
+    )
+
+    # Guard: if the latest single-state offset is HIGHER than the 5-state offset (e.g. a
+    # long-running pending hold finally settling upward), we MUST still defer!
+    _seed_ledger(
+        engine,
+        account_id=settled_higher_acct,
+        instrument_id=eur_cash,
+        txs=[
+            (date(2026, 1, 5), "100"),
+            (date(2026, 7, 22), "50"),
+            (date(2026, 7, 23), "50"),
+            (date(2026, 7, 24), "50"),
+            (date(2026, 7, 25), "50"),
+            (date(2026, 12, 30), "-100"),
+        ],
+        snaps=[
+            (date(2026, 7, 21), "500"),
+            (date(2026, 7, 22), "550"),
+            (date(2026, 7, 23), "600"),
+            (date(2026, 7, 24), "650"),
+            (date(2026, 7, 25), "700"),
+            (date(2026, 12, 31), "700"),
+        ],
+    )
+
+    _build_valuation_marts()
+
+    assert _fetch_backfill(engine, dominant_acct) == {
+        date(2026, 1, 4): Decimal("500.0000"),
+        date(2026, 1, 5): Decimal("600.0000"),
+    }
+    assert _fetch_backfill(engine, settled_higher_acct) == {}

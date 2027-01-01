@@ -195,7 +195,10 @@ ranked_offsets as (
         ) as distinct_offsets,
         max(reconciled_states) over (
             partition by account_id, instrument_id
-        ) as max_reconciled_states
+        ) as max_reconciled_states,
+        sum(reconciled_states) over (
+            partition by account_id, instrument_id
+        ) as total_reconciled_states
     from offset_latest_cum_tx
 ),
 
@@ -213,6 +216,12 @@ offset_leaders as (
             and ls.latest_cum_tx_count = ro.offset_max_cum_tx_count
             and ls.latest_implied_offset < ro.implied_offset
         ) as latest_is_unbooked_debit_drop,
+        (
+            ro.reconciled_states >= 5
+            and ro.reconciled_states * 2 > ro.total_reconciled_states
+            and coalesce(lo.reconciled_states, 0) = 1
+            and ls.latest_implied_offset < ro.implied_offset
+        ) as dominates_uncorroborated_debit_drop,
         sum(
             case
                 when ro.reconciled_states = ro.max_reconciled_states then 1
@@ -226,6 +235,11 @@ offset_leaders as (
         on
             ro.account_id = ls.account_id
             and ro.instrument_id = ls.instrument_id
+    left join offset_stats as lo
+        on
+            ls.account_id = lo.account_id
+            and ls.instrument_id = lo.instrument_id
+            and ls.latest_implied_offset = lo.implied_offset
 ),
 
 -- Accept an implied offset only when:
@@ -235,7 +249,12 @@ offset_leaders as (
 --        * still holds on the latest observed snapshot (`matches_latest`), OR
 --        * the latest snapshot is a quiet lower-balance reading with zero
 --          intervening bookings (`latest_is_unbooked_debit_drop`, i.e. a fresh
---          pending debit on the latest sync day rather than a settled hold).
+--          pending debit on the latest sync day rather than a settled hold), OR
+--        * the offset holds a strict majority of all reconciled balance states
+--          (`reconciled_states >= 5` and `> 50%` of total states) while the
+--          latest reading is an uncorroborated single-state lower-balance drop
+--          (`dominates_uncorroborated_debit_drop`, e.g. a holiday pending hold
+--          right after recent bookings).
 -- Otherwise defer reconstruction until booked balance movements settle the
 -- conflict.
 accepted_offsets as (
@@ -250,7 +269,11 @@ accepted_offsets as (
             reconciled_states >= 2
             and reconciled_states = max_reconciled_states
             and leaders_at_max = 1
-            and (matches_latest or latest_is_unbooked_debit_drop)
+            and (
+                matches_latest
+                or latest_is_unbooked_debit_drop
+                or dominates_uncorroborated_debit_drop
+            )
         )
 ),
 

@@ -27,6 +27,12 @@ sources:
             description: Imported pension account used for reporting.
           - name: first_pfa_date
             description: First non-null imported holding value, including zero.
+      - name: pfa_policy_balance_observation
+        description: >
+          Historical policy-level monthly balance and YTD investment return
+          observations imported from mit.pfa.dk (ADR-0073). Used to separate
+          net pension contributions from investment returns in manual-history
+          windows before product-level handover.
       - name: instrument
         description: Tradable asset (equity, ETF, bond, fund, crypto, cash).
       - name: transaction

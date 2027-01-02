@@ -975,6 +975,46 @@ pfa_policy_obs_deltas as (
     from pfa_policy_obs_ordered as o
 ),
 
+pfa_policy_obs_candidates as (
+    select
+        d.policy_number,
+        d.entity_id,
+        d.prev_as_of,
+        d.as_of,
+        d.prev_total_dkk,
+        d.total_dkk,
+        d.policy_net_flow_dkk
+    from pfa_policy_obs_deltas as d
+    inner join pfa_policy_bounds as pb
+        on
+            d.policy_number = pb.policy_number
+            and d.entity_id = pb.entity_id
+    where
+        d.policy_net_flow_dkk is not null
+        and d.policy_net_flow_dkk > 0
+        and d.as_of < pb.min_first_pfa_date
+),
+
+pfa_policy_obs_dates as (
+    select
+        policy_number,
+        entity_id,
+        as_of
+    from pfa_policy_obs_candidates
+
+    union
+
+    select
+        policy_number,
+        entity_id,
+        prev_as_of as as_of
+    from pfa_policy_obs_candidates
+    where prev_as_of is not null
+),
+
+-- Restrict policy-level market values to observation endpoint dates so
+-- PostgreSQL never cross-joins full daily series of curr_mv and prev_mv
+-- on (policy_number, entity_id) when row-count estimates collapse.
 pfa_policy_mv_daily as (
     select
         pa.policy_number,
@@ -986,14 +1026,14 @@ pfa_policy_mv_daily as (
                 then min(p.instrument_kind)
         end as instrument_kind
     from pfa_policy_accounts as pa
-    inner join pfa_policy_bounds as pb
+    inner join pfa_policy_obs_dates as od
         on
-            pa.policy_number = pb.policy_number
-            and pa.entity_id = pb.entity_id
+            pa.policy_number = od.policy_number
+            and pa.entity_id = od.entity_id
     inner join {{ ref('mart_position_value_daily') }} as p
         on
             pa.pfa_id = p.account_id
-            and p.as_of < pb.min_first_pfa_date
+            and od.as_of = p.as_of
     group by pa.policy_number, pa.entity_id, p.as_of
 ),
 
@@ -1005,11 +1045,7 @@ pfa_policy_obs_flows as (
             d.policy_net_flow_dkk / nullif(fx_dkk.eur_to_ccy, 0)
         )::numeric(20, 4) as net_flow_eur,
         d.policy_net_flow_dkk::numeric(20, 4) as net_flow_dkk
-    from pfa_policy_obs_deltas as d
-    inner join pfa_policy_bounds as pb
-        on
-            d.policy_number = pb.policy_number
-            and d.entity_id = pb.entity_id
+    from pfa_policy_obs_candidates as d
     inner join pfa_policy_mv_daily as curr_mv
         on
             d.policy_number = curr_mv.policy_number
@@ -1025,10 +1061,7 @@ pfa_policy_obs_flows as (
             d.as_of = fx_dkk.as_of
             and fx_dkk.currency = 'DKK'
     where
-        d.policy_net_flow_dkk is not null
-        and d.policy_net_flow_dkk > 0
-        and d.as_of < pb.min_first_pfa_date
-        and abs(curr_mv.policy_mv_dkk - d.total_dkk) <= 1::numeric
+        abs(curr_mv.policy_mv_dkk - d.total_dkk) <= 1::numeric
         and abs(prev_mv.policy_mv_dkk - d.prev_total_dkk) <= 1::numeric
         and exists (
             select 1
